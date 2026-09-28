@@ -63,7 +63,7 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: "Restart " + link.name
             icon.name: "view-refresh"
-            onTriggered: exec.run("systemctl --user restart martin martin-overlay")
+            onTriggered: exec.run("martin restart --all --now")
         },
         PlasmaCore.Action {
             text: "Show thinking transcript\u2026"

@@ -2,6 +2,7 @@
   martin voice list|preview|set <name>   pick a voice (alan, ryan, cori, lessac, …)
   martin name <Name>       rename the assistant (wake words follow the name)
   martin persona list|new|use|edit       separate personas with their own voice
+  martin restart [--all] [--now]   restart once MARTIN is idle (never mid-answer)
   martin transcript [-f]   the brain's step-by-step work (-f = follow live)
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
@@ -251,6 +252,22 @@ async def main(argv):
         return await artifact_cmd(rest)
     if cmd == "gate-hook":
         return await gate_hook()
+    if cmd == "restart":
+        # Graceful: never cut MARTIN off mid-conversation (unless --now).
+        import subprocess
+        if "--now" not in rest:
+            deadline = time.time() + 120
+            while time.time() < deadline:
+                try:
+                    async with websockets.connect("ws://127.0.0.1:47800", open_timeout=1.5) as ws:
+                        st = json.loads(await ws.recv())
+                    if st.get("state") in ("idle", "offline") and not st.get("artifact"):
+                        break
+                except Exception:
+                    break
+                await asyncio.sleep(1.0)
+        units = ["martin"] + (["martin-overlay"] if "--all" in rest else [])
+        subprocess.run(["systemctl", "--user", "restart", *units]); return 0
     if cmd == "transcript":
         return transcript_cmd(rest)
     if cmd == "open" and rest:

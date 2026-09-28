@@ -1,0 +1,101 @@
+{
+  "01-shopping": {
+    "title": "Turkish Coffee Machines in Egypt",
+    "subtitle": "Three good picks from Jumia and Kanbkam",
+    "blocks": [
+      {"type": "options", "prompt": "Which one would you like to buy?", "items": [
+        {"title": "Arzum Okka Minio Chrome (OK004)", "price": "3,199 EGP", "was": "3,489 EGP", "subtitle": "Jumia Egypt · automatic · 4 cups", "image": "@coffee1", "rating": 4.4, "reviews": "312", "detail": "Compact, 480 W, anti-overflow sensor."},
+        {"title": "Arzum Okka Rich Spin Pro (OK0026)", "price": "6,499 EGP", "was": "7,000 EGP", "subtitle": "Jumia Egypt · stainless steel", "image": "@coffee2", "rating": 4.7, "reviews": "1,086", "detail": "Premium build, 1-year warranty."},
+        {"title": "Arzum Okka Automatic (OK002)", "price": "13,899 EGP", "was": "18,988 EGP", "subtitle": "Kanbkam · full-size", "image": "@coffee1", "rating": 4.8, "reviews": "2,391", "detail": "Top tier, biggest discount of the three."}]},
+      {"type": "sources", "items": [{"title": "Jumia Egypt", "url": "https://www.jumia.com.eg"}, {"title": "Kanbkam", "url": "https://www.kanbkam.com"}]}
+    ]
+  },
+  "02-research": {
+    "title": "Why your Wi-Fi drops every few minutes",
+    "subtitle": "What I checked on this laptop, and what it means",
+    "blocks": [
+      {"type": "text", "text": "Your laptop's Wi-Fi card is saving power aggressively: it naps between packets, and the router drops it after a few missed beacons. It's the most common cause of drop-outs on Intel cards like yours."},
+      {"type": "stats", "items": [{"label": "Signal", "value": "-58 dBm", "delta": "good"}, {"label": "Drops today", "value": "14", "delta": "+9 vs usual"}, {"label": "Channel load", "value": "71%", "delta": "-crowded"}]},
+      {"type": "callout", "tone": "warn", "title": "Most likely fix", "text": "Turn off Wi-Fi power saving, then move the router to a less crowded channel (1, 6 or 11)."},
+      {"type": "sources", "items": [{"title": "Arch Wiki: Power saving", "url": "https://wiki.archlinux.org/title/Power_management"}, {"title": "Intel wireless FAQ", "url": "https://www.intel.com/content/www/us/en/support"}]}
+    ]
+  },
+  "03-howto": {
+    "title": "Turn off Wi-Fi power saving",
+    "subtitle": "Takes about a minute · needs your password once",
+    "blocks": [
+      {"type": "steps", "items": [
+        {"title": "Create the config file", "text": "NetworkManager reads settings from this folder.", "command": "sudo nano /etc/NetworkManager/conf.d/wifi-powersave.conf"},
+        {"title": "Paste these two lines and save", "command": "[connection]\nwifi.powersave = 2"},
+        {"title": "Restart NetworkManager", "text": "Your Wi-Fi reconnects within a few seconds.", "command": "sudo systemctl restart NetworkManager"},
+        {"title": "Check it worked", "text": "It should say **Power Management: off**.", "command": "iw dev wlan0 get power_save"}]},
+      {"type": "callout", "tone": "good", "title": "Want me to do it?", "text": "Say *go ahead* and I'll run all four steps (I'll ask before using sudo)."}
+    ]
+  },
+  "04-checklist": {
+    "title": "Packing list: Alexandria, 3 days",
+    "subtitle": "Based on the forecast: sunny, 29 °C, breezy evenings",
+    "blocks": [
+      {"type": "checklist", "title": "Essentials", "items": [{"text": "Passport / ID", "done": true}, {"text": "Phone charger + power bank", "done": true}, {"text": "Sunscreen", "note": "SPF 50"}, "Sunglasses", {"text": "Light jacket", "note": "evenings 21 °C"}, "Swimwear", {"text": "Cash", "note": "~2,000 EGP"}]}
+    ]
+  },
+  "05-schedule": {
+    "title": "Your Tuesday",
+    "subtitle": "4 events · first one in 40 minutes",
+    "blocks": [
+      {"type": "timeline", "items": [
+        {"time": "09:30", "title": "Stand-up", "text": "Teams · 15 min"},
+        {"time": "11:00", "title": "Design review: MARTIN artifacts", "text": "With Sara · bring the before/after", "now": true},
+        {"time": "13:00", "title": "Lunch", "text": "Blocked"},
+        {"time": "16:30", "title": "Dentist", "text": "Dr. Hany, Heliopolis · leave by 16:00"}]}
+    ]
+  },
+  "06-news": {
+    "title": "This morning in tech",
+    "subtitle": "Five stories worth your time",
+    "blocks": [
+      {"type": "list", "items": [
+        {"title": "KDE Plasma 6.8 ships with a redesigned overview", "text": "Faster window thumbnails and a new search that understands natural language.", "meta": "kde.org · 2 h ago", "image": "@bg1", "tags": ["release"], "url": "https://kde.org"},
+        {"title": "Arch Linux moves to a new package signing key", "text": "Most systems update automatically; manual steps only for old installs.", "meta": "archlinux.org · 5 h ago", "image": "@bg2", "tags": ["action"], "url": "https://archlinux.org"},
+        {"title": "PipeWire 1.8 improves echo cancellation", "text": "Better double-talk handling for voice assistants and calls.", "meta": "pipewire.org · yesterday", "image": "@bg3", "url": "https://pipewire.org"}]}
+    ]
+  },
+  "07-compare": {
+    "title": "Claude vs Codex for MARTIN",
+    "subtitle": "Which brain for which job",
+    "blocks": [
+      {"type": "table", "columns": ["", "Claude", "Codex"], "highlight": 1, "rows": [
+        ["Warm reply time", "1.5 s", "2.2 s"], ["Microsoft 365 / Gmail", "✓", "✗"], ["Runs tools while answering", "✓", "✓"],
+        ["Works in a sandbox", "✗", "✓"], ["Separate usage limit", "✓", "✓"]]},
+      {"type": "callout", "text": "Use **Claude** by default; switch to **Codex** when your Claude limit is running low."}
+    ]
+  },
+  "08-code": {
+    "title": "Find what's filling your disk",
+    "subtitle": "The ten biggest folders in your home",
+    "blocks": [
+      {"type": "code", "lang": "bash", "code": "du -h --max-depth=2 ~ 2>/dev/null | sort -rh | head -10"},
+      {"type": "keyvalue", "title": "What I found", "items": [{"label": "~/.cache", "value": "18.4 GB (safe to clear most of it)"}, {"label": "~/Videos", "value": "12.1 GB"}, {"label": "~/.local/share/Steam", "value": "9.7 GB"}, {"label": "Free space left", "value": "42 GB of 475 GB"}]}
+    ]
+  },
+  "09-weather": {
+    "title": "Cairo today",
+    "subtitle": "Heliopolis · updated 07:40",
+    "blocks": [
+      {"type": "stats", "items": [{"icon": "☀️", "label": "Now", "value": "31°"}, {"icon": "💨", "label": "Wind", "value": "14 km/h"}, {"icon": "💧", "label": "Humidity", "value": "38%"}]},
+      {"type": "chart", "kind": "line", "title": "Temperature through the day", "unit": "°", "labels": ["9", "12", "15", "18", "21", "0"], "series": [{"name": "°C", "values": [27, 32, 34, 30, 26, 23]}]},
+      {"type": "quote", "text": "Hot by early afternoon — if you're walking, go before noon or after six.", "by": "MARTIN"}
+    ]
+  },
+  "10-inbox": {
+    "title": "Inbox: 3 things need you",
+    "subtitle": "From 27 new emails since yesterday",
+    "blocks": [
+      {"type": "list", "items": [
+        {"title": "Contract renewal — signature needed by Friday", "text": "Legal attached the final version; only page 4 changed.", "meta": "Mona (Legal) · 08:12", "tags": ["urgent", "reply"]},
+        {"title": "Your AWS bill jumped to $412", "text": "A GPU instance has been running since Sunday.", "meta": "AWS Billing · 06:30", "tags": ["action"]},
+        {"title": "Lunch Thursday?", "text": "Karim is in town and asks if 1 pm works.", "meta": "Karim · yesterday", "tags": ["reply"]}]},
+      {"type": "callout", "tone": "info", "text": "Say **draft a reply to Karim** and I'll write it for you to check — I never send without asking."}
+    ]
+  }
+}

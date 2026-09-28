@@ -206,11 +206,13 @@ def main(argv=None):
             peaks = sorted(p for _, p, _, _ in ev)[-6:]
             hfs = sorted(h for _, _, h, _ in ev)[-6:]
             decs = [d for *_, d in ev]
-            params["onset_abs"] = round(max(peaks[0] * 0.45, floor * gain * 4, 0.006), 4)
-            params["onset_ratio"] = 5.0
-            params["hf_min"] = round(float(np.clip(min(hfs) * 0.7, 0.25, 0.55)), 3)
-            params["decay_ratio"] = 0.25
-            params["decay_max"] = round(float(np.clip(max(decs) * 1.4, 0.12, 0.30)), 3)
+            # Room-relative, not "as loud as your nearest clap": claps from across the room
+            # are 5-10x quieter and echo longer (see tests/clapsim.py).
+            params["onset_abs"] = round(max(floor * gain * 4, 0.008), 4)
+            params["onset_ratio"] = 6.0
+            params["hf_min"] = round(float(np.clip(min(hfs) * 0.6, 0.25, 0.40)), 3)
+            params["decay_ratio"] = 0.3
+            params["decay_max"] = round(float(np.clip(max(decs) * 2.0, 0.25, 0.40)), 3)
 
         def fires(audio, p):
             d = ClapDetector(**p)

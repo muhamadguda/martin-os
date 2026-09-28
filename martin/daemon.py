@@ -173,7 +173,9 @@ ONE_WORD_OK = {"yes", "yeah", "yep", "no", "nope", "sure", "okay", "ok", "stop",
                "thanks", "please", "louder", "quieter", "pause", "play", "next", "lock", "sleep"}
 
 
-def plausible(text: str) -> bool:
+def plausible(text: str, answering: bool = False) -> bool:
+    """answering=True: MARTIN just asked a question or is mid-conversation, so a single
+    real word ("Egypt.", "Tuesday", "blue") is an answer, not noise."""
     t = re.sub(r"[^\w\s']", " ", text.lower()).strip()
     t = re.sub(r"\s+", " ", t)
     if not t or t in HALLUCINATIONS:
@@ -181,7 +183,7 @@ def plausible(text: str) -> bool:
     if re.fullmatch(r"(a+h+|u+h+|u+m+|h+m+|o+h+|m+|a+|e+r+|h+a+)( \1)*", t):
         return False
     words = t.split()
-    if len(words) == 1 and words[0] not in ONE_WORD_OK:
+    if len(words) == 1 and words[0] not in ONE_WORD_OK and not (answering and len(words[0]) >= 2):
         return False
     return True
 
@@ -985,7 +987,8 @@ class Ears:
                 self.last_words = part.split()[-1:] or self.last_words
             elapsed = time.monotonic() - self.started
             # End of turn: a natural pause, longer if the last word sounds unfinished.
-            pause = 1.8 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.75
+            # "…the Wikipedia page of" + a pause to remember a name: wait longer.
+            pause = 2.5 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.75
             # Speculative transcription: start during the pause; if you resume, discard it.
             if self.heard_speech and not speaking and self.silence_for > 0.3 and self.spec is None:
                 snap, spec = b"".join(self.buf), {"voiced": self.voiced, "text": None, "done": threading.Event()}
@@ -1117,6 +1120,8 @@ class Martin:
         self.turn_spoken = True      # was the current request spoken (voice) or typed?
         self._speech_q = None        # the live speech queue while a reply streams
         self.anchors = {}          # where the widget orbs sit on screen (for the morph)
+        from martin.desktopwatch import DesktopWatch
+        self.desktop = DesktopWatch()   # is an app window covering the desktop widget?
         self.docked = True         # False while the overlay has "borrowed" the orb
         self.morph_kind = ""
         self.chime = DATA / "chime.wav"
@@ -1147,6 +1152,9 @@ class Martin:
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
                 "brain": self.brain_name, "brains": list(self.brains),
+                # Orb entrance: morph out of the desktop widget only if it's actually
+                # visible; with an app in front of it, drop in from the top instead.
+                "entry": "morph" if (self.anchors.get("desktop") and self.desktop.widget_visible()) else "drop",
                 "artifact": self.artifact, "choice": self.choice}
 
     def push(self, payload=None):
@@ -1342,11 +1350,12 @@ class Martin:
             return
         # Drop the wake phrase if the pre-roll caught it.
         text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
-        if not plausible(text) and spec and len(audio) > RATE * 2 * 2:
+        answering = bool(self.ears.followup_window) or (self.reply or "").rstrip().endswith("?")
+        if not plausible(text, answering) and spec and len(audio) > RATE * 2 * 2:
             print(f"ears: short transcript {text!r} for {len(audio)/RATE/2:.1f}s of audio; re-transcribing all of it", flush=True)
             text = self.transcribe(audio) or text
             text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
-        if not plausible(text):
+        if not plausible(text, answering):
             print(f"ears: transcript rejected as noise: {text!r}", flush=True)
             self.set_state("idle", partial="")
             return
@@ -1996,8 +2005,12 @@ class Martin:
                     a = {k: cmd.get(k) for k in ("x", "y", "w", "winW", "winH", "edge", "sphere", "hud")}
                     if cmd.get("gone"):
                         self.anchors.pop(cmd["kind"], None)
+                        if cmd["kind"] == "desktop":
+                            self.desktop.forget()
                     else:
                         self.anchors[cmd["kind"]] = a
+                        if cmd["kind"] == "desktop" and a.get("w"):
+                            self.desktop.set_rect(a["x"], a["y"], a["w"], a["w"])
                     self.push({"type": "anchors", "anchors": self.anchors})
                 elif c == "overlay":
                     self.docked = bool(cmd.get("docked", True))

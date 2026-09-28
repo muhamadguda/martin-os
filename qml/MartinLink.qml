@@ -22,6 +22,7 @@ Item {
     property int spoken: -1              // characters of `reply` actually spoken so far (-1 = not tracking)
     property string name: "Martin"     // the active persona's name
     property string brain: "claude"
+    property string entry: "morph"        // "morph" out of the desktop widget, or "drop" from the top
     property bool demo: false          // no daemon; states are driven by the caller
     property var docks: ({})           // widget orb positions, for the morph
     property bool docked: true         // false while the overlay holds the orb
@@ -80,6 +81,7 @@ Item {
                 link.artifact = m.artifact || null
                 link.choice = m.choice === undefined ? -1 : m.choice
                 link.brain = m.brain || "claude"
+                link.entry = m.entry || "morph"
                 link.docks = m.anchors || {}
                 link.docked = m.docked !== false
                 link.morphKind = m.morphKind || ""

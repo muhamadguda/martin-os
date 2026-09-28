@@ -28,6 +28,8 @@ class ClapDetector:
         self.hold = None            # (onset time, peak) of a transient being checked
         self.cooldown = 0.0
         self.log = None             # optional callback(onset time) for diagnostics
+        self.history = []           # every sharp hit in the last few seconds (claps or not)
+        self.pending = None         # (first, last) of a triple waiting to prove it was isolated
         # High-pass by first difference: claps survive, voice energy mostly doesn't.
 
     def feed(self, pcm_int16: np.ndarray) -> bool:
@@ -45,6 +47,9 @@ class ClapDetector:
                 # Onset: a sudden jump well above the floor, high-frequency rich.
                 if e > max(self.floor * self.onset_ratio, self.onset_abs) and e > self.prev * 3 and hf > self.hf_min:
                     self.hold = (self.t, e)
+                    self.history = [h for h in self.history if self.t - h < 3.0] + [self.t]
+                    if self.pending and self.t - self.pending[1] > 0.12:
+                        self.pending = None      # more hits right after: typing or music, not claps
             else:
                 t0, peak = self.hold
                 peak = max(peak, e)
@@ -60,6 +65,15 @@ class ClapDetector:
             if self.hold is None:
                 self.floor = self.floor * 0.995 + min(e, 0.05) * 0.005
             self.prev = e
+            # A steady triple only counts if it stood alone: quiet for 0.8 s before the first
+            # clap and 0.45 s after the last. Typing and drum beats are streams of hits.
+            if self.pending and self.t - self.pending[1] >= self.pending[2]:
+                first, last, _ = self.pending
+                self.pending = None
+                before = [h for h in self.history if first - 0.8 <= h < first - 0.05]
+                if not before:
+                    fired = True
+                    self.cooldown = 1.2
         return fired
 
     def _accept(self, t0):
@@ -87,6 +101,8 @@ class ClapDetector:
                 continue
             if gaps.max() / max(gaps.min(), 1e-3) < 2.5:     # a rhythm, not random knocks
                 self.onsets = []
-                self.cooldown = 1.2
-                return True
+                # Confirm it was isolated (see feed): wait one more beat of the same rhythm;
+                # music keeps the beat going, a person clapping stops.
+                self.pending = (combo[0], combo[-1], max(0.45, float(gaps.max()) + 0.15))
+                return False
         return False

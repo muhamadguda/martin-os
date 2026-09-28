@@ -19,16 +19,19 @@ Window {
 
     // Where the orb lives when it isn't fullscreen: the desktop widget if there is
     // one, else the panel orb. Panel coordinates are window-local, so offset them.
-    readonly property var dock: {
-        var kind = link.docks.desktop ? "desktop" : (link.docks.panel ? "panel" : "")
-        if (!kind) return null
-        var a = link.docks[kind], x = a.x, y = a.y
-        if (kind === "panel") {
-            if (a.edge === "bottom") y += Screen.height - a.winH
-            else if (a.edge === "right") x += Screen.width - a.winW
+    // With an app in front of the desktop widget (link.entry === "drop") the orb comes
+    // from above the screen instead ("sky"): it drops in with a little bounce.
+    readonly property var liveDock: {
+        if (link.entry === "drop" || !link.docks.desktop) {
+            var sw = Math.min(Screen.height * 0.56, Screen.width * 0.5)
+            return { kind: "sky", x: (Screen.width - sw) / 2, y: -sw * 1.15, w: sw, sphere: 0.46, hud: true }
         }
-        return { kind: kind, x: x, y: y, w: a.w, sphere: a.sphere, hud: a.hud }
+        var a = link.docks.desktop
+        return { kind: "desktop", x: a.x, y: a.y, w: a.w, sphere: a.sphere, hud: a.hud }
     }
+    // Frozen when the orb leaves, so it returns the way it came even if windows change.
+    property var dock: liveDock
+    readonly property bool dropEntry: dock !== null && dock.kind === "sky"
     function lerp(a, b, t) { return a + (b - a) * t }
     readonly property string display: "Inter Variable"
     readonly property string mono: "JetBrainsMono Nerd Font"
@@ -76,12 +79,14 @@ Window {
         if (wanted) {
             hideTimer.stop()
             if (!visible) {
-                win.flight = win.dock ? 0 : 1
+                win.dock = win.liveDock          // decide the entrance now, then keep it
+                win.flight = 0
                 win.showFullScreen()
             }
             fadeOut.stop()
-            // Take the orb from its widget: from here until we fly back, ours is the real one.
-            link.setDocked(false, win.dock ? win.dock.kind : "")
+            // Morph: take the orb from its widget (ours is the real one until we fly back).
+            // Drop: the widget keeps its orb; ours falls in from above.
+            link.setDocked(false, win.dock.kind === "desktop" ? "desktop" : "")
             fadeIn.restart()
             win.requestActivate()
         } else {
@@ -92,15 +97,17 @@ Window {
     ParallelAnimation {
         id: fadeIn
         NumberAnimation { target: win; property: "reveal"; to: 1; duration: 480; easing.type: Easing.OutCubic }
-        NumberAnimation { target: win; property: "flight"; to: 1; duration: 820; easing.type: Easing.OutQuint }
+        NumberAnimation { target: win; property: "flight"; to: 1; duration: win.dropEntry ? 950 : 820
+                          easing.type: win.dropEntry ? Easing.OutBack : Easing.OutQuint; easing.overshoot: 1.1 }
     }
     SequentialAnimation {
         id: fadeOut
         ParallelAnimation {
             NumberAnimation { target: win; property: "reveal"; to: 0; duration: 520; easing.type: Easing.InOutCubic }
-            NumberAnimation { target: win; property: "flight"; to: 0; duration: 760; easing.type: Easing.InOutCubic }
+            NumberAnimation { target: win; property: "flight"; to: 0; duration: win.dropEntry ? 650 : 760
+                              easing.type: win.dropEntry ? Easing.InBack : Easing.InOutCubic }
         }
-        ScriptAction { script: if (!win.wanted) { link.setDocked(true); win.hide() } }
+        ScriptAction { script: if (!win.wanted) { link.setDocked(true); win.hide(); win.dock = Qt.binding(() => win.liveDock) } }
     }
 
     Item {
