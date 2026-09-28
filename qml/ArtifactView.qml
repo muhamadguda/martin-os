@@ -279,21 +279,35 @@ Item {
                    text: img.status === Image.Error ? "image unavailable" : "loading…"
                    color: "#6b7590"; font.pixelSize: 12; font.family: view.mono }
         }
-        Image {
-            id: img
+        // Rounded corners via a masking layer on the container (Qt's documented pattern;
+        // an effect reading from a hidden Image didn't draw at all).
+        Item {
+            id: clipper
             anchors.fill: parent
-            anchors.margins: parent.studio ? parent.width * 0.04 : 0
-            fillMode: parent.cover && !parent.studio ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-            asynchronous: true; smooth: true; mipmap: true
-            sourceSize.width: 1400
-            visible: parent.studio && status === Image.Ready
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: mask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+            Image {
+                id: img
+                anchors.fill: parent
+                anchors.margins: ri.studio ? parent.width * 0.04 : 0
+                fillMode: ri.cover && !ri.studio ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                asynchronous: true; smooth: true; mipmap: true
+                sourceSize.width: 1400
+                opacity: status === Image.Ready ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 350 } }
+            }
         }
-        Rectangle { id: mask; anchors.fill: parent; radius: parent.radius; visible: false; layer.enabled: true }
-        MultiEffect {
+        Item {
+            id: mask
             anchors.fill: parent
-            source: img
-            maskEnabled: true; maskSource: mask
-            visible: !parent.studio && img.status === Image.Ready
+            layer.enabled: true
+            visible: false
+            Rectangle { anchors.fill: parent; radius: ri.radius; color: "black" }
         }
         Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.color: Qt.rgba(1, 1, 1, 0.08) }
     }
@@ -614,7 +628,7 @@ Item {
             Text { x: -4; y: -28; text: "“"; color: Qt.alpha(view.accent, 0.35); font.pixelSize: 110; font.family: "serif" }
             Column {
                 id: qCol
-                x: 40; width: parent.width - 40; spacing: 10
+                x: 56; width: parent.width - 56; spacing: 10
                 Text { width: parent.width; text: parent.parent.b.text || ""; color: view.ink; font.family: view.display
                        font.pixelSize: 24; font.weight: Font.Light; font.italic: true; wrapMode: Text.WordWrap; lineHeight: 1.3 }
                 Text { visible: !!parent.parent.b.by; text: "— " + (parent.parent.b.by || ""); color: view.dim

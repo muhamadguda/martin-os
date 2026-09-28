@@ -31,10 +31,9 @@ Window {
     }
 
     Timer {
-        interval: 3200; running: true
+        interval: 4000; running: true
         onTriggered: {
-            var h = Math.min(win.height, view.height + 60)
-            win.contentItem.grabToImage(function(r) { r.saveToFile(win.args[win.args.length - 1]); Qt.quit() }, Qt.size(win.width, win.height))
+            view.grabToImage(function(r) { r.saveToFile(win.args[win.args.length - 1]); Qt.quit() })
         }
     }
 }

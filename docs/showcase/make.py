@@ -18,7 +18,7 @@ REPO = HERE.parent.parent
 OUT = HERE / "out"
 QML = "/usr/lib/qt6/bin/qml"
 FONT = str(Path.home() / ".local/share/fonts/inter/InterVariable.ttf")
-OLD_REF = sys.argv[1] if len(sys.argv) > 1 else "189f429"
+OLD_REF = next((a[6:] for a in sys.argv[1:] if a.startswith("--ref=")), "189f429")
 
 coffee = sorted(glob.glob(str(Path.home() / "Martin/artifacts/*turkish-coffee*/*.jpg")))
 bgs = sorted(glob.glob("/usr/share/omarchy/themes/*/backgrounds/*.jpg"))
@@ -49,20 +49,23 @@ def stage(which: str) -> Path:
 
 
 def render(d: Path, art_file: Path, out: Path):
-    env = dict(os.environ, QML_XHR_ALLOW_FILE_READ="1", QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "wayland"))
+    env = dict(os.environ, QML_XHR_ALLOW_FILE_READ="1", QT_QPA_PLATFORM=os.environ.get("SHOWCASE_QPA", "wayland"))
     r = subprocess.run([QML, str(d / "render.qml"), "--", str(art_file), str(out)], env=env,
                        capture_output=True, text=True, timeout=60)
     errs = [l for l in r.stderr.splitlines() if "Error" in l or "unavailable" in l or "TypeError" in l]
     if errs:
         print("   ", out.name, "->", errs[:3])
     # trim the empty backdrop below the panel
-    subprocess.run(["magick", str(out), "-bordercolor", "#07090f", "-border", "1", "-fuzz", "3%", "-trim", "+repage",
-                    "-bordercolor", "#07090f", "-border", "24", str(out)], check=False)
+    subprocess.run(["magick", str(out), "-background", "#07090f", "-flatten", "-bordercolor", "#07090f",
+                    "-border", "28", str(out)], check=False)
 
 
 def main():
     OUT.mkdir(exist_ok=True)
     samples = json.loads((HERE / "samples.json").read_text())
+    only = [a for a in sys.argv[1:] if not a.startswith("-") and a in samples]
+    if only:
+        samples = {k: samples[k] for k in only}
     dirs = {w: stage(w) for w in ("before", "after")}
     tmp = Path(tempfile.mkdtemp(prefix="martin-showcase-json-"))
     for name, art in samples.items():
@@ -78,8 +81,9 @@ def main():
                             "-gravity", "center", "-annotate", "0", t, ")"]
         subprocess.run(["magick", "(", str(b), "-resize", "1100x", ")", *lab("BEFORE", "#8f99b3"), "+swap", "-append", str(OUT / "_b.png")])
         subprocess.run(["magick", "(", str(a), "-resize", "1100x", ")", *lab("AFTER", "#60a5fa"), "+swap", "-append", str(OUT / "_a.png")])
-        subprocess.run(["magick", str(OUT / "_b.png"), str(OUT / "_a.png"), "-background", "#07090f", "-gravity", "north",
-                        "-splice", "20x0", "+append", "-resize", "50%", str(OUT / f"{name}-compare.png")])
+        subprocess.run(["magick", str(OUT / "_b.png"), "(", "-size", "24x10", "xc:#07090f", ")", str(OUT / "_a.png"),
+                        "-background", "#07090f", "-gravity", "north", "+append", "-resize", "50%",
+                        str(OUT / f"{name}-compare.png")])
     for p in (OUT / "_b.png", OUT / "_a.png"):
         p.unlink(missing_ok=True)
 
