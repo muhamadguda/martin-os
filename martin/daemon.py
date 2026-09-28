@@ -86,6 +86,8 @@ Spoken-reply rules:
 - Don't ask permission for destructive or outward-facing commands yourself: MARTIN's gate
   asks the user before they run and tells you the answer. If declined, don't retry.
 - If you did not understand, ask one short clarifying question.
+- Never run commands in the background or leave jobs running after you answer; wait for
+  them to finish (or skip them). Nothing you do after replying reaches the user.
 - Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
   Use them directly; don't run commands to look those up.
 - After your reply, on its own final line, write `TOPIC: <2-5 word noun phrase for what
@@ -445,6 +447,19 @@ class ClaudeBrain:
             pass
         _hard_stop_later(self)
 
+    def _drain(self):
+        """Discard output the brain produced on its own since the last turn (e.g. when a
+        background job finished), so it can't be mistaken for this turn's answer."""
+        import select
+        n = 0
+        while self.proc and select.select([self.proc.stdout], [], [], 0)[0]:
+            line = self.proc.stdout.readline()
+            if not line:
+                break
+            n += 1
+        if n:
+            print(f"claude: discarded {n} stale lines from unprompted work", flush=True)
+
     @staticmethod
     def available():
         return bool(shutil.which("claude") or (HOME / ".local/share/mise/shims/claude").exists())
@@ -490,6 +505,7 @@ class ClaudeBrain:
             self.interrupted = False
             self.busy = True
             self.last_event = time.monotonic()
+            self._drain()
             try:
                 msg = {"type": "user", "message": {"role": "user", "content": text}}
                 self.proc.stdin.write(json.dumps(msg) + "\n")
@@ -891,7 +907,18 @@ class Ears:
             # Keep the tail as pre-roll so "Hey Martin, what time is it" works in one breath.
             self.m.wake(preroll=window[-int(RATE * 0.8) * 2:])
 
+    def _check_path(self, elapsed):
+        """If the echo-cancelled mic delivered nothing for a whole capture, fall back to
+        the raw mic (auto-heal after PipeWire hiccups)."""
+        if elapsed > 3 and self.peak < 0.002:
+            print("ears: echo-cancelled mic is silent; switching to the raw mic", flush=True)
+            _ec_cache["ok"] = False
+            _ec_cache["t"] = time.monotonic() + 600       # don't retry for ~10 min
+            if self.proc and self.proc.poll() is None:
+                self.proc.kill()                           # _run reopens via ensure()
+
     def _diag(self, outcome, elapsed):
+        self._check_path(elapsed)
         print(f"ears: {outcome} | {elapsed:.1f}s captured, voiced {self.voiced:.2f}s, "
               f"peak {self.peak:.3f}, "
               f"noise {self.noise:.4f}, gain x{self.gain:.1f}", flush=True)
@@ -940,8 +967,13 @@ class Ears:
             p = self.vad(pcm)
             self.peak = max(self.peak, rms)
             enter = 0.65 if self.m.after_speech else 0.5
-            speaking = p > (0.3 if self.in_speech else enter)
-            self.in_speech = speaking
+            vad_speech = p > (0.3 if self.in_speech else enter)
+            # Loudness backs up the voice detector (whichever hears more), so a voice the
+            # detector under-rates is never treated as silence.
+            loud_speech = rms > max(self.noise * (5.0 if self.m.after_speech else 3.5), 0.02)
+            speaking = vad_speech or loud_speech
+            self.in_speech = vad_speech
+            self.max_rms_after_spec = max(getattr(self, "max_rms_after_spec", 0.0), rms) if self.spec else 0.0
             if speaking:
                 self.voiced += dt
                 if self.voiced > 0.15:
@@ -962,14 +994,14 @@ class Ears:
                     spec["text"] = self.m.transcribe(snap)
                     spec["done"].set()
                 threading.Thread(target=_run, daemon=True).start()
-            if speaking and self.spec is not None and self.voiced > self.spec["voiced"] + 0.1:
-                self.spec = None
+            if self.spec is not None and (speaking or rms > max(self.noise * 3, 0.015)):
+                self.spec = None                 # anything after the snapshot: re-transcribe
             if (self.heard_speech and self.silence_for > pause) or elapsed > 30:
                 self.capturing = False
                 audio = b"".join(self.buf)
                 self.buf = []
                 keep = self.voiced >= 0.25
-                spec = self.spec if (self.spec and self.voiced <= self.spec["voiced"] + 0.1) else None
+                spec = self.spec if (self.spec and self.voiced <= self.spec["voiced"] + 0.05) else None
                 self._diag(("kept" + (" (speculative transcript)" if spec else "")) if keep else "dropped: too little voice", elapsed)
                 self.m.utterance_done(audio if keep else None, spec=spec)
             elif not self.heard_speech and self.m.greet_if_silent and elapsed > 1.3:
@@ -1049,7 +1081,7 @@ class Ears:
             self._residue = self._residue * 0.98 + min(rms, 0.05) * 0.02
             loud = rms > max(0.02, self._residue * 2.5)
             self._busy_voice = self._busy_voice + CHUNK / RATE if (loud and self.vad(pcm) > 0.6) else max(0.0, self._busy_voice - 0.05)
-            if heard.strip() or self._busy_voice > 0.25:
+            if heard.strip():               # wake-phrase fragment ("hey", "ok", "martin"...)
                 self._busy_voice = 0.0
                 self._last_busy_check = time.monotonic()
                 self.wake_rec.Reset()
@@ -1310,6 +1342,10 @@ class Martin:
             return
         # Drop the wake phrase if the pre-roll caught it.
         text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
+        if not plausible(text) and spec and len(audio) > RATE * 2 * 2:
+            print(f"ears: short transcript {text!r} for {len(audio)/RATE/2:.1f}s of audio; re-transcribing all of it", flush=True)
+            text = self.transcribe(audio) or text
+            text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
         if not plausible(text):
             print(f"ears: transcript rejected as noise: {text!r}", flush=True)
             self.set_state("idle", partial="")

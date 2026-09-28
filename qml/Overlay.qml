@@ -243,7 +243,9 @@ Window {
             anchors.top: you.bottom
             anchors.topMargin: win.height * 0.022
             clip: true
-            visible: answer.visible
+            // (Not bound to answer.visible: a child's visibility includes its parent's,
+            // which made this a loop and hid the captions entirely.)
+            visible: link.state === "speaking" || (link.state === "idle" && link.reply !== "")
         Text {
             id: answer
             property int shown: 0
@@ -259,7 +261,6 @@ Window {
             color: "#ffffff"
             style: Text.Raised
             styleColor: Qt.alpha(win.t1, 0.35)
-            visible: link.state === "speaking" || (link.state === "idle" && link.reply !== "")
             // Follow the voice: the daemon reports how much of the reply is audible.
             text: link.reply.slice(0, shown)
             // A streamed reply grows; only start over when it's a different reply.
