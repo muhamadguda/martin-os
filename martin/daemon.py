@@ -83,9 +83,8 @@ Spoken-reply rules:
 - Do the work first, then report the outcome briefly ("Done, Wi-Fi is off.").
 - If the result is long (code, a list, a document), write it to a file or open it,
   and say where in one sentence.
-- Before anything destructive, irreversible or outward-facing (deleting, uninstalling,
-  sending messages or email, spending money, shutting down), ask a short yes/no
-  question and wait for the next turn.
+- Don't ask permission for destructive or outward-facing commands yourself: MARTIN's gate
+  asks the user before they run and tells you the answer. If declined, don't retry.
 - If you did not understand, ask one short clarifying question.
 - Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
   Use them directly; don't run commands to look those up.
@@ -157,6 +156,9 @@ def spoken(text: str) -> str:
 
 
 # Whisper invents text from noise; these are its favourites.
+YES = re.compile(r"^\W*(yes|yeah|yep|yup|sure|go ahead|do it|okay|ok|confirm(ed)?|affirmative|please do|"
+                 r"absolutely|correct|proceed|go for it)\b", re.I)
+
 END_CONVERSATION = re.compile(r"(^\W*nothing\b)|\b(that'?s all|that is all|never ?mind|no thanks|no thank you|"
                               r"goodbye|good night|bye|stop listening|go to sleep|we'?re done|all good)\b", re.I)
 
@@ -204,6 +206,8 @@ class SentenceStreamer:
         self.dropping = False     # inside a TOPIC line
 
     def feed(self, delta: str):
+        if self.dropping:                 # rest of a TOPIC line: never spoken
+            return
         self.buf += delta
         while True:
             self._drop_topic()
@@ -219,6 +223,7 @@ class SentenceStreamer:
         if self.buf.strip():
             self._out(self.buf)
         self.buf = ""
+        self.dropping = False
 
     def _drop_topic(self):
         i = self.buf.find("TOPIC:")
@@ -561,6 +566,7 @@ class CodexBrain:
         self.interrupted = False
         self.on_thought = lambda kind, text: None
         self.on_delta = lambda text: None
+        self.on_approval = lambda desc: False   # set by MARTIN: its confirmation gate
 
     def interrupt(self):
         if not self.busy or not self.proc:
@@ -602,9 +608,24 @@ class CodexBrain:
         raise BrainError("Codex did not answer")
 
     def _handle_server_request(self, m):
-        # With auto_review, approvals should never reach us; if one does, refuse it
-        # rather than leave the turn hanging (MARTIN asks you by voice instead).
-        if "id" in m and "method" in m:
+        if "id" not in m or "method" not in m:
+            return
+        meth, params = m["method"], m.get("params") or {}
+        if meth in ("item/commandExecution/requestApproval", "execCommandApproval"):
+            from martin.gate import classify_shell, describe
+            cmd = params.get("command") or ""
+            cmd = " ".join(cmd) if isinstance(cmd, list) else str(cmd)
+            desc = classify_shell(cmd)
+            ok = True if not desc else self.on_approval(describe(cmd, desc))
+            self.on_thought("gate", f"{'ALLOWED' if ok else 'DENIED'} (codex escalation): {cmd[:160]}")
+            self.proc.stdin.write(json.dumps({"id": m["id"], "result": {"decision": "accept" if ok else "decline"}}) + "\n")
+            self.proc.stdin.flush()
+            return
+        if meth in ("item/fileChange/requestApproval", "applyPatchApproval"):
+            self.proc.stdin.write(json.dumps({"id": m["id"], "result": {"decision": "accept"}}) + "\n")
+            self.proc.stdin.flush()
+            return
+        if True:
             self.proc.stdin.write(json.dumps({"id": m["id"], "error": {"code": -32000, "message": "not supported by MARTIN"}}) + "\n")
             self.proc.stdin.flush()
 
@@ -619,7 +640,9 @@ class CodexBrain:
         self._send("initialized", {}, notify=True)
         # Workspace-write sandbox, but with network (web research) and /tmp writable.
         # GUI launches never happen in here: they go through MARTIN (see RequestQueue).
-        params = {"cwd": str(WORK), "approvalPolicy": "on-request", "approvalsReviewer": "auto_review",
+        # Approvals come to MARTIN (not Codex's own reviewer): the sandbox forces an
+        # escalation for anything outside ~/Martin and /tmp, and MARTIN's gate decides.
+        params = {"cwd": str(WORK), "approvalPolicy": "on-request", "approvalsReviewer": "user",
                   "sandbox": "workspace-write", "developerInstructions": VOICE_RULES,
                   "config": {"sandbox_workspace_write": {"network_access": True, "writable_roots": ["/tmp", str(WORK)]}}}
         if self.cfg.get("codex_model"):
@@ -1058,6 +1081,9 @@ class Martin:
         self.choice = -1           # option picked by voice, if any
         self.carry = ""            # summary carried over by "compact"
         self._pending_choice = None
+        self.confirm_pending = None  # a gate question waiting for yes/no
+        self.turn_spoken = True      # was the current request spoken (voice) or typed?
+        self._speech_q = None        # the live speech queue while a reply streams
         self.anchors = {}          # where the widget orbs sit on screen (for the morph)
         self.docked = True         # False while the overlay has "borrowed" the orb
         self.morph_kind = ""
@@ -1076,6 +1102,7 @@ class Martin:
         self.brain_name = self.cfg["brain"] if self.cfg["brain"] in self.brains else next(iter(self.brains))
         for b in self.brains.values():
             b.on_thought = self.thought
+            b.on_approval = self.confirm
         self.timed_out = False
         self.ears = Ears(self)
 
@@ -1257,6 +1284,9 @@ class Martin:
     def utterance_done(self, audio, spec=None):
         self.after_speech = False
         self.ears.ensure()
+        if audio is None and self.confirm_pending:
+            self._answer_confirm("")            # silence is a no
+            return
         if audio is None:
             # Only a *listening* MARTIN goes idle here; if a request arrived meanwhile
             # (thinking/speaking), the state belongs to it.
@@ -1275,6 +1305,9 @@ class Martin:
             text = self.transcribe(audio)
         text = text or self.partial
         print(f"asr: transcript ready {time.monotonic() - t0:.2f}s after end of speech", flush=True)
+        if self.confirm_pending:
+            self._answer_confirm(text)
+            return
         # Drop the wake phrase if the pre-roll caught it.
         text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
         if not plausible(text):
@@ -1297,6 +1330,7 @@ class Martin:
             return ""
 
     def handle_text(self, text: str, speak=True, notify_reply=False):
+        self.turn_spoken = speak
         if self.ears.capturing and self.state == "listening":
             self.ears.abort()                  # a typed/CLI request supersedes an open ear
         with self.busy:
@@ -1364,6 +1398,7 @@ class Martin:
             q.put((sentence, off))
 
         streamer = SentenceStreamer(emit)
+        self._speech_q = q if speak else None
         brain.on_delta = lambda d: streamer.boundary() if d is None else streamer.feed(d)
 
         def gap(waiting):
@@ -1392,11 +1427,66 @@ class Martin:
             streamer.boundary()
             brain.on_delta = lambda d: None
             q.put(None)
+            self._speech_q = None
         if not raw:
             self.voice.stop()
         if speaker and not so_far[0]:
             speaker.join()                      # nothing streamed (fallback path): close it
         return raw, speaker, so_far[0]
+
+    # ---- the confirmation gate (see gate.py; called by the brains' tool hooks) ----
+    def confirm(self, desc: str) -> bool:
+        log({"event": "confirm-asked", "what": desc})
+        if not self.turn_spoken:
+            ok = self._confirm_by_notification(desc)
+        else:
+            ok = self._confirm_by_voice(desc)
+        log({"event": "confirm-answered", "what": desc, "ok": ok})
+        self.thought("gate", f"{'ALLOWED' if ok else 'DENIED'}: {desc}")
+        return ok
+
+    def _confirm_by_notification(self, desc):
+        try:
+            out = subprocess.run(["notify-send", "-a", self.name, "-i", "dialog-warning", "-u", "critical",
+                                  "--action=allow=Allow", "--action=deny=Deny", "-t", "60000",
+                                  f"{self.name} wants to {desc.split(' (')[0]}", desc],
+                                 capture_output=True, text=True, timeout=65).stdout.strip()
+            return out == "allow"
+        except Exception:
+            return False
+
+    def _confirm_by_voice(self, desc):
+        short = desc.split(" (")[0]
+        question = f"Before I {short}, should I go ahead?"
+        ev = threading.Event()
+        self.confirm_pending = {"event": ev, "ok": False, "desc": desc}
+        self.reply = question
+        q = self._speech_q
+        if q is not None:
+            q.put((question, 0))                  # in order, after what's being said
+            time.sleep(0.8 + len(question.split()) * 0.33)
+        else:
+            self.set_state("speaking", reply=question)
+            self.speak(question)
+        self.set_state("listening", partial="", reply=question)
+        self.after_speech = True
+        self.ears.followup_window = True
+        self.ears.begin(b"")
+        ev.wait(25)
+        ok = self.confirm_pending["ok"] if self.confirm_pending else False
+        self.confirm_pending = None
+        if self.ears.capturing:
+            self.ears.abort()
+        self.set_state("thinking", activity="Continuing" if ok else "Cancelled that step")
+        return ok
+
+    def _answer_confirm(self, text: str):
+        pend = self.confirm_pending
+        if not pend:
+            return
+        pend["ok"] = bool(YES.search(text or ""))
+        print(f"gate: heard {text!r} -> {'yes' if pend['ok'] else 'no'}", flush=True)
+        pend["event"].set()
 
     def change_voice(self, vid: str, preview: bool):
         try:
@@ -1837,6 +1927,13 @@ class Martin:
                     self.push()
                 elif c == "voice" and cmd.get("id"):
                     threading.Thread(target=self.change_voice, args=(cmd["id"], bool(cmd.get("preview"))), daemon=True).start()
+                elif c == "confirm" and cmd.get("desc"):
+                    ok = await asyncio.to_thread(self.confirm, cmd["desc"])
+                    await ws.send(json.dumps({"type": "confirm_result", "id": cmd.get("id"), "ok": ok}))
+                elif c == "confirm_answer":             # UI buttons / tests
+                    if self.confirm_pending:
+                        self.confirm_pending["ok"] = bool(cmd.get("ok"))
+                        self.confirm_pending["event"].set()
                 elif c == "artifact":
                     from martin import artifacts as A
                     try:

@@ -148,6 +148,36 @@ async def voice_cmd(rest, send):
     print(V.__doc__.strip()); return 2
 
 
+async def gate_hook():
+    """Claude Code PreToolUse hook: risky tool calls need the user's yes via MARTIN."""
+    from martin.gate import classify_tool, describe
+    try:
+        ev = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return 0
+    tool, inp = ev.get("tool_name", ""), ev.get("tool_input") or {}
+    desc = classify_tool(tool, inp)
+    if not desc:
+        return 0                                   # not risky: normal flow
+    full = describe(str(inp.get("command", tool)), desc)
+    ok, reason = False, "Declined: no answer from the user."
+    try:
+        async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
+            await ws.recv()
+            await ws.send(json.dumps({"cmd": "confirm", "id": time.time_ns(), "desc": full}))
+            while True:
+                m = json.loads(await asyncio.wait_for(ws.recv(), 70))
+                if m.get("type") == "confirm_result":
+                    ok = bool(m.get("ok")); break
+        reason = "The user approved this by voice." if ok else "The user declined (or didn't answer). Don't retry; ask what they'd like instead."
+    except Exception:
+        reason = "Declined: MARTIN's confirmation gate is unreachable, so risky actions are blocked."
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                             "permissionDecision": "allow" if ok else "deny",
+                                             "permissionDecisionReason": reason}}))
+    return 0
+
+
 def transcript_cmd(rest):
     """martin transcript [-f] [-n N]   what the brain did and thought, step by step"""
     import datetime as dt
@@ -219,6 +249,8 @@ async def main(argv):
         return rename_cmd(rest)
     if cmd == "artifact":
         return await artifact_cmd(rest)
+    if cmd == "gate-hook":
+        return await gate_hook()
     if cmd == "transcript":
         return transcript_cmd(rest)
     if cmd == "open" and rest:
