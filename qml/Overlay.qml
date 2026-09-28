@@ -16,6 +16,10 @@ Window {
     readonly property bool wanted: link.immersive && (link.active || artifactMode)
     property real reveal: 0            // 0..1 fade for scrim, glow and captions
     property real flight: 0            // 0 = orb docked in its widget, 1 = centre stage
+    property real side: artifactMode ? 1 : 0   // 0 = orb centre stage, 1 = orb left, panel right
+    Behavior on side { NumberAnimation { duration: 950; easing.type: Easing.InOutCubic } }
+    // Panel reveal: only after the orb has (almost) finished moving aside and landed.
+    readonly property real panelShow: Math.max(0, Math.min(1, (side - 0.72) / 0.28)) * Math.max(0, Math.min(1, (flight - 0.85) / 0.15))
 
     // Where the orb lives when it isn't fullscreen: the desktop widget if there is
     // one, else the panel orb. Panel coordinates are window-local, so offset them.
@@ -208,14 +212,15 @@ Window {
         // Where the orb sits at centre stage; captions hang off this, not the moving orb.
         Item {
             id: stage
-            // With an artifact on screen the orb steps aside to the left third.
-            width: win.artifactMode ? Math.min(win.height * 0.40, win.width * 0.27) : Math.min(win.height * 0.56, win.width * 0.5)
+            // With an artifact on screen the orb steps aside to the left third. One
+            // progress value (win.side) drives both the orb and the panel, so they never
+            // overlap: the orb moves first, the panel appears only once it has cleared.
+            readonly property real centreW: Math.min(win.height * 0.56, win.width * 0.5)
+            readonly property real sideW: Math.min(win.height * 0.40, win.width * 0.27)
+            width: win.lerp(centreW, sideW, win.side)
             height: width
-            x: win.artifactMode ? win.width * 0.2 - width / 2 : (win.width - width) / 2
-            y: win.artifactMode ? win.height * 0.40 - height / 2 : win.height / 2 - height / 2 - win.height * 0.07
-            Behavior on x { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
-            Behavior on y { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
-            Behavior on width { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
+            x: win.lerp((win.width - centreW) / 2, win.width * 0.2 - sideW / 2, win.side)
+            y: win.lerp(win.height / 2 - centreW / 2 - win.height * 0.07, win.height * 0.40 - sideW / 2, win.side)
         }
 
         // What you said: live partial while listening, final transcript after.
@@ -294,8 +299,9 @@ Window {
         ArtifactView {
             id: artView
             property var held: null            // keep content while it fades out
-            x: win.width * 0.40
-            width: win.width * 0.555
+            // Always a clear gap from the orb's final place (orb item includes its HUD + glow).
+            x: Math.max(win.width * 0.40, win.width * 0.2 + stage.sideW / 2 + 48)
+            width: win.width - x - win.width * 0.045
             // Size to the content (no dead glass), centred; long answers scroll inside.
             height: Math.min(win.height * 0.88, Math.max(win.height * 0.32, naturalHeight))
             y: (win.height - height) / 2
@@ -305,9 +311,9 @@ Window {
             botName: link.name
             accent: win.t1
             accent2: win.t3
-            opacity: win.artifactMode ? 1 : 0
+            opacity: win.panelShow
             visible: opacity > 0.01
-            transform: Translate { x: win.artifactMode ? 0 : 80; Behavior on x { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } } }
+            transform: Translate { x: (1 - win.panelShow) * 70 }
             onChosen: i => link.send({ cmd: "choose", index: i })
             Connections {
                 target: link
