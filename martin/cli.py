@@ -7,7 +7,7 @@
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
   martin artifact show <file.json|-> | open <id> | last | close | pin | list
-  martin calibrate         tune MARTIN's ears to your room, voice and claps
+  martin calibrate [--replay]   tune MARTIN's ears to your room, voice and claps
   martin listen            start listening (again = done talking)
   martin ask "text"        ask by text; spoken reply (add --quiet for notification only)
   martin brain claude|codex   switch MARTIN's brain (same memory and tools)
@@ -238,7 +238,7 @@ async def main(argv):
     if cmd == "calibrate":
         # Calibration drives its own event loop; run it outside ours.
         from martin.calibrate import main as calibrate
-        return await asyncio.to_thread(calibrate)
+        return await asyncio.to_thread(calibrate, rest)
     if cmd == "ask":
         quiet = "--quiet" in rest
         text = " ".join(a for a in rest if a != "--quiet")

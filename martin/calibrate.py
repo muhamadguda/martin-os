@@ -29,7 +29,27 @@ def say(msg=""):
     print(msg, flush=True)
 
 
-def record(seconds, prompt):
+REC_DIR = DATA / "calibration"
+
+
+def save_wav(name, x):
+    import wave
+    REC_DIR.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(REC_DIR / f"{name}.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+
+
+def load_wav(name):
+    import wave
+    with wave.open(str(REC_DIR / f"{name}.wav")) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+
+
+def record(seconds, prompt, name=None):
+    if REPLAY:
+        say(f"\n{B}{CY}▸ {prompt}{RS} {DIM}(replaying saved recording){RS}")
+        return load_wav(name)
     say(f"\n{B}{CY}▸ {prompt}{RS}")
     for n in (3, 2, 1):
         print(f"  {DIM}starting in {n}…{RS}", end="\r", flush=True)
@@ -50,7 +70,10 @@ def record(seconds, prompt):
         print(f"  {GR}● REC{RS} {left:4.1f}s  {bar:<30}", end="\r", flush=True)
     p.kill()
     print(" " * 60, end="\r")
-    return np.frombuffer(b"".join(chunks), dtype=np.int16).astype(np.float32) / 32768
+    x = np.frombuffer(b"".join(chunks), dtype=np.int16).astype(np.float32) / 32768
+    if name:
+        save_wav(name, x)          # kept so the tuning can be replayed and improved later
+    return x
 
 
 def rms_blocks(x, n):
@@ -75,8 +98,12 @@ def wake_hits(audio, strict):
     SetLogLevel(-1)
     sys.path.insert(0, str(Path.home() / "src/martin"))
     from martin.daemon import load_config
+    from martin import persona as P
     model = Model(str(DATA / "models/vosk-model-small-en-us-0.15"))
-    phrases = load_config()["wake_phrases"]
+    cfg = load_config()
+    p = P.find(cfg.get("persona", "martin")) or {"name": "Martin"}
+    word = p["name"].lower()
+    phrases = sorted({ph.format(name=word) for ph in cfg["wake_phrases"]})
     rec = KaldiRecognizer(model, RATE, json.dumps(phrases + ["[unk]"]))
     pcm = (np.clip(audio, -1, 1) * 32767).astype(np.int16)
     ring, pending, hits, heard = collections.deque(maxlen=int(2.0 * RATE / 512)), -1, 0, []
@@ -94,11 +121,11 @@ def wake_hits(audio, strict):
                     r.AcceptWaveform(b"".join(ring))
                     t = json.loads(r.FinalResult()).get("text", "")
                     heard.append(t)
-                    hits += "martin" in t.split()
+                    hits += word in t.split()
                 ring.clear()
             continue
         t = json.loads(rec.Result())["text"] if rec.AcceptWaveform(d) else json.loads(rec.PartialResult())["partial"]
-        if "martin" in t.split():
+        if word in t.split():
             rec.Reset()
             pending = int(0.35 * RATE / 512)
     return hits, heard
@@ -124,9 +151,17 @@ def clap_events(x, floor):
     return out
 
 
-def main():
+REPLAY = False
+
+
+def main(argv=None):
+    global REPLAY
+    REPLAY = "--replay" in (argv if argv is not None else sys.argv[1:])
     sys.path.insert(0, str(Path.home() / "src/martin"))
     from martin.claps import ClapDetector
+    from martin.daemon import load_config
+    from martin import persona as P
+    persona_name = (P.find(load_config().get("persona", "martin")) or {"name": "Martin"})["name"]
 
     say(f"\n{B}MARTIN · microphone calibration{RS}  {DIM}(about 30 seconds){RS}")
     vol = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"], capture_output=True, text=True).stdout.strip()
@@ -136,11 +171,11 @@ def main():
     asyncio.run(martin_cmd({"cmd": "set", "key": "clap_wake", "value": False}))
 
     try:
-        quiet = record(3, "Stay quiet for a moment…")
+        quiet = record(3, "Stay quiet for a moment…", "quiet")
         floor = float(np.median(rms_blocks(quiet, 512)))
         say(f"  room noise: {floor:.4f}")
 
-        speech = record(9, "Say “Hey Martin” three times, in your normal voice, with a pause between")
+        speech = record(9, f"Say “Hey {persona_name}” three times, in your normal voice, with a pause between", "speech")
         r = rms_blocks(speech, 512)
         voiced = r[r > floor * 4]
         if len(voiced) < 5:
@@ -161,7 +196,7 @@ def main():
         if not wake_verify:
             say(f"  {YE}The strict check rejects your pronunciation; switching to lenient.{RS}")
 
-        claps = record(9, "Clap three times… pause… then clap three times again")
+        claps = record(9, "Clap three times… pause… then clap three times again", "claps")
         ev = clap_events(np.clip(claps * gain, -1, 1), floor * gain)
         say(f"  transients found: {len(ev)}")
         for t, pk, hf, dec in ev[:8]:
