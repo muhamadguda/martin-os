@@ -55,6 +55,7 @@ Item {
             if (m.type === "level") { link.level = m.level; return }
             if (m.type === "partial") { link.partial = m.partial; return }
             if (m.type === "spoken") { link.spoken = m.chars; return }
+            if (m.type === "reply") { link.reply = m.reply; return }   // grows while streaming
             if (m.type === "thought") {
                 var t = link.thoughts.slice(-4); t.push({ kind: m.kind, text: m.text }); link.thoughts = t; return
             }

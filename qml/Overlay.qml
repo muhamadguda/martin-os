@@ -233,14 +233,23 @@ Window {
             Behavior on color { ColorAnimation { duration: 300 } }
         }
 
-        // MARTIN's reply, revealed at speaking pace.
-        Text {
-            id: answer
-            property int shown: 0
+        // MARTIN's reply in a fixed "karaoke" window: long replies scroll up instead of
+        // running off the screen; the newest spoken line is always visible.
+        Item {
+            id: answerBox
             width: win.artifactMode ? win.width * 0.32 : Math.min(win.width * 0.58, 1000)
+            height: Math.min(answer.implicitHeight, win.height * (win.artifactMode ? 0.30 : 0.22))
             anchors.horizontalCenter: stage.horizontalCenter
             anchors.top: you.bottom
             anchors.topMargin: win.height * 0.022
+            clip: true
+            visible: answer.visible
+        Text {
+            id: answer
+            property int shown: 0
+            width: parent.width
+            y: Math.min(0, parent.height - implicitHeight)
+            Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.family: win.display
@@ -253,9 +262,14 @@ Window {
             visible: link.state === "speaking" || (link.state === "idle" && link.reply !== "")
             // Follow the voice: the daemon reports how much of the reply is audible.
             text: link.reply.slice(0, shown)
+            // A streamed reply grows; only start over when it's a different reply.
+            property string prev: ""
             Connections {
                 target: link
-                function onReplyChanged() { answer.shown = 0 }
+                function onReplyChanged() {
+                    if (!link.reply.startsWith(answer.prev)) answer.shown = 0
+                    answer.prev = link.reply
+                }
             }
             // Ease toward the spoken position so words appear smoothly, never ahead of the voice.
             Timer {
@@ -264,6 +278,8 @@ Window {
                 onTriggered: answer.shown = Math.min(answer.target, answer.shown + Math.max(1, Math.ceil((answer.target - answer.shown) / 4)))
             }
             readonly property int target: link.state === "idle" || link.spoken < 0 ? link.reply.length : Math.min(link.spoken, link.reply.length)
+        }
+
         }
 
         // The artifact: MARTIN's rich answer, sliding in on the right.

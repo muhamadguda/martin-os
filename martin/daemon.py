@@ -171,6 +171,47 @@ def sentences(text: str):
 # Voice (Piper -> pw-play), paced so the orb's level tracks what you hear
 # ---------------------------------------------------------------------------
 
+class SentenceStreamer:
+    """Turns the brain's token stream into speakable sentences.
+    Never splits "4.30" (needs whitespace after the stop), never voices the hidden
+    TOPIC tag, strips markdown per sentence."""
+
+    END = re.compile(r"(.+?[.!?…])[\"')\]]*(?=\s)", re.S)
+
+    def __init__(self, emit):
+        self.emit = emit          # emit(sentence)
+        self.buf = ""
+        self.dropping = False     # inside a TOPIC line
+
+    def feed(self, delta: str):
+        self.buf += delta
+        while True:
+            self._drop_topic()
+            m = self.END.match(self.buf)
+            if not m:
+                break
+            self._out(m.group(0))
+            self.buf = self.buf[m.end():]
+
+    def boundary(self):
+        """End of a text block (or the turn): whatever is left is a sentence."""
+        self._drop_topic()
+        if self.buf.strip():
+            self._out(self.buf)
+        self.buf = ""
+
+    def _drop_topic(self):
+        i = self.buf.find("TOPIC:")
+        if i >= 0:
+            self.buf = self.buf[:i]
+            self.dropping = True
+
+    def _out(self, text):
+        t = spoken(text)
+        if t and not re.fullmatch(r"[\W_]+", t):
+            self.emit(t)
+
+
 class Voice:
     def __init__(self, cfg, on_level, voice_id=None):
         from piper import PiperVoice
@@ -188,6 +229,74 @@ class Voice:
         if self.proc and self.proc.poll() is None:
             self.proc.kill()
 
+    def say_stream(self, sentences_q, on_chars=None, on_gap=None):
+        """Speak sentences as they arrive on a queue ((sentence, offset) tuples; None ends).
+        One audio stream for the whole turn, so there are no gaps between sentences.
+        on_chars(n): audible position within the full reply; on_gap(True/False): waiting
+        for the brain / talking again."""
+        import queue as _q
+        self.stop_flag.clear()
+        self.proc = subprocess.Popen(
+            ["pw-play", "--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None)
+        block = int(self.rate * 0.02)
+        start = time.monotonic()
+        played = 0.0
+        spoke_any = False
+
+        def write(pcm):
+            nonlocal played
+            self.proc.stdin.write(pcm.tobytes())
+            played += len(pcm) / self.rate
+
+        try:
+            write(np.zeros(int(self.rate * 0.08), dtype=np.int16))
+            while True:
+                try:
+                    item = sentences_q.get(timeout=0.15)
+                except _q.Empty:
+                    # Keep the stream fed with silence while the brain works (no underrun
+                    # clicks); tell the UI we're waiting.
+                    if self.stop_flag.is_set():
+                        return False
+                    if time.monotonic() - start > played - 0.05:
+                        write(np.zeros(int(self.rate * 0.1), dtype=np.int16))
+                        if on_gap and spoke_any:
+                            on_gap(True)
+                    continue
+                if item is None or self.stop_flag.is_set():
+                    break
+                sentence, offset = item
+                if on_gap:
+                    on_gap(False)
+                pcm = np.concatenate([c.audio_int16_array for c in self.voice.synthesize(sentence, self.syn)] or [np.zeros(1, np.int16)])
+                total = len(pcm)
+                for i in range(0, total, block):
+                    if self.stop_flag.is_set():
+                        return False
+                    piece = pcm[i:i + block]
+                    write(piece)
+                    ahead = played - (time.monotonic() - start)
+                    if ahead > 0.12:
+                        time.sleep(ahead - 0.12)
+                    rms = float(np.sqrt(np.mean((piece.astype(np.float32) / 32768) ** 2))) if len(piece) else 0
+                    self.on_level(min(1.0, rms * 5.5))
+                    if on_chars:
+                        heard = max(0, i + len(piece) - int(self.rate * 0.12))
+                        on_chars(offset + int(len(sentence) * heard / max(total, 1)))
+                if on_chars:
+                    on_chars(offset + len(sentence))
+                spoke_any = True
+                write(np.zeros(int(self.rate * 0.12), dtype=np.int16))
+            write(np.zeros(int(self.rate * 0.2), dtype=np.int16))
+            self.proc.stdin.close()
+            self.proc.wait()
+            return not self.stop_flag.is_set()
+        except (BrokenPipeError, ValueError):
+            return False
+        finally:
+            self.on_level(0.0)
+
     def say(self, text: str, on_chars=None):
         """Blocking: synthesize sentence by sentence and play. Returns False if interrupted.
         on_chars(n) reports how many characters of `text` have actually been spoken, so
@@ -201,7 +310,7 @@ class Voice:
         played = 0.0
         # Lead-in: an idle sound card wakes up slowly and eats the first ~0.2 s,
         # which is the whole word when the word is "Yes?".
-        lead = np.zeros(int(self.rate * 0.25), dtype=np.int16)
+        lead = np.zeros(int(self.rate * 0.08), dtype=np.int16)   # sink never sleeps (wireplumber rule)
         pos = 0
         try:
             self.proc.stdin.write(lead.tobytes())
@@ -297,6 +406,7 @@ class ClaudeBrain:
         self.last_event = 0.0                # heartbeat for the watchdog
         self.interrupted = False
         self.on_thought = lambda kind, text: None
+        self.on_delta = lambda text: None   # streamed answer text (None = block ended)
 
     def interrupt(self):
         if not self.busy or not self.proc:
@@ -318,7 +428,8 @@ class ClaudeBrain:
         self.fresh = True
         claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
         cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-               "--verbose", "--model", self.cfg["model"], "--effort", self.cfg["effort"],
+               "--verbose", "--include-partial-messages",
+               "--model", self.cfg["model"], "--effort", self.cfg["effort"],
                "--permission-mode", "auto", "--append-system-prompt", VOICE_RULES]
         if not self.cfg.get("connectors"):
             cmd.insert(-4, "--strict-mcp-config")      # no connectors: fastest start
@@ -364,6 +475,13 @@ class ClaudeBrain:
                     try:
                         m = json.loads(line)
                     except ValueError:
+                        continue
+                    if m.get("type") == "stream_event":
+                        ev = m.get("event") or {}
+                        if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
+                            self.on_delta(ev["delta"].get("text", ""))
+                        elif ev.get("type") == "content_block_stop":
+                            self.on_delta(None)
                         continue
                     if m.get("type") == "assistant":
                         for block in m.get("message", {}).get("content", []):
@@ -422,6 +540,7 @@ class CodexBrain:
         self.last_event = 0.0
         self.interrupted = False
         self.on_thought = lambda kind, text: None
+        self.on_delta = lambda text: None
 
     def interrupt(self):
         if not self.busy or not self.proc:
@@ -546,6 +665,9 @@ class CodexBrain:
                         self.on_thought("tool", f"$ {item.get('command', '')}")
                     elif item.get("type") in ("fileChange", "mcpToolCall", "webSearch"):
                         self.on_activity(item["type"])
+                elif meth == "item/agentMessage/delta":
+                    self.on_delta(params.get("delta", ""))
+                    continue
                 elif meth == "turn/started":
                     self.turn_id = (params.get("turn") or {}).get("id")
                 elif meth == "item/completed":
@@ -553,6 +675,7 @@ class CodexBrain:
                     kind = item.get("type")
                     if kind == "agentMessage":
                         texts.append(item.get("text", ""))
+                        self.on_delta(None)
                         self.on_thought("note", item.get("text", ""))
                     elif kind == "reasoning":
                         summ = item.get("summary") or []
@@ -644,6 +767,7 @@ class Ears:
         self.in_speech = False
         self.last_words = []
         self.followup_window = False
+        self.spec = None
         # utterance capture
         self.capturing = False
         self.buf = []
@@ -707,6 +831,7 @@ class Ears:
         self.vad.reset()
         self.in_speech = False
         self.last_words = []
+        self.spec = None
         self.buf = [preroll] if preroll else []
         self.heard_speech = False
         self.voiced = 0.0
@@ -757,14 +882,25 @@ class Ears:
                 self.last_words = part.split()[-1:] or self.last_words
             elapsed = time.monotonic() - self.started
             # End of turn: a natural pause, longer if the last word sounds unfinished.
-            pause = 1.8 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.9
+            pause = 1.8 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.75
+            # Speculative transcription: start during the pause; if you resume, discard it.
+            if self.heard_speech and not speaking and self.silence_for > 0.3 and self.spec is None:
+                snap, spec = b"".join(self.buf), {"voiced": self.voiced, "text": None, "done": threading.Event()}
+                self.spec = spec
+                def _run(snap=snap, spec=spec):
+                    spec["text"] = self.m.transcribe(snap)
+                    spec["done"].set()
+                threading.Thread(target=_run, daemon=True).start()
+            if speaking and self.spec is not None and self.voiced > self.spec["voiced"] + 0.1:
+                self.spec = None
             if (self.heard_speech and self.silence_for > pause) or elapsed > 30:
                 self.capturing = False
                 audio = b"".join(self.buf)
                 self.buf = []
                 keep = self.voiced >= 0.25
-                self._diag("kept" if keep else "dropped: too little voice", elapsed)
-                self.m.utterance_done(audio if keep else None)
+                spec = self.spec if (self.spec and self.voiced <= self.spec["voiced"] + 0.1) else None
+                self._diag(("kept" + (" (speculative transcript)" if spec else "")) if keep else "dropped: too little voice", elapsed)
+                self.m.utterance_done(audio if keep else None, spec=spec)
             elif not self.heard_speech and self.m.greet_if_silent and elapsed > 1.3:
                 # "Martin." and nothing else: greet instead of waiting in silence.
                 self.capturing = False
@@ -1060,7 +1196,7 @@ class Martin:
         self.state = "idle"
         self.wake()
 
-    def utterance_done(self, audio):
+    def utterance_done(self, audio, spec=None):
         self.after_speech = False
         self.ears.ensure()
         if audio is None:
@@ -1069,11 +1205,18 @@ class Martin:
             if self.state == "listening":
                 self.set_state("idle", partial="")
             return
-        threading.Thread(target=self._handle_audio, args=(audio,), daemon=True).start()
+        threading.Thread(target=self._handle_audio, args=(audio, spec), daemon=True).start()
 
-    def _handle_audio(self, audio: bytes):
+    def _handle_audio(self, audio: bytes, spec=None):
         self.set_state("thinking", activity="Transcribing")
-        text = self.transcribe(audio) or self.partial
+        t0 = time.monotonic()
+        text = ""
+        if spec and spec["done"].wait(3):
+            text = spec["text"] or ""
+        if not text:
+            text = self.transcribe(audio)
+        text = text or self.partial
+        print(f"asr: transcript ready {time.monotonic() - t0:.2f}s after end of speech", flush=True)
         # Drop the wake phrase if the pre-roll caught it.
         text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
         if not plausible(text):
@@ -1112,7 +1255,7 @@ class Martin:
                 reply, route = random.choice(ACKS), "fast"
             else:
                 self.set_activity("Thinking")
-                raw = self.ask_brain(text)
+                raw, speaker, streamed = self._ask_streaming(text, speak)
                 m = re.search(r"^\s*TOPIC:\s*(.+?)\s*$", raw, flags=re.M | re.I)
                 if m:
                     t = m.group(1).strip().strip("`.")
@@ -1128,10 +1271,17 @@ class Martin:
                 if self.state == "thinking":
                     self.set_state("idle", activity="")
                 return
-            self.set_state("speaking" if speak else "idle", reply=reply, activity="")
+            if route == "brain" and speak and streamed:
+                # Already talking while the brain worked; let the last sentences finish.
+                if self.state != "speaking":
+                    self.set_state("speaking", reply=streamed, activity="")
+                speaker.join()
+                self.reply = streamed
+            else:
+                self.set_state("speaking" if speak else "idle", reply=reply, activity="")
             if notify_reply or (self.cfg["notify"] and not speak):
-                notify("MARTIN", reply)
-            if speak and reply:
+                notify(self.name, reply)
+            if speak and reply and not (route == "brain" and streamed):
                 self.speak(reply)
             # Conversation mode: after answering, keep listening for a follow-up (no
             # chime, no wake word needed). Silence for ~8 s ends the conversation.
@@ -1139,6 +1289,48 @@ class Martin:
                 self.followup()
             elif self.state == "speaking":
                 self.set_state("idle")
+
+    def _ask_streaming(self, text, speak):
+        """Ask the brain and start talking at its first finished sentence (including its
+        short narration while it works), instead of after the whole answer."""
+        import queue as _q
+        q = _q.Queue()
+        so_far = [""]
+        brain = self.brain
+
+        def emit(sentence):
+            off = len(so_far[0]) + (1 if so_far[0] else 0)
+            so_far[0] = (so_far[0] + " " + sentence).strip()
+            self.reply = so_far[0]
+            self.push({"type": "reply", "reply": self.reply})
+            q.put((sentence, off))
+
+        streamer = SentenceStreamer(emit)
+        brain.on_delta = lambda d: streamer.boundary() if d is None else streamer.feed(d)
+
+        def gap(waiting):
+            if waiting and brain.busy and self.state == "speaking":
+                self.set_state("thinking")           # quiet while tools run
+            elif not waiting and self.state != "speaking":
+                self._last_chars = -1
+                self.set_state("speaking", reply=self.reply)
+
+        speaker = None
+        if speak:
+            speaker = threading.Thread(target=self.voice.say_stream, args=(q,),
+                                       kwargs={"on_chars": self.set_spoken, "on_gap": gap}, daemon=True)
+            speaker.start()
+        try:
+            raw = self.ask_brain(text)
+        finally:
+            streamer.boundary()
+            brain.on_delta = lambda d: None
+            q.put(None)
+        if not raw:
+            self.voice.stop()
+        if speaker and not so_far[0]:
+            speaker.join()                      # nothing streamed (fallback path): close it
+        return raw, speaker, so_far[0]
 
     def change_voice(self, vid: str, preview: bool):
         try:
