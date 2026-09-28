@@ -761,6 +761,7 @@ class Ears:
         self.gain = float(cal.get("input_gain", 1.0))
         self.wake_verify = bool(cal.get("wake_verify", True))
         self.claps = ClapDetector(**cal.get("claps", {}))
+        self.claps.log = lambda t: print(f"claps: onset at {t:.2f}s (hits {len(self.claps.onsets)})", flush=True)
         self.calibrated_gain = "input_gain" in cal
         from martin.vad import VAD
         self.vad = VAD()

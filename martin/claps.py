@@ -27,6 +27,7 @@ class ClapDetector:
         self.t = 0.0                # stream clock (s)
         self.hold = None            # (onset time, peak) of a transient being checked
         self.cooldown = 0.0
+        self.log = None             # optional callback(onset time) for diagnostics
         # High-pass by first difference: claps survive, voice energy mostly doesn't.
 
     def feed(self, pcm_int16: np.ndarray) -> bool:
@@ -67,15 +68,25 @@ class ClapDetector:
         if self.onsets and t0 - self.onsets[-1] > 0.7:
             self.onsets = []             # too slow: start a new sequence
         self.onsets.append(t0)
+        self.onsets = self.onsets[-6:]
+        if self.log:
+            self.log(t0)
 
     def _complete(self):
+        """A steady triple anywhere among the recent hits: an echo or a knock between
+        claps can add a stray onset without breaking the pattern."""
         if len(self.onsets) < self.count or self.cooldown > 0:
             return False
-        seq = self.onsets[-self.count:]
-        gaps = np.diff(seq)
-        steady = gaps.max() / max(gaps.min(), 1e-3) < 2.5      # a rhythm, not random knocks
-        if seq[-1] - seq[0] <= 1.8 and steady:
-            self.onsets = []
-            self.cooldown = 2.0
-            return True
+        from itertools import combinations
+        latest = self.onsets[-1]
+        for combo in combinations(self.onsets, self.count):
+            if combo[-1] != latest:
+                continue                 # the pattern must end with the clap just heard
+            gaps = np.diff(combo)
+            if gaps.min() < 0.12 or gaps.max() > 0.7 or combo[-1] - combo[0] > 1.8:
+                continue
+            if gaps.max() / max(gaps.min(), 1e-3) < 2.5:     # a rhythm, not random knocks
+                self.onsets = []
+                self.cooldown = 1.2
+                return True
         return False
