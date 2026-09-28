@@ -105,6 +105,26 @@ def load_config():
     return cfg
 
 
+_ec_cache = {"t": 0.0, "ok": False}
+
+
+def echo_cancel() -> bool:
+    """True when MARTIN's private echo-cancel nodes exist (config/60-martin-echo-cancel.conf)."""
+    if time.monotonic() - _ec_cache["t"] > 30:
+        try:
+            out = subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True, timeout=3).stdout
+            _ec_cache["ok"] = "martin_ec_source" in out and "martin_ec_sink" in out
+        except Exception:
+            _ec_cache["ok"] = False
+        _ec_cache["t"] = time.monotonic()
+    return _ec_cache["ok"]
+
+
+def play_cmd(*extra):
+    """pw-play into the echo reference, so MARTIN's voice is removed from its own mic."""
+    return ["pw-play", *(["--target", "martin_ec_sink"] if echo_cancel() else []), *extra]
+
+
 def load_calibration() -> dict:
     try:
         return json.loads((HOME / ".config/martin/calibration.json").read_text())
@@ -237,7 +257,7 @@ class Voice:
         import queue as _q
         self.stop_flag.clear()
         self.proc = subprocess.Popen(
-            ["pw-play", "--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"],
+            play_cmd("--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"),
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None)
         block = int(self.rate * 0.02)
         start = time.monotonic()
@@ -303,7 +323,7 @@ class Voice:
         captions can follow the voice instead of guessing."""
         self.stop_flag.clear()
         self.proc = subprocess.Popen(
-            ["pw-play", "--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"],
+            play_cmd("--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"),
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None)
         block = int(self.rate * 0.02)
         start = time.monotonic()
@@ -756,9 +776,13 @@ class Ears:
         # Last ~2 s of idle audio: verifies wake candidates and gives the command a pre-roll.
         self.ring = collections.deque(maxlen=int(2.0 * RATE / CHUNK))
         self.pending = -1        # chunks left before verifying a wake candidate
+        self._last_busy_check = 0.0
+        self._busy_voice = 0.0
+        self._residue = 0.01
         from martin.claps import ClapDetector
         cal = load_calibration()
-        self.gain = float(cal.get("input_gain", 1.0))
+        # Capped: a big boost clips the mic and breaks recognition (measured at x9.7).
+        self.gain = min(6.0, float(cal.get("input_gain", 1.0)))
         self.wake_verify = bool(cal.get("wake_verify", True))
         self.claps = ClapDetector(**cal.get("claps", {}))
         self.claps.log = lambda t: print(f"claps: onset at {t:.2f}s (hits {len(self.claps.onsets)})", flush=True)
@@ -790,7 +814,9 @@ class Ears:
                 self.proc.kill()
 
     def _run(self):
-        self.proc = subprocess.Popen(["pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16", "-"],
+        target = ["--target", "martin_ec_source"] if echo_cancel() else []
+        print("ears: listening on", "echo-cancelled mic" if target else "raw mic", flush=True)
+        self.proc = subprocess.Popen(["pw-record", *target, "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16", "-"],
                                      stdout=subprocess.PIPE, stderr=None)
         try:
             while self.running:
@@ -820,6 +846,27 @@ class Ears:
             notify("MARTIN can't hear you clearly",
                    "Your microphone input is far too loud (it records hiss even in silence). "
                    "Lower it to about 15%: wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.15", "dialog-warning")
+
+    def _verify_wake(self, window: bytes):
+        ok, heard = True, ""
+        if self.wake_verify:
+            if self.m.asr.name == "parakeet":
+                heard = self.m.asr.transcribe(window)
+                words = re.findall(r"[a-z']+", heard.lower())
+                ok = self.word in words
+            else:
+                check = self.KaldiRecognizer(self.model, RATE)
+                check.AcceptWaveform(window)
+                heard = json.loads(check.FinalResult()).get("text", "")
+                ok = self.word in heard.split()
+        print(f"wake: {'accepted' if ok else 'rejected'} (heard {heard!r})", flush=True)
+        if not ok:
+            return
+        if self.m.state in ("thinking", "speaking"):
+            self.m.barge_in()
+        elif self.m.state == "idle":
+            # Keep the tail as pre-roll so "Hey Martin, what time is it" works in one breath.
+            self.m.wake(preroll=window[-int(RATE * 0.8) * 2:])
 
     def _diag(self, outcome, elapsed):
         print(f"ears: {outcome} | {elapsed:.1f}s captured, voiced {self.voiced:.2f}s, "
@@ -955,25 +1002,35 @@ class Ears:
             # last 2 s must hear the actual word.
             self.pending = -1
             window = b"".join(self.ring)
-            ok = True
-            if self.wake_verify:
-                check = self.KaldiRecognizer(self.model, RATE)
-                check.AcceptWaveform(window)
-                ok = self.word in json.loads(check.FinalResult()).get("text", "").split()
-            if ok and self.m.state in ("thinking", "speaking"):
-                threading.Thread(target=self.m.barge_in, daemon=True).start()
-            elif ok:
-                # Keep the tail as pre-roll so "Hey Martin, what time is it" works in one breath.
-                self.m.wake(preroll=window[-int(RATE * 0.8) * 2:])
             self.ring.clear()
+            # Verify off the mic thread: Parakeet hears "Martin" where Vosk's tiny model
+            # hears "market"/"knocking" (tested on this laptop's mic), so it's the judge.
+            threading.Thread(target=self._verify_wake, args=(window,), daemon=True).start()
             return
         if self.wake_rec.AcceptWaveform(data):
             heard = json.loads(self.wake_rec.Result()).get("text", "")
         else:
             heard = json.loads(self.wake_rec.PartialResult()).get("partial", "")
+        if busy and heard and os.environ.get("MARTIN_TRACE_WAKE"):
+            print(f"wake-trace [{self.m.state}]: {heard!r}", flush=True)
         if self.word in heard.split():
             self.wake_rec.Reset()
             self.pending = int(0.35 * RATE / CHUNK)
+        elif busy and time.monotonic() - self._last_busy_check > 1.2:
+            # While MARTIN talks or works, the phrase recognizer rarely completes "hey
+            # martin" (it stalls on "hey"). With echo cancellation MARTIN's own voice is
+            # gone from this mic, so a human voice here is almost certainly you: after
+            # ~0.25 s of it, let Parakeet judge the whole phrase (1 s later, rate-limited).
+            # Only voice clearly louder than MARTIN's own echo residue counts (saves CPU
+            # and keeps its speech smooth); the residue level is learned while it talks.
+            self._residue = self._residue * 0.98 + min(rms, 0.05) * 0.02
+            loud = rms > max(0.02, self._residue * 2.5)
+            self._busy_voice = self._busy_voice + CHUNK / RATE if (loud and self.vad(pcm) > 0.6) else max(0.0, self._busy_voice - 0.05)
+            if heard.strip() or self._busy_voice > 0.25:
+                self._busy_voice = 0.0
+                self._last_busy_check = time.monotonic()
+                self.wake_rec.Reset()
+                self.pending = int(1.0 * RATE / CHUNK)
 
 
 # ---------------------------------------------------------------------------
@@ -1108,7 +1165,7 @@ class Martin:
         if self.state in ("idle", "speaking"):
             self.voice.stop()
             if chime and self.cfg["chime"]:
-                subprocess.Popen(["pw-play", str(self.chime)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(play_cmd(str(self.chime)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             # Woken by name: if nothing follows the name, greet (see Ears).
             self.greet_if_silent = bool(preroll) and self.cfg["greet"]
             self.ears.followup_window = False
