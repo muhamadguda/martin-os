@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Talk to MARTIN
+Comment=Start listening (press again when done)
+Exec=martin listen
+Icon=audio-input-microphone
+NoDisplay=true

@@ -1,0 +1,3 @@
+#!/bin/bash
+# MARTIN daemon (run by martin.service)
+PYTHONPATH="$HOME/src/martin" exec "$HOME/.local/share/martin/venv/bin/python" -m martin.daemon "$@"

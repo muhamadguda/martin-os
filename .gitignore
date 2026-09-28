@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# build outputs (./build.sh regenerates them)
+qml/*.qsb
+plasmoid/contents/ui/Orb.qml
+plasmoid/contents/ui/MartinLink.qml
+plasmoid/contents/ui/*.qsb
+shaders/*.qsb

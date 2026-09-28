@@ -1,0 +1,3 @@
+#!/bin/bash
+# MARTIN's web toolkit (Scrapling + Camoufox). See: martin-web --help
+PYTHONPATH="$HOME/src/martin" exec "$HOME/.local/share/martin/venv/bin/python" -m martin.web "$@"

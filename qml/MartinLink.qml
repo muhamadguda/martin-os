@@ -1,0 +1,90 @@
+// Live connection to the MARTIN daemon (ws://127.0.0.1:47800).
+// Exposes state, audio level, captions and reply; send() issues commands.
+import QtQuick
+import QtWebSockets
+
+Item {
+    id: link
+
+    property string state: "offline"
+    property real level: 0
+    property string heard: ""
+    property string partial: ""
+    property string reply: ""
+    property string activity: ""
+    property bool wake: true
+    property bool immersive: true
+    property var thoughts: []            // last few steps of the brain's work (live feed)
+    property var artifact: null          // what's on stage next to the orb
+    property int choice: -1              // option picked by voice
+    signal pinRequested(string id)
+    signal scrollRequested(int dir)
+    property int spoken: -1              // characters of `reply` actually spoken so far (-1 = not tracking)
+    property string name: "Martin"     // the active persona's name
+    property string brain: "claude"
+    property bool demo: false          // no daemon; states are driven by the caller
+    property var docks: ({})           // widget orb positions, for the morph
+    property bool docked: true         // false while the overlay holds the orb
+    property string morphKind: ""      // which widget orb the overlay borrowed
+    readonly property bool online: demo || sock.status === WebSocket.Open
+    readonly property bool active: state === "listening" || state === "thinking" || state === "speaking"
+
+    function send(obj) { if (online) sock.sendTextMessage(JSON.stringify(obj)) }
+    function listen() { send({ cmd: "listen" }) }
+    function cancel() { send({ cmd: "cancel" }) }
+    function setOption(key, value) { send({ cmd: "set", key: key, value: value }) }
+    function reportAnchor(a) { send(Object.assign({ cmd: "anchor" }, a)) }
+    function setDocked(d, kind) { send({ cmd: "overlay", docked: d, kind: kind || "" }) }
+
+    WebSocket {
+        id: sock
+        url: "ws://127.0.0.1:47800"
+        active: !link.demo
+        onStatusChanged: function() {
+            if (link.demo) return
+            if (sock.status === WebSocket.Open) return
+            if (sock.status === WebSocket.Error || sock.status === WebSocket.Closed) {
+                link.state = "offline"
+                link.level = 0
+                retry.restart()
+            }
+        }
+        onTextMessageReceived: message => {
+            var m
+            try { m = JSON.parse(message) } catch (e) { return }
+            if (m.type === "level") { link.level = m.level; return }
+            if (m.type === "partial") { link.partial = m.partial; return }
+            if (m.type === "spoken") { link.spoken = m.chars; return }
+            if (m.type === "thought") {
+                var t = link.thoughts.slice(-4); t.push({ kind: m.kind, text: m.text }); link.thoughts = t; return
+            }
+            if (m.type === "artifact") { link.artifact = m.artifact; link.choice = m.choice; return }
+            if (m.type === "choice") { link.choice = m.choice; return }
+            if (m.type === "pin") { link.pinRequested(m.id); return }
+            if (m.type === "scroll") { link.scrollRequested(m.dir); return }
+            if (m.type === "activity") { link.activity = m.activity; return }
+            if (m.type === "anchors") { link.docks = m.anchors || {}; return }
+            if (m.type === "overlay") { link.docked = m.docked; link.morphKind = m.morphKind || ""; return }
+            if (m.type === "state") {
+                if (m.state === "listening" && link.state !== "listening") link.thoughts = []
+                link.state = m.state
+                link.level = m.level || 0
+                link.heard = m.heard || ""
+                link.partial = m.partial || ""
+                link.reply = m.reply || ""
+                link.activity = m.activity || ""
+                link.wake = !!m.wake
+                link.immersive = !!m.immersive
+                link.name = m.name || "Martin"
+                link.artifact = m.artifact || null
+                link.choice = m.choice === undefined ? -1 : m.choice
+                link.brain = m.brain || "claude"
+                link.docks = m.anchors || {}
+                link.docked = m.docked !== false
+                link.morphKind = m.morphKind || ""
+            }
+        }
+    }
+    // Reconnect with a short backoff while the daemon (re)starts.
+    Timer { id: retry; interval: 2000; onTriggered: { sock.active = false; sock.active = true } }
+}

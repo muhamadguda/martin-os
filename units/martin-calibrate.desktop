@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Calibrate MARTIN's Microphone
+Comment=Tune MARTIN's wake word and clap detection to your room and voice
+Exec=konsole --hold -e martin calibrate
+Icon=audio-input-microphone
+Categories=Utility;

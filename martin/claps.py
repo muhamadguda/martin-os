@@ -1,0 +1,81 @@
+"""Triple-clap detector.
+
+A clap is a sharp, broadband transient: energy jumps within a few milliseconds,
+carries a lot of high-frequency content (unlike vowels) and dies away within
+~120 ms. Three of them at a steady, human rhythm (0.12-0.7 s apart, all within
+~1.8 s) wakes MARTIN. Speech, typing and music fail at least one of these tests.
+"""
+
+import numpy as np
+
+RATE = 16000
+SUB = 128                      # 8 ms analysis blocks
+
+
+class ClapDetector:
+    def __init__(self, count=3, onset_abs=0.02, onset_ratio=7.0, hf_min=0.45, decay_ratio=0.18, decay_max=0.14):
+        self.count = count
+        # Tunable by `martin calibrate` (saved in ~/.config/martin/calibration.json).
+        self.onset_abs = onset_abs      # minimum clap energy (after MARTIN's input gain)
+        self.onset_ratio = onset_ratio  # how far above the room's floor a clap must jump
+        self.hf_min = hf_min            # how "sharp"/bright it must be (voice ~0.2, clap ~0.6-1.2)
+        self.decay_ratio = decay_ratio  # a clap must fall to this fraction of its peak...
+        self.decay_max = decay_max      # ...within this many seconds (rooms with echo need longer)
+        self.floor = 0.004          # running background energy
+        self.prev = 0.0
+        self.onsets = []            # times (s) of accepted claps
+        self.t = 0.0                # stream clock (s)
+        self.hold = None            # (onset time, peak) of a transient being checked
+        self.cooldown = 0.0
+        # High-pass by first difference: claps survive, voice energy mostly doesn't.
+
+    def feed(self, pcm_int16: np.ndarray) -> bool:
+        x = pcm_int16.astype(np.float32) / 32768.0
+        fired = False
+        for i in range(0, len(x) - SUB + 1, SUB):
+            blk = x[i:i + SUB]
+            e = float(np.sqrt(np.mean(blk * blk)))
+            hf = float(np.sqrt(np.mean(np.diff(blk) ** 2))) / (e + 1e-9)   # ~0.2 voice, ~1 clap
+            self.t += SUB / RATE
+            if self.cooldown > 0:
+                self.cooldown -= SUB / RATE
+
+            if self.hold is None:
+                # Onset: a sudden jump well above the floor, high-frequency rich.
+                if e > max(self.floor * self.onset_ratio, self.onset_abs) and e > self.prev * 3 and hf > self.hf_min:
+                    self.hold = (self.t, e)
+            else:
+                t0, peak = self.hold
+                peak = max(peak, e)
+                self.hold = (t0, peak)
+                age = self.t - t0
+                if e < peak * self.decay_ratio or age > self.decay_max:
+                    # Decayed fast enough -> a clap. Lingering energy -> not a clap.
+                    if age <= self.decay_max and e < peak * self.decay_ratio:
+                        self._accept(t0)
+                        if self._complete():
+                            fired = True
+                    self.hold = None
+            if self.hold is None:
+                self.floor = self.floor * 0.995 + min(e, 0.05) * 0.005
+            self.prev = e
+        return fired
+
+    def _accept(self, t0):
+        if self.onsets and t0 - self.onsets[-1] < 0.12:
+            return                       # same clap's ringing
+        if self.onsets and t0 - self.onsets[-1] > 0.7:
+            self.onsets = []             # too slow: start a new sequence
+        self.onsets.append(t0)
+
+    def _complete(self):
+        if len(self.onsets) < self.count or self.cooldown > 0:
+            return False
+        seq = self.onsets[-self.count:]
+        gaps = np.diff(seq)
+        steady = gaps.max() / max(gaps.min(), 1e-3) < 2.5      # a rhythm, not random knocks
+        if seq[-1] - seq[0] <= 1.8 and steady:
+            self.onsets = []
+            self.cooldown = 2.0
+            return True
+        return False

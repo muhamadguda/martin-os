@@ -1,0 +1,1700 @@
+"""MARTIN - the voice and brain of this machine.
+
+One long-running process:
+  ears   pw-record -> Vosk (wake word "Martin", live captions) -> Whisper via
+         `voxtype transcribe` for the final transcript
+  hands  simple commands go straight to the Omarchy KRunner runner (instant)
+  brain  everything else goes to a warm Claude Code session (stream-json),
+         working in ~/Martin with MARTIN's persona, memory and your skills
+  voice  Piper TTS, streamed sentence by sentence through pw-play
+  face   state + audio level broadcast over ws://127.0.0.1:47800 to the orb
+         widget and the immersive overlay
+
+Control it with the `martin` CLI (listen / ask / cancel / wake / immersive).
+"""
+
+import asyncio
+import collections
+import random
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+import tomllib
+import wave
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import websockets
+
+HOME = Path.home()
+DATA = HOME / ".local/share/martin"
+CONFIG = HOME / ".config/martin/config.toml"
+WORK = HOME / "Martin"
+PORT = 47800
+RATE = 16000
+CHUNK = 512                     # samples per mic read (32 ms)
+
+DEFAULTS = {
+    "user_name": "",
+    "wake_word": True,
+    "clap_wake": True,
+    "persona": "martin",
+    # {name} is replaced by the active persona's name.
+    "wake_phrases": ["{name}", "hey {name}", "okay {name}", "ok {name}", "hi {name}", "hello {name}",
+                     "yo {name}", "{name} please", "excuse me {name}", "wake up {name}"],
+    "immersive": True,
+    "voice": "en_GB-alan-medium",
+    "speech_rate": 1.0,
+    "brain": "claude",
+    # Load your claude.ai connectors (Microsoft 365, Gmail, ...) into the Claude brain.
+    # Costs startup time once per session; the brain stays warm afterwards.
+    "connectors": False,
+    "codex_model": "",
+    "codex_effort": "low",
+    "model": "sonnet",
+    "effort": "low",
+    "session_idle_minutes": 30,
+    "greet": True,
+    "notify": True,
+    "chime": True,
+}
+
+ACKS = ["Done.", "Of course.", "Right away.", "Consider it done."]
+
+# Fast-path actions that must never fire from a possibly-misheard phrase.
+FAST_PATH_DENY = {"shutdown", "reboot", "logout", "switch-hyprland", "remove-pkg", "hibernate"}
+
+VOICE_RULES = """\
+You are MARTIN, the AI that runs this computer (read CLAUDE.md / AGENTS.md in this
+directory: it is your persona; ~/Martin/memory is your memory). You may be running on
+Claude or on Codex; MARTIN is the same either way. This message arrived by VOICE and your final reply will be
+SPOKEN ALOUD by a text-to-speech voice.
+
+Spoken-reply rules:
+- One to three short, natural sentences. No markdown, lists, headings, code, URLs,
+  file paths or emoji. Say numbers the way a person would.
+- Do the work first, then report the outcome briefly ("Done, Wi-Fi is off.").
+- If the result is long (code, a list, a document), write it to a file or open it,
+  and say where in one sentence.
+- Before anything destructive, irreversible or outward-facing (deleting, uninstalling,
+  sending messages or email, spending money, shutting down), ask a short yes/no
+  question and wait for the next turn.
+- If you did not understand, ask one short clarifying question.
+- Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
+  Use them directly; don't run commands to look those up.
+- After your reply, on its own final line, write `TOPIC: <2-5 word noun phrase for what
+  we are working on>` (e.g. `TOPIC: your Wi-Fi dropouts`). It is never spoken; MARTIN uses
+  it to pick up where you left off. Write `TOPIC: none` for small talk or one-off commands.
+"""
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    try:
+        with open(CONFIG, "rb") as f:
+            cfg.update(tomllib.load(f).get("martin", {}))
+    except FileNotFoundError:
+        pass
+    return cfg
+
+
+def load_calibration() -> dict:
+    try:
+        return json.loads((HOME / ".config/martin/calibration.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def log(event: dict):
+    d = WORK / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    event = {"ts": datetime.now().isoformat(timespec="seconds"), **event}
+    with open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a") as f:
+        f.write(json.dumps(event) + "\n")
+
+
+def notify(title, body, icon="audio-input-microphone"):
+    subprocess.Popen(["notify-send", "-a", "MARTIN", "-i", icon, title, body],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def spoken(text: str) -> str:
+    """Strip what a voice shouldn't read."""
+    t = re.sub(r"```.*?```", " ", text, flags=re.S)
+    t = re.sub(r"`([^`]*)`", r"\1", t)
+    t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)
+    t = re.sub(r"https?://\S+", "", t)
+    t = re.sub(r"[*_#>|]+", "", t)
+    t = re.sub(r"^\s*[-•]\s+", "", t, flags=re.M)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+# Whisper invents text from noise; these are its favourites.
+END_CONVERSATION = re.compile(r"(^\W*nothing\b)|\b(that'?s all|that is all|never ?mind|no thanks|no thank you|"
+                              r"goodbye|good night|bye|stop listening|go to sleep|we'?re done|all good)\b", re.I)
+
+# Last words that mean "I'm not finished" (wait longer before answering).
+UNFINISHED = {"and", "or", "but", "so", "the", "a", "an", "to", "of", "for", "with", "uh", "um",
+              "er", "like", "because", "then", "if", "that", "my", "your", "in", "on", "at", "is"}
+
+HALLUCINATIONS = {"you", "thank you", "thanks for watching", "bye", "blank_audio", "music", "silence", "applause"}
+ONE_WORD_OK = {"yes", "yeah", "yep", "no", "nope", "sure", "okay", "ok", "stop", "cancel", "continue",
+               "thanks", "please", "louder", "quieter", "pause", "play", "next", "lock", "sleep"}
+
+
+def plausible(text: str) -> bool:
+    t = re.sub(r"[^\w\s']", " ", text.lower()).strip()
+    t = re.sub(r"\s+", " ", t)
+    if not t or t in HALLUCINATIONS:
+        return False
+    if re.fullmatch(r"(a+h+|u+h+|u+m+|h+m+|o+h+|m+|a+|e+r+|h+a+)( \1)*", t):
+        return False
+    words = t.split()
+    if len(words) == 1 and words[0] not in ONE_WORD_OK:
+        return False
+    return True
+
+
+def sentences(text: str):
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    return [p for p in parts if p.strip()]
+
+
+# ---------------------------------------------------------------------------
+# Voice (Piper -> pw-play), paced so the orb's level tracks what you hear
+# ---------------------------------------------------------------------------
+
+class Voice:
+    def __init__(self, cfg, on_level, voice_id=None):
+        from piper import PiperVoice
+        from piper.config import SynthesisConfig
+        self.id = voice_id or cfg["voice"]
+        self.voice = PiperVoice.load(str(DATA / "voices" / f"{self.id}.onnx"))
+        self.syn = SynthesisConfig(length_scale=1.0 / max(0.5, float(cfg["speech_rate"])))
+        self.rate = self.voice.config.sample_rate
+        self.on_level = on_level
+        self.stop_flag = threading.Event()
+        self.proc = None
+
+    def stop(self):
+        self.stop_flag.set()
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def say(self, text: str, on_chars=None):
+        """Blocking: synthesize sentence by sentence and play. Returns False if interrupted.
+        on_chars(n) reports how many characters of `text` have actually been spoken, so
+        captions can follow the voice instead of guessing."""
+        self.stop_flag.clear()
+        self.proc = subprocess.Popen(
+            ["pw-play", "--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None)
+        block = int(self.rate * 0.02)
+        start = time.monotonic()
+        played = 0.0
+        # Lead-in: an idle sound card wakes up slowly and eats the first ~0.2 s,
+        # which is the whole word when the word is "Yes?".
+        lead = np.zeros(int(self.rate * 0.25), dtype=np.int16)
+        pos = 0
+        try:
+            self.proc.stdin.write(lead.tobytes())
+            played += len(lead) / self.rate
+            for sentence in sentences(text):
+                s0 = text.find(sentence, pos)
+                s0 = pos if s0 < 0 else s0
+                pcm = np.concatenate([c.audio_int16_array for c in self.voice.synthesize(sentence, self.syn)] or [np.zeros(1, np.int16)])
+                total = len(pcm)
+                for i in range(0, total, block):
+                    if self.stop_flag.is_set():
+                        return False
+                    piece = pcm[i:i + block]
+                    self.proc.stdin.write(piece.tobytes())
+                    played += len(piece) / self.rate
+                    lead_s = played - (time.monotonic() - start)
+                    if lead_s > 0.12:
+                        time.sleep(lead_s - 0.12)
+                    rms = float(np.sqrt(np.mean((piece.astype(np.float32) / 32768) ** 2))) if len(piece) else 0
+                    self.on_level(min(1.0, rms * 5.5))
+                    if on_chars:
+                        # ~0.12 s of audio is buffered ahead of the speaker; report what is audible.
+                        heard = max(0, i + len(piece) - int(self.rate * 0.12))
+                        on_chars(s0 + int(len(sentence) * heard / max(total, 1)))
+                pos = s0 + len(sentence)
+                if on_chars:
+                    on_chars(pos)
+                gap = np.zeros(int(self.rate * 0.12), dtype=np.int16)
+                self.proc.stdin.write(gap.tobytes())
+                played += 0.12
+            # Tail so the last syllable isn't clipped when the stream closes.
+            self.proc.stdin.write(np.zeros(int(self.rate * 0.2), dtype=np.int16).tobytes())
+            self.proc.stdin.close()
+            self.proc.wait()
+            if on_chars:
+                on_chars(len(text))
+            return not self.stop_flag.is_set()
+        except (BrokenPipeError, ValueError) as e:
+            if not self.stop_flag.is_set():
+                print("voice: playback failed:", repr(e), flush=True)
+            return False
+        finally:
+            self.on_level(0.0)
+
+
+def make_chime(path: Path):
+    """A soft two-note glass chime for 'I'm listening'."""
+    sr = 48000
+    t = np.linspace(0, 0.32, int(sr * 0.32), endpoint=False)
+    def note(f, delay):
+        env = np.exp(-(t - delay).clip(0) * 11) * (t >= delay)
+        return np.sin(2 * np.pi * f * t) * env + 0.3 * np.sin(2 * np.pi * f * 2 * t) * env
+    s = (note(880, 0) + note(1318.5, 0.07)) * 0.16
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes((s * 32767).astype(np.int16).tobytes())
+
+
+# ---------------------------------------------------------------------------
+# Brain: one warm Claude Code session over stream-json
+# ---------------------------------------------------------------------------
+
+class BrainError(Exception):
+    """The brain could not answer (usage limit, auth, crash)."""
+
+
+class Interrupted(BrainError):
+    """The user (or the watchdog) stopped this turn."""
+
+
+def _hard_stop_later(brain, seconds=5.0):
+    """If a polite interrupt isn't honoured, kill the process (the session restarts)."""
+    def kill():
+        if brain.busy and brain.proc and brain.proc.poll() is None:
+            print(f"{brain.name}: interrupt ignored, killing", flush=True)
+            brain.proc.kill()
+    threading.Timer(seconds, kill).start()
+
+
+class ClaudeBrain:
+    """Claude Code, kept warm over stream-json."""
+    name = "claude"
+    label = "Claude"
+
+    def __init__(self, cfg, on_activity):
+        self.cfg = cfg
+        self.on_activity = on_activity
+        self.proc = None
+        self.last_used = 0.0
+        self.lock = threading.Lock()
+        self.fresh = True                    # no turns yet in the current session
+        self.busy = False
+        self.last_event = 0.0                # heartbeat for the watchdog
+        self.interrupted = False
+        self.on_thought = lambda kind, text: None
+
+    def interrupt(self):
+        if not self.busy or not self.proc:
+            return
+        self.interrupted = True
+        try:
+            self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"int-{time.time_ns()}",
+                                              "request": {"subtype": "interrupt"}}) + "\n")
+            self.proc.stdin.flush()
+        except (BrokenPipeError, ValueError, OSError):
+            pass
+        _hard_stop_later(self)
+
+    @staticmethod
+    def available():
+        return bool(shutil.which("claude") or (HOME / ".local/share/mise/shims/claude").exists())
+
+    def _spawn(self):
+        self.fresh = True
+        claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
+        cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+               "--verbose", "--model", self.cfg["model"], "--effort", self.cfg["effort"],
+               "--permission-mode", "auto", "--append-system-prompt", VOICE_RULES]
+        if not self.cfg.get("connectors"):
+            cmd.insert(-4, "--strict-mcp-config")      # no connectors: fastest start
+        env = dict(os.environ)
+        env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
+        self.proc = subprocess.Popen(cmd, cwd=WORK, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env)
+
+    def warm(self):
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                self._spawn()
+
+    def reset(self):
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                self.proc.kill()
+            self.proc = None
+            self.fresh = True
+
+    def expire_if_idle(self):
+        idle = float(self.cfg["session_idle_minutes"]) * 60
+        if self.proc and self.last_used and time.monotonic() - self.last_used > idle:
+            self.reset()
+            self.warm()          # stay warm, but with a fresh conversation
+
+    def ask(self, text: str) -> str:
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                self._spawn()
+            self.last_used = time.monotonic()
+            self.fresh = False
+            self.interrupted = False
+            self.busy = True
+            self.last_event = time.monotonic()
+            try:
+                msg = {"type": "user", "message": {"role": "user", "content": text}}
+                self.proc.stdin.write(json.dumps(msg) + "\n")
+                self.proc.stdin.flush()
+                texts = []
+                for line in self.proc.stdout:
+                    self.last_event = time.monotonic()
+                    try:
+                        m = json.loads(line)
+                    except ValueError:
+                        continue
+                    if m.get("type") == "assistant":
+                        for block in m.get("message", {}).get("content", []):
+                            if block.get("type") == "text":
+                                texts.append(block["text"])
+                                self.on_thought("note", block["text"])
+                            elif block.get("type") == "thinking" and block.get("thinking"):
+                                self.on_thought("reasoning", block["thinking"])
+                            elif block.get("type") == "tool_use":
+                                inp = block.get("input") or {}
+                                what = inp.get("description") or inp.get("command") or inp.get("file_path") or inp.get("url") or ""
+                                self.on_activity(f"{block.get('name', 'Tool')}: {str(what)[:80]}")
+                                self.on_thought("tool", f"{block.get('name', 'Tool')}: {inp.get('command') or what}")
+                    elif m.get("type") == "user":
+                        for block in (m.get("message") or {}).get("content") or []:
+                            if isinstance(block, dict) and block.get("type") == "tool_result":
+                                c = block.get("content")
+                                out = c if isinstance(c, str) else " ".join(x.get("text", "") for x in (c or []) if isinstance(x, dict))
+                                self.on_thought("result", out)
+                    elif m.get("type") == "result":
+                        self.last_used = time.monotonic()
+                        if self.interrupted:
+                            raise Interrupted("stopped")
+                        result = m.get("result") or (texts[-1] if texts else "")
+                        if m.get("is_error") or m.get("subtype", "success") != "success":
+                            raise BrainError(result or m.get("subtype", "error"))
+                        return result
+                self.proc = None
+                if self.interrupted:
+                    raise Interrupted("stopped")
+                raise BrainError("Claude stopped responding")
+            finally:
+                self.busy = False
+
+
+class CodexBrain:
+    """Codex (ChatGPT) through its app-server, kept warm over JSON-RPC.
+
+    Same persona (AGENTS.md -> CLAUDE.md), memory, skills and logs as Claude.
+    Safety mirrors Claude's auto mode: writes inside ~/Martin are free; anything
+    beyond the sandbox goes through Codex's automatic risk reviewer."""
+    name = "codex"
+    label = "Codex"
+
+    def __init__(self, cfg, on_activity):
+        self.cfg = cfg
+        self.on_activity = on_activity
+        self.proc = None
+        self.thread_id = None
+        self.last_used = 0.0
+        self.lock = threading.Lock()
+        self.fresh = True
+        self._id = 0
+        self.busy = False
+        self.turn_id = None
+        self.last_event = 0.0
+        self.interrupted = False
+        self.on_thought = lambda kind, text: None
+
+    def interrupt(self):
+        if not self.busy or not self.proc:
+            return
+        self.interrupted = True
+        try:
+            self._send("turn/interrupt", {"threadId": self.thread_id, "turnId": self.turn_id})
+        except (BrokenPipeError, ValueError, OSError):
+            pass
+        _hard_stop_later(self)
+
+    @staticmethod
+    def available():
+        return bool(shutil.which("codex"))
+
+    def _send(self, method, params, notify=False):
+        msg = {"method": method, "params": params}
+        if not notify:
+            self._id += 1
+            msg["id"] = self._id
+        self.proc.stdin.write(json.dumps(msg) + "\n")
+        self.proc.stdin.flush()
+        return self._id
+
+    def _wait(self, rid, timeout=60):
+        deadline = time.monotonic() + timeout
+        for line in self.proc.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("id") == rid and "method" not in m:
+                if "error" in m:
+                    raise BrainError(str(m["error"].get("message", m["error"])))
+                return m.get("result", {})
+            self._handle_server_request(m)
+            if time.monotonic() > deadline:
+                break
+        raise BrainError("Codex did not answer")
+
+    def _handle_server_request(self, m):
+        # With auto_review, approvals should never reach us; if one does, refuse it
+        # rather than leave the turn hanging (MARTIN asks you by voice instead).
+        if "id" in m and "method" in m:
+            self.proc.stdin.write(json.dumps({"id": m["id"], "error": {"code": -32000, "message": "not supported by MARTIN"}}) + "\n")
+            self.proc.stdin.flush()
+
+    def _spawn(self):
+        self.fresh = True
+        env = dict(os.environ)
+        env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
+        self.proc = subprocess.Popen([shutil.which("codex"), "app-server"], cwd=WORK, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env)
+        self._id = 0
+        self._wait(self._send("initialize", {"clientInfo": {"name": "martin", "version": "1"}}))
+        self._send("initialized", {}, notify=True)
+        # Workspace-write sandbox, but with network (web research) and /tmp writable.
+        # GUI launches never happen in here: they go through MARTIN (see RequestQueue).
+        params = {"cwd": str(WORK), "approvalPolicy": "on-request", "approvalsReviewer": "auto_review",
+                  "sandbox": "workspace-write", "developerInstructions": VOICE_RULES,
+                  "config": {"sandbox_workspace_write": {"network_access": True, "writable_roots": ["/tmp", str(WORK)]}}}
+        if self.cfg.get("codex_model"):
+            params["model"] = self.cfg["codex_model"]
+        self.thread_id = self._wait(self._send("thread/start", params))["thread"]["id"]
+
+    def warm(self):
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                try:
+                    self._spawn()
+                except Exception as e:
+                    print("codex warm failed:", repr(e), flush=True)
+                    self.proc = None
+
+    def reset(self):
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                self.proc.kill()
+            self.proc = None
+            self.thread_id = None
+            self.fresh = True
+
+    def expire_if_idle(self):
+        idle = float(self.cfg["session_idle_minutes"]) * 60
+        if self.proc and self.last_used and time.monotonic() - self.last_used > idle:
+            self.reset()
+            self.warm()
+
+    def ask(self, text: str) -> str:
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                self._spawn()
+            self.last_used = time.monotonic()
+            self.fresh = False
+            self.interrupted = False
+            self.busy = True
+            self.last_event = time.monotonic()
+            try:
+                return self._turn(text)
+            finally:
+                self.busy = False
+
+    def _turn(self, text):
+        if True:
+            self._send("turn/start", {"threadId": self.thread_id, "effort": self.cfg.get("codex_effort", "low"),
+                                      "input": [{"type": "text", "text": text}]})
+            texts = []
+            for line in self.proc.stdout:
+                self.last_event = time.monotonic()
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    continue
+                meth = m.get("method", "")
+                params = m.get("params") or {}
+                if "id" in m and meth:
+                    self._handle_server_request(m)
+                elif meth == "item/started":
+                    item = params.get("item") or {}
+                    if item.get("type") == "commandExecution":
+                        self.on_activity(f"Shell: {str(item.get('command', ''))[:80]}")
+                        self.on_thought("tool", f"$ {item.get('command', '')}")
+                    elif item.get("type") in ("fileChange", "mcpToolCall", "webSearch"):
+                        self.on_activity(item["type"])
+                elif meth == "turn/started":
+                    self.turn_id = (params.get("turn") or {}).get("id")
+                elif meth == "item/completed":
+                    item = params.get("item") or {}
+                    kind = item.get("type")
+                    if kind == "agentMessage":
+                        texts.append(item.get("text", ""))
+                        self.on_thought("note", item.get("text", ""))
+                    elif kind == "reasoning":
+                        summ = item.get("summary") or []
+                        txt = " ".join(x if isinstance(x, str) else x.get("text", "") for x in summ) if isinstance(summ, list) else str(summ)
+                        if txt.strip():
+                            self.on_thought("reasoning", txt)
+                    elif kind == "commandExecution":
+                        self.on_thought("result", f"exit {item.get('exitCode')}: {str(item.get('aggregatedOutput') or '')}")
+                    elif kind in ("webSearch", "mcpToolCall", "fileChange"):
+                        self.on_thought("tool", f"{kind}: {json.dumps(item)[:200]}")
+                elif meth == "error":
+                    err = (params.get("error") or {}).get("message") or str(params)
+                    if not params.get("willRetry"):
+                        raise BrainError(err)
+                elif meth == "turn/completed":
+                    self.last_used = time.monotonic()
+                    turn = params.get("turn") or {}
+                    if self.interrupted or turn.get("status") == "interrupted":
+                        raise Interrupted("stopped")
+                    if turn.get("status") == "failed":
+                        raise BrainError(str((turn.get("error") or {}).get("message", "turn failed")))
+                    return "\n".join(t for t in texts if t) if texts else ""
+            self.proc = None
+            raise BrainError("Codex stopped responding")
+
+
+BRAINS = {"claude": ClaudeBrain, "codex": CodexBrain}
+
+
+# ---------------------------------------------------------------------------
+# Hands: the Omarchy KRunner runner as an instant, no-LLM command path
+# ---------------------------------------------------------------------------
+
+def fast_path(text: str):
+    try:
+        out = subprocess.run(["busctl", "--user", "--json=short", "call", "org.omarchy.search", "/runner",
+                              "org.kde.krunner1", "Match", "s", text],
+                             capture_output=True, text=True, timeout=3).stdout
+        rows = json.loads(out)["data"][0]
+    except Exception:
+        return None
+    if not rows:
+        return None
+    mid, label, _icon, mtype, relevance, _props = rows[0]
+    if mid.startswith(("ask:", "martin:")) or mid in FAST_PATH_DENY or mid.startswith("pkg-remove:"):
+        return None
+    if mtype >= 100 and relevance >= 0.95:
+        subprocess.run(["busctl", "--user", "call", "org.omarchy.search", "/runner", "org.kde.krunner1",
+                        "Run", "ss", mid, ""], capture_output=True, timeout=5)
+        return label
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Ears
+# ---------------------------------------------------------------------------
+
+class Ears:
+    """Mic stream -> wake detection (idle) or utterance capture (listening)."""
+
+    def __init__(self, martin):
+        from vosk import Model, KaldiRecognizer, SetLogLevel
+        SetLogLevel(-1)
+        self.m = martin
+        model = Model(str(DATA / "models" / "vosk-model-small-en-us-0.15"))
+        self.word = martin.name.lower()
+        phrases = [ph.format(name=self.word) for ph in martin.cfg["wake_phrases"]]
+        grammar = json.dumps(sorted(set(phrases)) + ["[unk]"])
+        self.wake_rec = KaldiRecognizer(model, RATE, grammar)
+        self.model = model
+        self.KaldiRecognizer = KaldiRecognizer
+        self.caption_rec = None
+        self.proc = None
+        self.thread = None
+        self.running = False
+        self.noise = 0.004
+        self.noise_raw = 0.004
+        # Last ~2 s of idle audio: verifies wake candidates and gives the command a pre-roll.
+        self.ring = collections.deque(maxlen=int(2.0 * RATE / CHUNK))
+        self.pending = -1        # chunks left before verifying a wake candidate
+        from martin.claps import ClapDetector
+        cal = load_calibration()
+        self.gain = float(cal.get("input_gain", 1.0))
+        self.wake_verify = bool(cal.get("wake_verify", True))
+        self.claps = ClapDetector(**cal.get("claps", {}))
+        self.calibrated_gain = "input_gain" in cal
+        from martin.vad import VAD
+        self.vad = VAD()
+        self.in_speech = False
+        self.last_words = []
+        self.followup_window = False
+        # utterance capture
+        self.capturing = False
+        self.buf = []
+        self.heard_speech = False
+        self.silence_for = 0.0
+        self.started = 0.0
+
+    def needed(self):
+        return self.m.cfg["wake_word"] or self.m.cfg["clap_wake"] or self.capturing
+
+    def ensure(self):
+        if self.needed() and not self.running:
+            self.running = True
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+        elif not self.needed() and self.running:
+            self.running = False
+            if self.proc:
+                self.proc.kill()
+
+    def _run(self):
+        self.proc = subprocess.Popen(["pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16", "-"],
+                                     stdout=subprocess.PIPE, stderr=None)
+        try:
+            while self.running:
+                data = self.proc.stdout.read(CHUNK * 2)
+                if not data:
+                    break
+                try:
+                    self._chunk(data)
+                except Exception as e:      # never let one bad chunk deafen MARTIN
+                    print("ears:", repr(e), flush=True)
+        finally:
+            was_running = self.running
+            self.running = False
+            if self.proc.poll() is None:
+                self.proc.kill()
+            if was_running:                 # stream died on its own: reopen shortly
+                threading.Timer(1.0, self.ensure).start()
+
+    _hot_chunks = 0
+    _gain_warned = False
+
+    def _watch_gain(self, rms):
+        """An overdriven mic records hiss near full scale; say so once instead of going deaf."""
+        self._hot_chunks = self._hot_chunks + 1 if rms > 0.25 else max(0, self._hot_chunks - 2)
+        if self._hot_chunks > int(8 * RATE / CHUNK) and not self._gain_warned:     # ~8 s of hiss
+            self._gain_warned = True
+            notify("MARTIN can't hear you clearly",
+                   "Your microphone input is far too loud (it records hiss even in silence). "
+                   "Lower it to about 15%: wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.15", "dialog-warning")
+
+    def _diag(self, outcome, elapsed):
+        print(f"ears: {outcome} | {elapsed:.1f}s captured, voiced {self.voiced:.2f}s, "
+              f"peak {self.peak:.3f}, "
+              f"noise {self.noise:.4f}, gain x{self.gain:.1f}", flush=True)
+
+    def begin(self, preroll=b""):
+        # Everything the mic thread reads must exist before it sees capturing=True.
+        self.caption_rec = self.KaldiRecognizer(self.model, RATE)
+        self.vad.reset()
+        self.in_speech = False
+        self.last_words = []
+        self.buf = [preroll] if preroll else []
+        self.heard_speech = False
+        self.voiced = 0.0
+        self.peak = 0.0
+        self.silence_for = 0.0
+        self.started = time.monotonic()
+        self.capturing = True
+        self.ensure()
+
+    def abort(self):
+        self.capturing = False
+        self.buf = []
+        self.ensure()
+
+    def _chunk(self, data: bytes):
+        pcm = np.frombuffer(data, dtype=np.int16)
+        if self.gain != 1.0:
+            # Digital input gain from calibration: lets the hardware mic stay low (less hiss).
+            pcm = np.clip(pcm.astype(np.float32) * self.gain, -32768, 32767).astype(np.int16)
+            data = pcm.tobytes()
+        rms = float(np.sqrt(np.mean((pcm.astype(np.float32) / 32768) ** 2)))
+        dt = len(pcm) / RATE
+
+        if self.capturing:
+            self.buf.append(data)
+            self.m.set_level(min(1.0, rms / max(self.noise * 10, 0.03)))
+            if self.caption_rec.AcceptWaveform(data):
+                part = json.loads(self.caption_rec.Result()).get("text", "")
+            else:
+                part = json.loads(self.caption_rec.PartialResult()).get("partial", "")
+            if part:
+                self.m.set_partial(part)
+            # Silero VAD decides what is voice (loudness can't: your speech at a low mic
+            # level sits barely above the hiss). Hysteresis: 0.5 to start, 0.3 to continue.
+            p = self.vad(pcm)
+            self.peak = max(self.peak, rms)
+            enter = 0.65 if self.m.after_speech else 0.5
+            speaking = p > (0.3 if self.in_speech else enter)
+            self.in_speech = speaking
+            if speaking:
+                self.voiced += dt
+                if self.voiced > 0.15:
+                    self.heard_speech = True
+                self.silence_for = 0.0
+            else:
+                self.silence_for += dt
+            if part:
+                self.last_words = part.split()[-1:] or self.last_words
+            elapsed = time.monotonic() - self.started
+            # End of turn: a natural pause, longer if the last word sounds unfinished.
+            pause = 1.8 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.9
+            if (self.heard_speech and self.silence_for > pause) or elapsed > 30:
+                self.capturing = False
+                audio = b"".join(self.buf)
+                self.buf = []
+                keep = self.voiced >= 0.25
+                self._diag("kept" if keep else "dropped: too little voice", elapsed)
+                self.m.utterance_done(audio if keep else None)
+            elif not self.heard_speech and self.m.greet_if_silent and elapsed > 1.3:
+                # "Martin." and nothing else: greet instead of waiting in silence.
+                self.capturing = False
+                self.buf = []
+                self.m.greet_if_silent = False
+                threading.Thread(target=self.m.greet_and_listen, daemon=True).start()
+            elif not self.heard_speech and elapsed > (8 if self.followup_window else 7):
+                self._diag("conversation ended (silence)" if self.followup_window else "dropped: no speech in 7 s", elapsed)
+                self.capturing = False
+                self.buf = []
+                self.m.utterance_done(None)
+            return
+
+        # Idle: learn the room's noise floor, listen for the wake word. Falls fast to
+        # real quiet, rises very slowly and is capped, so talking (or repeating the
+        # wake word) can never teach MARTIN that your voice is "background".
+        raw = rms / self.gain
+        if raw < self.noise_raw:
+            self.noise_raw += (raw - self.noise_raw) * 0.2
+        else:
+            self.noise_raw += (min(raw, 0.03) - self.noise_raw) * 0.002
+        if not self.calibrated_gain:
+            # Automatic gain: keep the hardware mic low (less hiss) and boost digitally.
+            target = float(np.clip(0.004 / max(self.noise_raw, 1e-4), 1.0, 6.0))
+            self.gain += (target - self.gain) * 0.01
+        self.noise = self.noise_raw * self.gain
+        self._watch_gain(rms)
+        self.ring.append(data)
+        busy = self.m.state in ("thinking", "speaking")
+        if self.m.state != "idle" and not busy:
+            return
+        # While MARTIN says its own name, don't let its voice wake itself.
+        if self.m.state == "speaking" and self.word in (self.m.reply or "").lower():
+            return
+        if self.m.cfg["clap_wake"] and self.claps.feed(pcm):
+            self.pending = -1
+            self.wake_rec.Reset()
+            if busy:
+                threading.Thread(target=self.m.barge_in, daemon=True).start()
+            else:
+                threading.Thread(target=self.m.greet_and_listen, daemon=True).start()
+            return
+        if not self.m.cfg["wake_word"]:
+            return
+        if self.pending > 0:
+            self.pending -= 1
+            if self.pending > 0:
+                return
+            # The phrase-limited recognizer calls "martin" early (on "mar…") and forces
+            # "marker"/"martini" onto it; ~350 ms later, a full-vocabulary pass over the
+            # last 2 s must hear the actual word.
+            self.pending = -1
+            window = b"".join(self.ring)
+            ok = True
+            if self.wake_verify:
+                check = self.KaldiRecognizer(self.model, RATE)
+                check.AcceptWaveform(window)
+                ok = self.word in json.loads(check.FinalResult()).get("text", "").split()
+            if ok and self.m.state in ("thinking", "speaking"):
+                threading.Thread(target=self.m.barge_in, daemon=True).start()
+            elif ok:
+                # Keep the tail as pre-roll so "Hey Martin, what time is it" works in one breath.
+                self.m.wake(preroll=window[-int(RATE * 0.8) * 2:])
+            self.ring.clear()
+            return
+        if self.wake_rec.AcceptWaveform(data):
+            heard = json.loads(self.wake_rec.Result()).get("text", "")
+        else:
+            heard = json.loads(self.wake_rec.PartialResult()).get("partial", "")
+        if self.word in heard.split():
+            self.wake_rec.Reset()
+            self.pending = int(0.35 * RATE / CHUNK)
+
+
+# ---------------------------------------------------------------------------
+# MARTIN
+# ---------------------------------------------------------------------------
+
+class Martin:
+    def __init__(self):
+        self.cfg = load_config()
+        self.loop = None
+        self.clients = set()
+        self.state = "idle"
+        self.level = 0.0
+        self.heard = ""
+        self.partial = ""
+        self.reply = ""
+        self.activity = ""
+        self.busy = threading.Lock()
+        self.after_speech = False
+        self.greet_if_silent = False
+        self.last_talk = 0.0       # wall time of the last real exchange
+        self.topic = ""            # what we were working on (from the brain's TOPIC tag)
+        self._load_memory_state()
+        self.artifact = None       # what's on stage next to the orb (see artifacts.py)
+        self.choice = -1           # option picked by voice, if any
+        self.carry = ""            # summary carried over by "compact"
+        self._pending_choice = None
+        self.anchors = {}          # where the widget orbs sit on screen (for the morph)
+        self.docked = True         # False while the overlay has "borrowed" the orb
+        self.morph_kind = ""
+        self.chime = DATA / "chime.wav"
+        if not self.chime.exists():
+            make_chime(self.chime)
+        from martin import persona as P
+        p = P.find(self.cfg["persona"]) or P.parse(P.ensure_default(self.cfg["voice"]))
+        self.name = p["name"]
+        P.render(p, self.cfg["voice"])        # keep CLAUDE.md/AGENTS.md in sync with the persona
+        from martin.asr import ASR
+        self.asr = ASR()
+        self.voice = Voice(self.cfg, self.set_level)
+        # Both brains share persona (CLAUDE.md = AGENTS.md), memory, skills and logs.
+        self.brains = {n: cls(self.cfg, self.set_activity) for n, cls in BRAINS.items() if cls.available()}
+        self.brain_name = self.cfg["brain"] if self.cfg["brain"] in self.brains else next(iter(self.brains))
+        for b in self.brains.values():
+            b.on_thought = self.thought
+        self.timed_out = False
+        self.ears = Ears(self)
+
+    # ---- broadcasting (thread-safe) ----
+    def snapshot(self):
+        return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
+                "partial": self.partial, "reply": self.reply, "activity": self.activity,
+                "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
+                "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
+                "voice": self.voice.id,
+                "docked": self.docked, "morphKind": self.morph_kind,
+                "brain": self.brain_name, "brains": list(self.brains),
+                "artifact": self.artifact, "choice": self.choice}
+
+    def push(self, payload=None):
+        if not self.loop:
+            return
+        msg = json.dumps(payload or self.snapshot())
+        async def send():
+            dead = []
+            for ws in list(self.clients):
+                try:
+                    await ws.send(msg)
+                except Exception:
+                    dead.append(ws)
+            for ws in dead:
+                self.clients.discard(ws)
+        asyncio.run_coroutine_threadsafe(send(), self.loop)
+
+    def set_state(self, s, **kw):
+        self.state = s
+        for k, v in kw.items():
+            setattr(self, k, v)
+        self.push()
+        if s == "idle" and not self.docked:
+            threading.Timer(4.0, self._redock).start()
+
+    def _redock(self):
+        # Safety net: the overlay normally hands the orb back after flying home (~2.4 s).
+        # If it never does (restarted mid-flight), give the widget its orb back anyway.
+        if self.state == "idle" and not self.docked:
+            self.docked = True
+            self.push({"type": "overlay", "docked": True, "morphKind": ""})
+
+    _last_level_push = 0.0
+    def set_level(self, v):
+        self.level = v
+        now = time.monotonic()
+        if now - self._last_level_push > 0.033:
+            self._last_level_push = now
+            self.push({"type": "level", "level": round(v, 3)})
+
+    def set_partial(self, text):
+        self.partial = text
+        self.push({"type": "partial", "partial": text})
+
+    _last_chars = -1
+    def set_spoken(self, n):
+        if n != self._last_chars:
+            self._last_chars = n
+            self.push({"type": "spoken", "chars": n})
+
+    def speak(self, text, voice=None):
+        self._last_chars = -1
+        self.set_spoken(0)
+        return (voice or self.voice).say(text, on_chars=self.set_spoken)
+
+    def thought(self, kind: str, text: str):
+        """One step of the brain's work: live on screen + saved to the transcript."""
+        text = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not text:
+            return
+        entry = {"ts": datetime.now().isoformat(timespec="seconds"), "brain": self.brain_name,
+                 "kind": kind, "text": text[:2000]}
+        d = WORK / "logs" / "transcripts"
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a") as f:
+            f.write(json.dumps(entry) + "\n")
+        self.push({"type": "thought", "kind": kind, "text": text[:220]})
+
+    def set_activity(self, text):
+        self.activity = text
+        self.push({"type": "activity", "activity": text})
+
+    # ---- flow ----
+    def wake(self, preroll=b"", chime=True):
+        if self.state in ("idle", "speaking"):
+            self.voice.stop()
+            if chime and self.cfg["chime"]:
+                subprocess.Popen(["pw-play", str(self.chime)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Woken by name: if nothing follows the name, greet (see Ears).
+            self.greet_if_silent = bool(preroll) and self.cfg["greet"]
+            self.ears.followup_window = False
+            self.set_state("listening", heard="", partial="", reply="", activity="")
+            self.ears.begin(preroll)
+
+    def followup(self):
+        """Listen again right away, keeping a little audio from just before so a
+        quick answer's first word isn't lost."""
+        self.state = "idle"
+        self.after_speech = True
+        pre = b"".join(list(self.ears.ring)[-int(0.35 * RATE / CHUNK):])
+        self.ears.followup_window = True
+        self.voice.stop()
+        self.greet_if_silent = False
+        self.set_state("listening", heard="", partial="", activity="")
+        self.ears.begin(pre)
+
+    def greeting(self) -> str:
+        now = time.time()
+        name = (self.cfg.get("user_name") or "").strip()
+        gap = now - self.last_talk if self.last_talk else 1e9
+        if gap < 120:
+            return random.choice(["Yes?", "Go ahead.", "I'm listening.", "Mm-hm?"])
+        if self.topic and gap < 30 * 60:
+            return random.choice([
+                f"Welcome back. Shall we pick up where we left off, on {self.topic}?",
+                f"Still on {self.topic}, or something new?",
+                f"Back to {self.topic}, or something else?",
+            ])
+        h = datetime.now().hour
+        if 5 <= h < 12:
+            tod = "Good morning"
+        elif 12 <= h < 17:
+            tod = "Good afternoon"
+        elif 17 <= h < 23:
+            tod = "Good evening"
+        else:
+            tod = random.choice(["Up late, I see", "Burning the midnight oil"])
+        who = f", {name}" if name else ""
+        return random.choice([f"{tod}{who}. What can I do for you?",
+                              f"{tod}{who}. What do you need?",
+                              f"{tod}{who}. How can I help?"])
+
+    def greet_and_listen(self):
+        """Say hello (or offer to resume), then listen for the answer."""
+        if self.state not in ("idle", "speaking"):
+            return
+        self.voice.stop()
+        if not self.cfg["greet"]:
+            self.wake(chime=True)
+            return
+        line = self.greeting()
+        self.set_state("speaking", heard="", partial="", reply=line, activity="")
+        self.speak(line)
+        if self.state != "speaking":        # cancelled mid-greeting
+            return
+        self.followup()
+
+    def toggle_listen(self):
+        if self.state == "listening":
+            # Pressing again means "I'm done talking".
+            self.ears.silence_for = 99
+            self.ears.heard_speech = True
+            self.ears.voiced = max(self.ears.voiced, 0.35)
+        elif self.state == "thinking":
+            self.cancel()
+        elif self.state == "speaking":
+            self.voice.stop()
+            self.followup()
+        else:
+            threading.Thread(target=self.greet_and_listen, daemon=True).start()
+
+    def cancel(self):
+        self.ears.abort()
+        self.voice.stop()
+        if self.state == "thinking":
+            self.brain.interrupt()             # keeps the conversation; kills only if ignored
+        self.set_state("idle", partial="", activity="")
+
+    def barge_in(self):
+        """Wake word / claps while thinking or talking: drop it and listen."""
+        if self.state == "thinking":
+            self.brain.interrupt()
+        self.voice.stop()
+        self.state = "idle"
+        self.wake()
+
+    def utterance_done(self, audio):
+        self.after_speech = False
+        self.ears.ensure()
+        if audio is None:
+            # Only a *listening* MARTIN goes idle here; if a request arrived meanwhile
+            # (thinking/speaking), the state belongs to it.
+            if self.state == "listening":
+                self.set_state("idle", partial="")
+            return
+        threading.Thread(target=self._handle_audio, args=(audio,), daemon=True).start()
+
+    def _handle_audio(self, audio: bytes):
+        self.set_state("thinking", activity="Transcribing")
+        text = self.transcribe(audio) or self.partial
+        # Drop the wake phrase if the pre-roll caught it.
+        text = re.sub(rf"^\W*(hey|ok|okay|hi|hello|yo)?\W*{re.escape(self.name)}\b[\W]*", "", text.strip(), flags=re.I).strip()
+        if not plausible(text):
+            print(f"ears: transcript rejected as noise: {text!r}", flush=True)
+            self.set_state("idle", partial="")
+            return
+        if END_CONVERSATION.search(text) and len(text.split()) <= 6:
+            line = random.choice(["Anytime.", "Of course.", "I'll be here."])
+            self.set_state("speaking", heard=text, reply=line)
+            self.speak(line)
+            self.set_state("idle")
+            return
+        self.handle_text(text, speak=True)
+
+    def transcribe(self, audio: bytes) -> str:
+        try:
+            return self.asr.transcribe(audio)
+        except Exception as e:
+            print("asr error:", repr(e), flush=True)
+            return ""
+
+    def handle_text(self, text: str, speak=True, notify_reply=False):
+        if self.ears.capturing and self.state == "listening":
+            self.ears.abort()                  # a typed/CLI request supersedes an open ear
+        with self.busy:
+            self.set_state("thinking", heard=text, partial="", activity="")
+            t0 = time.monotonic()
+            self._pending_choice = None
+            switched = self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text)
+            if self._pending_choice:
+                text = self._pending_choice
+            label = None if switched else fast_path(text)
+            if switched:
+                reply, route = switched, "brain-switch"
+            elif label:
+                reply, route = random.choice(ACKS), "fast"
+            else:
+                self.set_activity("Thinking")
+                raw = self.ask_brain(text)
+                m = re.search(r"^\s*TOPIC:\s*(.+?)\s*$", raw, flags=re.M | re.I)
+                if m:
+                    t = m.group(1).strip().strip("`.")
+                    if t.lower() != "none":
+                        self.topic = t
+                    raw = raw[:m.start()] + raw[m.end():]
+                reply, route = spoken(raw), "brain"
+            self.last_talk = time.time()
+            self._save_memory_state()
+            log({"heard": text, "reply": reply, "route": route, "brain": self.brain_name,
+                 "secs": round(time.monotonic() - t0, 2)})
+            if not reply:                       # interrupted: the new request takes over
+                if self.state == "thinking":
+                    self.set_state("idle", activity="")
+                return
+            self.set_state("speaking" if speak else "idle", reply=reply, activity="")
+            if notify_reply or (self.cfg["notify"] and not speak):
+                notify("MARTIN", reply)
+            if speak and reply:
+                self.speak(reply)
+            # Conversation mode: after answering, keep listening for a follow-up (no
+            # chime, no wake word needed). Silence for ~8 s ends the conversation.
+            if speak and self.state == "speaking" and self.cfg.get("conversation", True):
+                self.followup()
+            elif self.state == "speaking":
+                self.set_state("idle")
+
+    def change_voice(self, vid: str, preview: bool):
+        try:
+            v = Voice(self.cfg, self.set_level, voice_id=vid)
+        except Exception as e:
+            print("voice load failed:", repr(e), flush=True)
+            return
+        if preview:
+            line = f"Hello, I'm {self.name}. This is how I'd sound with this voice."
+        else:
+            self.voice.stop()
+            self.voice = v
+            self.cfg["voice"] = vid
+            save_setting("voice", vid)
+            from martin import persona as P
+            p = P.find(self.cfg["persona"])
+            if p:
+                P.write(p["name"], vid, p["personality"])
+                P.render(P.find(self.cfg["persona"]), vid)
+            self.push()
+            line = random.choice(["How's this?", f"{self.name}, with a new voice. How do I sound?"])
+        self.set_state("speaking", reply=line)
+        self.speak(line, voice=v)
+        self.set_state("idle")
+
+    # ---- the stage: artifacts next to the orb ----
+    def show_artifact(self, art):
+        if not art:
+            return
+        self.artifact, self.choice = art, -1
+        self.push({"type": "artifact", "artifact": art, "choice": -1})
+        log({"event": "artifact", "id": art["id"], "title": art["title"]})
+
+    def close_artifact(self):
+        self.artifact, self.choice = None, -1
+        self.push({"type": "artifact", "artifact": None, "choice": -1})
+
+    def pin_artifact(self):
+        if not self.artifact:
+            return "There's nothing on screen to pin."
+        aid = self.artifact["id"]
+        # The overlay snapshots the panel as the icon, then answers "pinned".
+        self.push({"type": "pin", "id": aid})
+        threading.Timer(2.5, lambda: self._finish_pin(aid, "", fallback=True)).start()
+        return "Pinned to your desktop."
+
+    _pinned = set()
+    def _finish_pin(self, aid, thumb, fallback=False):
+        if aid in self._pinned and fallback:
+            return
+        from martin import artifacts as A
+        art = A.load(aid)
+        if art:
+            A.pin(art, thumb)
+            self._pinned.add(aid)
+
+    ORDINALS = {"one": 1, "first": 1, "1": 1, "two": 2, "second": 2, "2": 2, "to": 2, "too": 2,
+                "three": 3, "third": 3, "3": 3, "four": 4, "fourth": 4, "for": 4, "4": 4,
+                "five": 5, "fifth": 5, "5": 5, "six": 6, "sixth": 6, "6": 6, "last": -1}
+
+    def choose(self, index):
+        from martin import artifacts as A
+        items = A.options_of(self.artifact or {})
+        if not items or not (0 <= index < len(items)):
+            return None
+        self.choice = index
+        self.push({"type": "choice", "choice": index})
+        return items[index]
+
+    def stage_intent(self, text: str):
+        """Voice control of what's on screen: pick an option, pin, close, scroll."""
+        t = re.sub(r"[^\w\s']", " ", text.lower()).strip()
+        if not self.artifact:
+            if re.search(r"\b(show|open|bring back|reopen)\b.*\b(last|previous)\b.*\b(artifact|result|answer|page)\b", t):
+                from martin import artifacts as A
+                self.show_artifact(A.latest())
+                return "Here it is."
+            return None
+        if re.search(r"\b(close|dismiss|hide|clear)\b.*\b(it|that|this|panel|artifact|screen|results?)\b|^(close|dismiss)$", t):
+            self.close_artifact()
+            return "Closed."
+        if re.search(r"\bpin\b", t):
+            return self.pin_artifact()
+        if re.search(r"\bscroll\b|\bpage (down|up)\b", t):
+            self.push({"type": "scroll", "dir": -1 if "up" in t else 1})
+            return " "
+        from martin import artifacts as A
+        items = A.options_of(self.artifact)
+        if items:
+            words = t.split()
+            idx = None
+            if len(words) <= 5:
+                for w in words:
+                    if w in self.ORDINALS:
+                        n = self.ORDINALS[w]
+                        idx = len(items) - 1 if n == -1 else n - 1
+                        break
+            if idx is None:
+                # By name: the option whose title shares the most words with what was said.
+                def score(it):
+                    tw = set(re.findall(r"\w+", it.get("title", "").lower())) - {"the", "a", "an", "of"}
+                    return len(tw & set(words)) / max(len(tw), 1)
+                best = max(range(len(items)), key=lambda i: score(items[i]))
+                if score(items[best]) >= 0.5 and re.search(r"\b(go with|choose|pick|take|want|that one|the)\b", t):
+                    idx = best
+            if idx is not None and 0 <= idx < len(items):
+                it = self.choose(idx)
+                # Let the brain act on the choice (with full context of the artifact).
+                self._pending_choice = (f'I choose option {idx + 1}: "{it.get("title")}" '
+                                        f'(from "{self.artifact["title"]}"). Go ahead with that.')
+                return None
+        return None
+
+    # ---- session control by voice ----
+    def session_intent(self, text: str):
+        t = text.lower()
+        if re.search(r"\bcompact\b", t):
+            return self.compact()
+        if re.search(r"\b(new|fresh|clear the|reset the)\b.*\b(conversation|chat|session|context)\b|\bstart over\b", t):
+            self.brain.reset()
+            threading.Thread(target=self.brain.warm, daemon=True).start()
+            self.topic = ""
+            return "Fresh start. I still remember what's in my memory."
+        m = re.search(r"\b(use|switch to|change to)\b.*\b(opus|sonnet|haiku)\b", t)
+        if m and self.brain_name == "claude":
+            self.cfg["model"] = m.group(2)
+            save_setting("model", m.group(2))
+            self.brain.reset()
+            threading.Thread(target=self.brain.warm, daemon=True).start()
+            return f"Now thinking with {m.group(2).title()}."
+        if re.search(r"\b(think harder|think deeper|more effort|higher effort|effort high)\b", t):
+            key = "effort" if self.brain_name == "claude" else "codex_effort"
+            self.cfg[key] = "high"; save_setting(key, "high"); self.brain.reset()
+            return "I'll think harder from now on. Answers will take a little longer."
+        if re.search(r"\b(think faster|less effort|lower effort|effort low|be quicker)\b", t):
+            key = "effort" if self.brain_name == "claude" else "codex_effort"
+            self.cfg[key] = "low"; save_setting(key, "low"); self.brain.reset()
+            return "Quick answers it is."
+        if re.search(r"\b(usage|limits?|quota)\b", t) and re.search(r"\b(how much|what'?s|left|remaining|my)\b", t):
+            return self.usage_report()
+        return None
+
+    def compact(self):
+        if self.brain.fresh:
+            return "There's nothing to compact yet."
+        self.set_activity("Compacting")
+        try:
+            summary = self.brain.ask("Summarize our conversation so far in under 120 words, for your own "
+                                     "reference after a context reset. Keep decisions, open tasks and "
+                                     "names. Reply with only the summary.")
+        except BrainError:
+            summary = ""
+        summary = re.sub(r"^\s*TOPIC:.*$", "", summary, flags=re.M).strip()
+        self.brain.reset()
+        threading.Thread(target=self.brain.warm, daemon=True).start()
+        self.carry = summary
+        return "Compacted. I kept a short summary, so we can carry on."
+
+    def usage_report(self):
+        try:
+            d = Path.home() / ".local/state/omarchy/agents/usage"
+            rec = json.loads((d / f"{self.brain_name}.json").read_text())
+            lim = sorted(rec.get("limits", []), key=lambda l: -float(l.get("percent", 0)))
+            parts = [f"{round(float(l['percent']) * 100)} percent of your {l['label'].split('(')[0].strip().lower()} limit"
+                     for l in lim[:2]]
+            return f"On {self.brain.label}, you've used " + " and ".join(parts) + "." if parts else "I don't have usage numbers right now."
+        except Exception:
+            return "I couldn't read the usage numbers."
+
+    @property
+    def brain(self):
+        return self.brains[self.brain_name]
+
+    def switch_brain(self, name: str, announce=True) -> str:
+        if name not in self.brains:
+            return f"{name.title()} isn't installed on this machine."
+        if name == self.brain_name:
+            return f"I'm already running on {self.brain.label}."
+        self.brain_name = name
+        self.cfg["brain"] = name
+        save_setting("brain", name)
+        threading.Thread(target=self.brain.warm, daemon=True).start()
+        self.push()
+        log({"event": "brain", "brain": name})
+        return f"Switching to {self.brain.label}. Same memory, same tools." if announce else ""
+
+    BRAIN_INTENTS = [
+        (re.compile(r"\b(switch|change|swap|use|go|move|to)\b.*\b(codex|codecs|kodex|chat ?gpt|gpt|open ?ai)\b", re.I), "codex"),
+        (re.compile(r"\b(switch|change|swap|use|go|move)\b.*\b(claude|anthropic)\b", re.I), "claude"),
+    ]
+    WHICH_BRAIN = re.compile(r"(\b(which|what)\b.*\b(brain|model|ai|engine)\b)|"
+                             r"(\bare you\b.*\b(claude|chat ?gpt|gpt|codex|open ?ai)\b)", re.I)
+
+    def brain_intent(self, text: str):
+        for rx, name in self.BRAIN_INTENTS:
+            if rx.search(text):
+                return self.switch_brain(name)
+        if self.WHICH_BRAIN.search(text) and len(text.split()) <= 10:
+            other = [b.label for n, b in self.brains.items() if n != self.brain_name]
+            alt = f" I can switch to {other[0]} whenever you like." if other else ""
+            return f"I'm running on {self.brain.label} right now.{alt}"
+        return None
+
+    def _watchdog(self, brain, started):
+        """Never hang on "Thinking": silence for 75 s, or 4 minutes in total, stops the turn."""
+        while brain.busy:
+            time.sleep(1)
+            now = time.monotonic()
+            if brain.busy and (now - brain.last_event > 75 or now - started > 240):
+                print(f"watchdog: stopping {brain.name} (quiet {now - brain.last_event:.0f}s, total {now - started:.0f}s)", flush=True)
+                self.timed_out = True
+                brain.interrupt()
+                return
+
+    def ask_brain(self, text: str) -> str:
+        """Ask the active brain; if it fails (usage limit, auth), fall back to the other."""
+        self.timed_out = False
+        started = time.monotonic()
+        threading.Thread(target=self._watchdog, args=(self.brain, started), daemon=True).start()
+        try:
+            return self.brain.ask(self.with_context(text))
+        except Interrupted:
+            if self.timed_out:
+                return "That was taking too long, so I stopped. Want me to try a different way?"
+            return ""                                  # you interrupted: say nothing
+        except BrainError as e:
+            print(f"brain {self.brain_name} failed:", e, flush=True)
+            others = [n for n in self.brains if n != self.brain_name]
+            if not others:
+                return f"My brain isn't answering right now. {str(e)[:120]}"
+            failed = self.brain.label
+            self.brain.reset()
+            self.switch_brain(others[0], announce=False)
+            self.set_activity(f"{failed} unavailable, using {self.brain.label}")
+            try:
+                reply = self.brain.ask(self.with_context(text))
+                return f"{failed} isn't available, so I've switched to {self.brain.label}. " + reply
+            except BrainError as e2:
+                return f"Neither brain is answering right now. {str(e2)[:120]}"
+
+    # ---- continuity ----
+    STATE_FILE = WORK / ".martin-state.json"
+
+    def _load_memory_state(self):
+        try:
+            st = json.loads(self.STATE_FILE.read_text())
+            self.last_talk, self.topic = float(st.get("last_talk", 0)), st.get("topic", "")
+        except Exception:
+            pass
+
+    def _save_memory_state(self):
+        try:
+            self.STATE_FILE.write_text(json.dumps({"last_talk": self.last_talk, "topic": self.topic}))
+        except OSError:
+            pass
+
+    @staticmethod
+    def live_facts() -> str:
+        now = datetime.now()
+        facts = [now.strftime("%A %d %B %Y, %H:%M")]
+        try:
+            bat = next(Path("/sys/class/power_supply").glob("BAT*"))
+            cap = (bat / "capacity").read_text().strip()
+            status = (bat / "status").read_text().strip().lower()
+            facts.append(f"battery {cap}% ({status})")
+        except (StopIteration, OSError):
+            pass
+        try:
+            out = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], capture_output=True,
+                                 text=True, timeout=1).stdout
+            ssid = next((l.split(":", 1)[1] for l in out.splitlines() if l.startswith("yes:")), "")
+            facts.append(f"Wi-Fi {ssid}" if ssid else "Wi-Fi not connected")
+        except Exception:
+            pass
+        return "[Now: " + "; ".join(facts) + "]"
+
+    @staticmethod
+    def ago(seconds: float) -> str:
+        s = int(max(0, seconds))
+        if s < 90:
+            return "just now" if s < 20 else f"{s} seconds ago"
+        m = s // 60
+        if m < 90:
+            return f"{m} minutes ago"
+        h = m // 60
+        if h < 36:
+            return f"{h} hours ago"
+        return f"{h // 24} days ago"
+
+    def with_context(self, text: str) -> str:
+        facts = self.live_facts()
+        if self.last_talk:
+            facts = facts[:-1] + f"; last exchange {self.ago(time.time() - self.last_talk)}]"
+        carry = ""
+        if self.carry and self.brain.fresh:
+            carry = f"(Summary of our conversation before it was compacted: {self.carry})\n"
+            self.carry = ""
+        return facts + "\n" + carry + self._with_history(text)
+
+    def _with_history(self, text: str) -> str:
+        """A fresh brain session gets a *timeline*: recent exchanges verbatim, earlier
+        ones as timestamped one-liners, older days as journal summaries."""
+        if not self.brain.fresh:
+            return text
+        now = time.time()
+        turns = []
+        try:
+            for f in sorted((WORK / "logs").glob("*.jsonl"))[-2:]:
+                for line in f.read_text().splitlines():
+                    e = json.loads(line)
+                    if e.get("heard") and e.get("reply"):
+                        e["t"] = datetime.fromisoformat(e["ts"]).timestamp()
+                        turns.append(e)
+        except Exception:
+            pass
+        recent = [e for e in turns if now - e["t"] < 45 * 60][-4:]
+        earlier = [e for e in turns if 45 * 60 <= now - e["t"] < 18 * 3600][-8:]
+        parts = []
+        if self.topic:
+            parts.append(f"Last thing we worked on: {self.topic} ({self.ago(now - self.last_talk)}).")
+        if earlier:
+            parts.append("Earlier:\n" + "\n".join(
+                f"- {datetime.fromtimestamp(e['t']):%H:%M} ({self.ago(now - e['t'])}): you asked \"{e['heard'][:90]}\""
+                for e in earlier))
+        if recent:
+            parts.append("Just before this:\n" + "\n".join(
+                f"- {datetime.fromtimestamp(e['t']):%H:%M} You: {e['heard']}\n  {self.name}: {e['reply'][:220]}" for e in recent))
+        journal = self.journal_digest()
+        if journal:
+            parts.append(journal)
+        if not parts:
+            return text
+        return ("(Your short-term memory, oldest to newest. Use it for continuity; don't recite it.\n"
+                + "\n".join(parts) + ")\n\n" + text)
+
+    # ---- episodic memory: a daily journal written when conversations go quiet ----
+    JOURNAL = WORK / "memory" / "journal"
+
+    def journal_digest(self) -> str:
+        out = []
+        for day, label in ((datetime.now(), "Today"), (datetime.fromtimestamp(time.time() - 86400), "Yesterday")):
+            f = self.JOURNAL / f"{day:%Y-%m-%d}.md"
+            if f.exists():
+                txt = f.read_text().strip()
+                out.append(f"{label}'s journal:\n{txt[-1200:]}")
+        return "\n".join(reversed(out))
+
+    def write_journal(self, started: float):
+        """Summarize the conversation that just went quiet into today's journal."""
+        try:
+            summary = self.brain.ask("This conversation has gone quiet. In at most 3 short lines, summarize "
+                                     "what we did and anything left open, for your own journal. Only the lines.")
+        except BrainError:
+            return
+        summary = re.sub(r"^\s*TOPIC:.*$", "", summary, flags=re.M).strip()
+        if not summary:
+            return
+        self.JOURNAL.mkdir(parents=True, exist_ok=True)
+        f = self.JOURNAL / f"{datetime.now():%Y-%m-%d}.md"
+        head = f"## {datetime.fromtimestamp(started):%H:%M}–{datetime.now():%H:%M}"
+        with open(f, "a") as fh:
+            fh.write(f"{head}\n{summary}\n\n")
+        print("journal: wrote", head, flush=True)
+
+    # ---- acting in time: reminders ----
+    REMINDERS = WORK / "reminders.json"
+
+    def add_reminder(self, at: str, text: str):
+        try:
+            when = datetime.fromisoformat(at.strip()).timestamp()
+        except ValueError:
+            m = re.match(r"(?:in\s+)?(\d+)\s*(s|sec|m|min|minutes?|h|hours?)\b", at.strip(), re.I)
+            if not m:
+                print("remind: can't parse time", at, flush=True)
+                return
+            n, unit = int(m.group(1)), m.group(2).lower()
+            when = time.time() + n * (1 if unit.startswith("s") else 3600 if unit.startswith("h") else 60)
+        items = self._reminders()
+        items.append({"at": when, "text": text})
+        self.REMINDERS.write_text(json.dumps(items, indent=1))
+        log({"event": "reminder-set", "at": datetime.fromtimestamp(when).isoformat(timespec="minutes"), "text": text})
+
+    def _reminders(self):
+        try:
+            return json.loads(self.REMINDERS.read_text())
+        except (OSError, ValueError):
+            return []
+
+    def due_reminders(self):
+        items, now = self._reminders(), time.time()
+        due = [r for r in items if r["at"] <= now]
+        if not due:
+            return
+        self.REMINDERS.write_text(json.dumps([r for r in items if r["at"] > now], indent=1))
+        for r in due:
+            line = f"Reminder: {r['text']}"
+            log({"event": "reminder", "text": r["text"]})
+            notify(self.name, line, "appointment-soon")
+            while self.state not in ("idle",):      # don't talk over an ongoing exchange
+                time.sleep(2)
+            self.set_state("speaking", heard="", reply=line)
+            self.speak(line)
+            self.followup()
+
+    # ---- control socket ----
+    async def handler(self, ws):
+        self.clients.add(ws)
+        try:
+            await self._serve(ws)
+        except websockets.ConnectionClosed:
+            pass
+        finally:
+            self.clients.discard(ws)
+
+    async def _serve(self, ws):
+        if True:
+            await ws.send(json.dumps(self.snapshot()))
+            async for raw in ws:
+                try:
+                    cmd = json.loads(raw)
+                except ValueError:
+                    continue
+                c = cmd.get("cmd")
+                if c == "listen":
+                    self.toggle_listen()
+                elif c == "listen_now":            # no greeting (tests, power users)
+                    self.wake()
+                elif c == "cancel":
+                    self.cancel()
+                elif c == "ask" and cmd.get("text"):
+                    threading.Thread(target=self.handle_text, args=(cmd["text"],),
+                                     kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False)},
+                                     daemon=True).start()
+                elif c == "set" and cmd.get("key") in ("wake_word", "clap_wake", "immersive", "chime", "notify"):
+                    self.cfg[cmd["key"]] = bool(cmd.get("value"))
+                    save_setting(cmd["key"], self.cfg[cmd["key"]])
+                    self.ears.ensure()
+                    self.push()
+                elif c == "voice" and cmd.get("id"):
+                    threading.Thread(target=self.change_voice, args=(cmd["id"], bool(cmd.get("preview"))), daemon=True).start()
+                elif c == "artifact":
+                    from martin import artifacts as A
+                    try:
+                        art = A.load(cmd["id"]) if cmd.get("id") else A.prepare(cmd.get("data") or json.loads(Path(cmd["path"]).read_text()))
+                        self.show_artifact(art)
+                        await ws.send(json.dumps({"type": "ok", "id": art["id"] if art else None}))
+                    except Exception as e:
+                        await ws.send(json.dumps({"type": "error", "error": str(e)}))
+                elif c in ("open", "launch", "remind"):
+                    await asyncio.to_thread(self.handle_request, cmd)
+                elif c == "artifact_close":
+                    self.close_artifact()
+                elif c == "pin":
+                    self.pin_artifact()
+                elif c == "pinned" and cmd.get("id"):
+                    self._finish_pin(cmd["id"], cmd.get("thumb", ""))
+                elif c == "choose" and "index" in cmd:
+                    self.choose(int(cmd["index"]))
+                elif c == "brain" and cmd.get("name"):
+                    msg = self.switch_brain(cmd["name"])
+                    if cmd.get("speak"):
+                        threading.Thread(target=self.voice.say, args=(msg,), daemon=True).start()
+                elif c == "anchor" and cmd.get("kind") in ("desktop", "panel"):
+                    a = {k: cmd.get(k) for k in ("x", "y", "w", "winW", "winH", "edge", "sphere", "hud")}
+                    if cmd.get("gone"):
+                        self.anchors.pop(cmd["kind"], None)
+                    else:
+                        self.anchors[cmd["kind"]] = a
+                    self.push({"type": "anchors", "anchors": self.anchors})
+                elif c == "overlay":
+                    self.docked = bool(cmd.get("docked", True))
+                    self.morph_kind = cmd.get("kind", "")
+                    self.push({"type": "overlay", "docked": self.docked, "morphKind": self.morph_kind})
+                elif c == "say" and cmd.get("text"):
+                    def speak(text=cmd["text"]):
+                        self.set_state("speaking", reply=text)
+                        self.speak(text)
+                        self.set_state("idle")
+                    threading.Thread(target=speak, daemon=True).start()
+                elif c == "status":
+                    await ws.send(json.dumps(self.snapshot()))
+
+    # ---- requests from sandboxed brains (they can write files, not reach the desktop) ----
+    REQUESTS = WORK / ".requests"
+
+    def handle_request(self, req: dict):
+        c = req.get("cmd")
+        env = dict(os.environ)
+        env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
+        if c == "open" and req.get("target"):
+            subprocess.Popen(["xdg-open", req["target"]], env=env, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif c == "launch" and req.get("argv"):
+            subprocess.Popen(list(req["argv"]), env=env, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif c == "artifact":
+            from martin import artifacts as A
+            self.show_artifact(A.load(req["id"]) if req.get("id") else A.prepare(req["data"]))
+        elif c == "artifact_close":
+            self.close_artifact()
+        elif c == "pin":
+            self.pin_artifact()
+        elif c == "remind":
+            self.add_reminder(req.get("at", ""), req.get("text", ""))
+
+    async def watch_requests(self):
+        self.REQUESTS.mkdir(parents=True, exist_ok=True)
+        while True:
+            await asyncio.sleep(0.25)
+            for f in sorted(self.REQUESTS.glob("*.json")):
+                try:
+                    req = json.loads(f.read_text())
+                    f.unlink()
+                    await asyncio.to_thread(self.handle_request, req)
+                except Exception as e:
+                    print("request failed:", f.name, repr(e), flush=True)
+                    f.unlink(missing_ok=True)
+
+    async def housekeeping(self):
+        while True:
+            await asyncio.sleep(15)
+            idle = float(self.cfg["session_idle_minutes"]) * 60
+            b = self.brain
+            if b.proc and not b.fresh and b.last_used and time.monotonic() - b.last_used > idle and self.state == "idle":
+                await asyncio.to_thread(self.write_journal, time.time() - (time.monotonic() - b.last_used) - 60)
+            for br in self.brains.values():
+                if br.proc:
+                    br.expire_if_idle()
+            await asyncio.to_thread(self.due_reminders)
+
+    async def main(self):
+        self.loop = asyncio.get_running_loop()
+        threading.Thread(target=self.brain.warm, daemon=True).start()
+        self.ears.ensure()
+        asyncio.create_task(self.housekeeping())
+        asyncio.create_task(self.watch_requests())
+        async with websockets.serve(self.handler, "127.0.0.1", PORT):
+            await asyncio.Future()
+
+
+def save_setting(key, value):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    text = CONFIG.read_text() if CONFIG.exists() else "[martin]\n"
+    line = f"{key} = {'true' if value is True else 'false' if value is False else json.dumps(value)}"
+    if re.search(rf"^{key}\s*=.*$", text, flags=re.M):
+        text = re.sub(rf"^{key}\s*=.*$", line, text, flags=re.M)
+    else:
+        text = text.rstrip("\n") + "\n" + line + "\n"
+    CONFIG.write_text(text)
+
+
+def run():
+    m = Martin()
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    asyncio.run(m.main())
+
+
+if __name__ == "__main__":
+    run()

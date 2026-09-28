@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "MARTIN" }],
+        "Category": "Utilities",
+        "Description": "MARTIN, the AI of this machine: a living orb that listens, thinks and speaks",
+        "Icon": "audio-input-microphone",
+        "Id": "org.omarchy.martin",
+        "License": "MIT",
+        "Name": "MARTIN",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

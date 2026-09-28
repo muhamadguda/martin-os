@@ -1,0 +1,273 @@
+"""martin - talk to the MARTIN daemon.
+  martin voice list|preview|set <name>   pick a voice (alan, ryan, cori, lessac, …)
+  martin name <Name>       rename the assistant (wake words follow the name)
+  martin persona list|new|use|edit       separate personas with their own voice
+  martin transcript [-f]   the brain's step-by-step work (-f = follow live)
+  martin open <file|url>   open in your session (safe from any sandbox)
+  martin launch <app> [args]   start an app in your session
+  martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin artifact show <file.json|-> | open <id> | last | close | pin | list
+  martin calibrate         tune MARTIN's ears to your room, voice and claps
+  martin listen            start listening (again = done talking)
+  martin ask "text"        ask by text; spoken reply (add --quiet for notification only)
+  martin brain claude|codex   switch MARTIN's brain (same memory and tools)
+  martin say "text"        speak text in MARTIN's voice (no AI)
+  martin cancel            stop listening/thinking/speaking
+  martin wake on|off       wake word "Martin"
+  martin claps on|off      three claps wake MARTIN
+  martin immersive on|off  fullscreen orb while MARTIN is active
+  martin status            print current state as JSON
+"""
+import asyncio, json, os, sys, time
+from pathlib import Path
+import websockets
+
+REQUESTS = Path.home() / "Martin" / ".requests"
+
+
+def queue(msg):
+    """Sandboxed brains can't reach the socket (or the display); MARTIN picks this up."""
+    REQUESTS.mkdir(parents=True, exist_ok=True)
+    p = REQUESTS / f"{time.time_ns()}.json"
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(msg)); tmp.rename(p)
+
+
+async def deliver(msg):
+    try:
+        async with websockets.connect("ws://127.0.0.1:47800", open_timeout=1.5) as ws:
+            await ws.recv(); await ws.send(json.dumps(msg))
+    except Exception:
+        queue(msg)
+
+def restart():
+    import subprocess
+    subprocess.run(["systemctl", "--user", "restart", "martin"])
+
+
+def name_check(name: str) -> tuple[bool, str]:
+    """Say "Hey <name>" in the current voice and see if the offline recognizer hears it."""
+    import numpy as np
+    from vosk import Model, KaldiRecognizer, SetLogLevel
+    from martin.daemon import Voice, load_config, DATA
+    SetLogLevel(-1)
+    cfg = load_config()
+    v = Voice(cfg, lambda l: None)
+    model = Model(str(DATA / "models/vosk-model-small-en-us-0.15"))
+    heard_all = []
+    ok = 0
+    for phrase in (f"Hey {name}.", f"{name}.", f"Okay {name}, what time is it?"):
+        pcm = np.concatenate([c.audio_int16_array for c in v.voice.synthesize(phrase, v.syn)])
+        x = np.interp(np.linspace(0, len(pcm), int(len(pcm) * 16000 / v.rate), endpoint=False),
+                      np.arange(len(pcm)), pcm).astype(np.int16)
+        r = KaldiRecognizer(model, 16000)
+        r.AcceptWaveform(x.tobytes())
+        t = json.loads(r.FinalResult()).get("text", "")
+        heard_all.append(t)
+        ok += name.lower() in t.split()
+    return ok >= 2, " | ".join(heard_all)
+
+
+def persona_cmd(rest):
+    from martin import persona as P
+    from martin.daemon import load_config, save_setting
+    cfg = load_config()
+    sub = rest[0] if rest else "list"
+    if sub == "list":
+        cur = cfg.get("persona", "martin")
+        for p in P.all_personas():
+            print(f" {'*' if P.slug(p['name']) == P.slug(cur) else ' '} {p['name']:<14} voice {p.get('voice', '?')}")
+        return 0
+    if sub in ("use", "new") and len(rest) >= 2:
+        name = rest[1]
+        voice = rest[rest.index("--voice") + 1] if "--voice" in rest else None
+        if sub == "new":
+            from martin.voices import resolve
+            vid = resolve(voice) if voice else cfg["voice"]
+            if voice and not vid:
+                print(f"Unknown voice '{voice}'. See: martin voice list"); return 2
+            ok, heard = name_check(name)
+            if not ok:
+                print(f"Warning: the offline wake-word recognizer doesn't reliably hear \"{name}\" (heard: {heard}).")
+                print("Pick a common English name/word, or wake it with claps, Meta+M or a click.")
+            P.write(name, vid)
+        p = P.find(name)
+        if not p:
+            print(f"No persona '{name}'. Create it: martin persona new {name}"); return 2
+        save_setting("persona", P.slug(p["name"]))
+        if p.get("voice"):
+            save_setting("voice", p["voice"])
+        print(f"{p['name']} is now active. Restarting…")
+        restart(); return 0
+    if sub == "edit":
+        import os, subprocess
+        p = P.find(rest[1]) if len(rest) > 1 else P.find(cfg.get("persona", "martin"))
+        subprocess.run([os.environ.get("EDITOR", "nano"), str(p["path"])])
+        restart(); return 0
+    print(__doc__.strip()); return 2
+
+
+def rename_cmd(rest):
+    from martin import persona as P
+    from martin.daemon import load_config, save_setting
+    if not rest:
+        print("Usage: martin name <Name>"); return 2
+    new = rest[0].strip().title()
+    cfg = load_config()
+    cur = P.find(cfg.get("persona", "martin")) or P.parse(P.ensure_default())
+    ok, heard = name_check(new)
+    if not ok:
+        print(f"Warning: the offline recognizer doesn't reliably hear \"{new}\" (heard: {heard}).")
+        print("Wake word may not work; claps, Meta+M and clicking still will.")
+    old_path = cur["path"]
+    P.write(new, cur.get("voice", cfg["voice"]), cur["personality"])
+    if P.slug(new) != old_path.stem:
+        old_path.unlink(missing_ok=True)
+    save_setting("persona", P.slug(new))
+    print(f"You'll now call me {new}. Restarting…")
+    restart(); return 0
+
+
+async def voice_cmd(rest, send):
+    from martin import voices as V
+    from martin.daemon import load_config
+    sub = rest[0] if rest else "list"
+    if sub == "list":
+        print(V.listing(load_config()["voice"]))
+        print("\n  * current   ✓ downloaded     martin voice preview <name> / martin voice set <name>")
+        return 0
+    if sub in ("preview", "set") and len(rest) >= 2:
+        vid = V.resolve(" ".join(rest[1:]))
+        if not vid:
+            print("Unknown voice. See: martin voice list"); return 2
+        if not V.is_downloaded(vid):
+            V.download(vid)
+        await send({"cmd": "voice", "id": vid, "preview": sub == "preview"})
+        print(("Previewing " if sub == "preview" else "Voice set to ") + V.CATALOGUE[vid][0])
+        return 0
+    print(V.__doc__.strip()); return 2
+
+
+def transcript_cmd(rest):
+    """martin transcript [-f] [-n N]   what the brain did and thought, step by step"""
+    import datetime as dt
+    d = Path.home() / "Martin/logs/transcripts"
+    f = d / f"{dt.date.today():%Y-%m-%d}.jsonl"
+    n = int(rest[rest.index("-n") + 1]) if "-n" in rest else 40
+    icons = {"tool": "\033[36m▸\033[0m", "result": "\033[2m  ↳\033[0m", "reasoning": "\033[35m◆\033[0m", "note": "\033[33m●\033[0m"}
+    def show(line):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return
+        txt = e["text"] if e["kind"] != "result" else e["text"][:300]
+        print(f"\033[2m{e['ts'][11:19]} {e['brain'][:6]:<6}\033[0m {icons.get(e['kind'], '·')} {txt}", flush=True)
+    if f.exists():
+        for line in f.read_text().splitlines()[-n:]:
+            show(line)
+    if "-f" in rest:
+        import subprocess
+        p = subprocess.Popen(["tail", "-n0", "-F", str(f)], stdout=subprocess.PIPE, text=True)
+        try:
+            for line in p.stdout:
+                show(line)
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+async def artifact_cmd(rest):
+    """martin artifact show <file.json|->   put an artifact on screen
+       martin artifact open <id> | last | close | pin | list"""
+    from martin import artifacts as A
+    import sys as _sys
+    sub = rest[0] if rest else "list"
+    if sub == "list":
+        for a in A.listing():
+            print(f"  {a['created']}  {a['title']}   ({a['id']})")
+        return 0
+    if sub == "show" and len(rest) >= 2:
+        raw = _sys.stdin.read() if rest[1] == "-" else open(rest[1]).read()
+        art = A.prepare(json.loads(raw))
+        msg = {"cmd": "artifact", "id": art["id"]}
+    elif sub == "open" and len(rest) >= 2:
+        msg = {"cmd": "artifact", "id": rest[1]}
+    elif sub == "last":
+        a = A.latest()
+        if not a:
+            print("No artifacts yet"); return 1
+        msg = {"cmd": "artifact", "id": a["id"]}
+    elif sub == "close":
+        msg = {"cmd": "artifact_close"}
+    elif sub == "pin":
+        msg = {"cmd": "pin"}
+    else:
+        print(artifact_cmd.__doc__); return 2
+    await deliver(msg)
+    if msg["cmd"] == "artifact":
+        print(msg["id"])
+    return 0
+
+
+async def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip()); return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "persona":
+        return persona_cmd(rest)
+    if cmd == "name":
+        return rename_cmd(rest)
+    if cmd == "artifact":
+        return await artifact_cmd(rest)
+    if cmd == "transcript":
+        return transcript_cmd(rest)
+    if cmd == "open" and rest:
+        # Files and links open in the user's session, never inside a brain's sandbox.
+        t = rest[0]
+        target = t if "://" in t else str(Path(t).expanduser().resolve())
+        await deliver({"cmd": "open", "target": target}); return 0
+    if cmd == "launch" and rest:
+        await deliver({"cmd": "launch", "argv": rest}); return 0
+    if cmd == "remind" and len(rest) >= 2:
+        await deliver({"cmd": "remind", "at": rest[0], "text": " ".join(rest[1:])}); return 0
+    if cmd == "voice":
+        async def send(msg):
+            async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
+                await ws.recv(); await ws.send(json.dumps(msg))
+        return await voice_cmd(rest, send)
+    if cmd == "calibrate":
+        # Calibration drives its own event loop; run it outside ours.
+        from martin.calibrate import main as calibrate
+        return await asyncio.to_thread(calibrate)
+    if cmd == "ask":
+        quiet = "--quiet" in rest
+        text = " ".join(a for a in rest if a != "--quiet")
+        msg = {"cmd": "ask", "text": text, "speak": not quiet, "notify": quiet}
+    elif cmd in ("wake", "claps", "immersive", "chime", "notify"):
+        key = {"wake": "wake_word", "claps": "clap_wake"}.get(cmd, cmd)
+        msg = {"cmd": "set", "key": key, "value": (rest[:1] or ["on"])[0] in ("on", "true", "1", "yes")}
+    elif cmd == "brain":
+        if not rest:
+            print(__doc__.strip()); return 2
+        msg = {"cmd": "brain", "name": rest[0], "speak": "--speak" in rest}
+    elif cmd == "say":
+        msg = {"cmd": "say", "text": " ".join(rest)}
+    elif cmd in ("listen", "cancel", "status"):
+        msg = {"cmd": cmd}
+    else:
+        print(__doc__.strip()); return 2
+    try:
+        async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
+            first = await ws.recv()
+            await ws.send(json.dumps(msg))
+            if cmd == "status":
+                print(json.dumps(json.loads(first), indent=2))
+    except OSError:
+        print("MARTIN is not running (systemctl --user start martin)", file=sys.stderr); return 1
+    return 0
+
+def run():
+    sys.exit(asyncio.run(main(sys.argv[1:])))
+
+if __name__ == "__main__":
+    run()
