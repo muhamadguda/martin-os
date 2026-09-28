@@ -1378,6 +1378,14 @@ class Martin:
             speaker = threading.Thread(target=self.voice.say_stream, args=(q,),
                                        kwargs={"on_chars": self.set_spoken, "on_gap": gap}, daemon=True)
             speaker.start()
+
+            # Instant acknowledgement: silence longer than ~1.5 s feels broken, so if the
+            # brain hasn't produced a sentence by then, say something short. Quick answers
+            # never hear it. Not part of the reply text (captions stay clean).
+            def ack():
+                if not so_far[0] and brain.busy and not brain.interrupted:
+                    q.put((random.choice(["One moment.", "Let me check.", "On it.", "Just a second."]), 0))
+            threading.Timer(1.5, ack).start()
         try:
             raw = self.ask_brain(text)
         finally:
