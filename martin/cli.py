@@ -208,7 +208,11 @@ def transcript_cmd(rest):
 
 
 async def artifact_cmd(rest):
-    """martin artifact show <file.json|->   put an artifact on screen
+    """martin artifact show <file.json|->   put a finished artifact on screen
+       martin artifact new "Title" [--subtitle S] [--status S]   live artifact, prints id
+       martin artifact add <id> '<block json>'|file|-          append a block (animates in)
+       martin artifact status <id> "Reading jumia.com.eg…"     update the live status line
+       martin artifact done <id>                              finished (status + shimmer go)
        martin artifact open <id> | last | close | pin | list"""
     from martin import artifacts as A
     import sys as _sys
@@ -228,6 +232,24 @@ async def artifact_cmd(rest):
         if not a:
             print("No artifacts yet"); return 1
         msg = {"cmd": "artifact", "id": a["id"]}
+    elif sub == "new" and len(rest) >= 2:
+        # Live artifact: on screen at once, then filled with `add`. Prints its id.
+        opt = lambda k: rest[rest.index(k) + 1] if k in rest else ""
+        art = A.new(rest[1], opt("--subtitle"), opt("--status"))
+        await deliver({"cmd": "artifact", "id": art["id"]})
+        print(art["id"]); return 0
+    elif sub == "add" and len(rest) >= 3:
+        raw = _sys.stdin.read() if rest[2] == "-" else rest[2]
+        if raw.strip().startswith("{") is False and Path(raw).exists():
+            raw = Path(raw).read_text()
+        art = A.add_block(rest[1], json.loads(raw))
+        await deliver({"cmd": "artifact", "id": art["id"]}); return 0
+    elif sub == "status" and len(rest) >= 3:
+        A.update(rest[1], status=" ".join(rest[2:]))
+        await deliver({"cmd": "artifact", "id": rest[1]}); return 0
+    elif sub == "done" and len(rest) >= 2:
+        A.update(rest[1], live=False, status="")
+        await deliver({"cmd": "artifact", "id": rest[1]}); return 0
     elif sub == "close":
         msg = {"cmd": "artifact_close"}
     elif sub == "pin":

@@ -122,7 +122,22 @@ Item {
             NumberAnimation on x { id: sweepAnim; running: false; from: -sweep.width * 2; to: card.width + sweep.width; duration: 1400; easing.type: Easing.InOutQuad }
         }
     }
-    onArtifactChanged: if (artifact) sweepAnim.restart()
+    // Live artifacts grow block by block: a ListModel of indices adds only the new
+    // delegate (existing blocks don't re-animate); changed content updates in place.
+    property string shownId: ""
+    property var blocks: []
+    ListModel { id: blockModel }
+    onArtifactChanged: {
+        if (!artifact) return
+        var b = artifact.blocks || []
+        if (artifact.id !== shownId || b.length < blockModel.count) {
+            shownId = artifact.id
+            blockModel.clear()
+            sweepAnim.restart()
+        }
+        blocks = b
+        for (var i = blockModel.count; i < b.length; i++) blockModel.append({ i: i })
+    }
     MouseArea { anchors.fill: parent; onWheel: w => view.scrollBy(w.angleDelta.y < 0 ? 0.3 : -0.3) }
 
     // ---- header ---------------------------------------------------------------------
@@ -177,6 +192,28 @@ Item {
             text: view.artifact ? (view.artifact.subtitle || "") : ""
             font.family: view.display; font.pixelSize: 16; color: view.dim; wrapMode: Text.WordWrap
         }
+        Row {                                          // live status: what MARTIN is doing
+            visible: !!(view.artifact && view.artifact.live)
+            spacing: 10
+            Row {
+                spacing: 4; anchors.verticalCenter: parent.verticalCenter
+                Repeater {
+                    model: 3
+                    Rectangle {
+                        width: 6; height: 6; radius: 3; color: view.accent
+                        SequentialAnimation on opacity {
+                            loops: Animation.Infinite
+                            PauseAnimation { duration: index * 160 }
+                            NumberAnimation { to: 1; duration: 320 }
+                            NumberAnimation { to: 0.25; duration: 480 }
+                            PauseAnimation { duration: (2 - index) * 160 }
+                        }
+                    }
+                }
+            }
+            Text { text: view.artifact && view.artifact.status ? view.artifact.status : "Working on it…"
+                   color: view.accent; font.family: view.mono; font.pixelSize: 13 }
+        }
     }
 
     // ---- body -------------------------------------------------------------------------
@@ -195,11 +232,12 @@ Item {
             width: flick.width - 14
             spacing: 26
             Repeater {
-                model: view.artifact ? view.artifact.blocks : []
+                model: blockModel
                 delegate: Loader {
                     id: blockLoader
-                    required property var modelData
-                    required property int index
+                    required property int i
+                    readonly property int index: i
+                    readonly property var modelData: view.blocks[i] || ({})
                     property var block: modelData
                     property bool lead: index === 0 && modelData.type === "text"
                     width: body.width
@@ -207,7 +245,9 @@ Item {
                                         table: tableBlock, options: optionsBlock, sources: sourcesBlock,
                                         stats: statsBlock, callout: calloutBlock, steps: stepsBlock,
                                         checklist: checklistBlock, list: listBlock, timeline: timelineBlock,
-                                        code: codeBlock, quote: quoteBlock, keyvalue: keyvalueBlock })[modelData.type] || null
+                                        code: codeBlock, quote: quoteBlock, keyvalue: keyvalueBlock,
+                                        hero: heroBlock, progress: progressBlock, timer: timerBlock,
+                                        media: mediaBlock, profile: profileBlock })[modelData.type] || null
                     opacity: 0
                     transform: Translate { id: rise; y: 18 }
                     Component.onCompleted: enter.start()
@@ -219,6 +259,26 @@ Item {
                             NumberAnimation { target: rise; property: "y"; to: 0; duration: 620; easing.type: Easing.OutCubic }
                         }
                     }
+                }
+            }
+            // While a live artifact is still being built: a shimmering placeholder card.
+            Rectangle {
+                visible: !!(view.artifact && view.artifact.live)
+                width: body.width; height: 86; radius: 16
+                color: Qt.rgba(1, 1, 1, 0.03); border.color: Qt.rgba(1, 1, 1, 0.05)
+                clip: true
+                Column {
+                    x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                    Rectangle { width: body.width * 0.55; height: 12; radius: 6; color: Qt.rgba(1, 1, 1, 0.06) }
+                    Rectangle { width: body.width * 0.35; height: 10; radius: 5; color: Qt.rgba(1, 1, 1, 0.045) }
+                }
+                Rectangle {
+                    width: parent.width * 0.4; height: parent.height; opacity: 0.5
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "transparent" }
+                        GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.07) }
+                        GradientStop { position: 1; color: "transparent" } }
+                    NumberAnimation on x { from: -parent.width * 0.4; to: parent.width; duration: 1400; loops: Animation.Infinite }
                 }
             }
         }
@@ -659,6 +719,177 @@ Item {
                     Text { id: valT; x: parent.width * 0.36; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.62
                            text: String(modelData.value !== undefined ? modelData.value : (modelData[1] || "")); color: view.ink
                            font.pixelSize: 15; font.weight: Font.Medium; font.family: view.display; wrapMode: Text.WordWrap }
+                }
+            }
+        }
+    }
+    // Hero: a wide image with a gradient and a caption set over it.
+    Component {
+        id: heroBlock
+        Item {
+            readonly property var b: parent ? parent.block : ({})
+            width: parent ? parent.width : 0
+            height: width * 0.42
+            RoundedImage { anchors.fill: parent; implicitHeight: height; source: parent.b.src || parent.b.image || ""; radius: 20 }
+            Rectangle {
+                anchors.fill: parent; radius: 20
+                gradient: Gradient {
+                    GradientStop { position: 0.45; color: "transparent" }
+                    GradientStop { position: 1.0; color: Qt.rgba(0.02, 0.03, 0.06, 0.85) }
+                }
+            }
+            Column {
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 24 }
+                spacing: 4
+                Text { width: parent.width; visible: !!parent.parent.b.title; text: parent.parent.b.title || ""; color: "white"
+                       font.family: view.display; font.pixelSize: 26; font.weight: Font.DemiBold; wrapMode: Text.WordWrap
+                       style: Text.Raised; styleColor: "#80000000" }
+                Text { width: parent.width; visible: !!parent.parent.b.caption; text: parent.parent.b.caption || ""; color: "#dfe5f3"
+                       font.family: view.display; font.pixelSize: 14; wrapMode: Text.WordWrap }
+            }
+        }
+    }
+    // Progress bars: goals, budgets, downloads, habit streaks.
+    Component {
+        id: progressBlock
+        Column {
+            id: prog
+            spacing: 16
+            readonly property var b: parent ? parent.block : ({})
+            Text { visible: !!prog.b.title; text: prog.b.title || ""; color: view.ink; font.pixelSize: 19
+                   font.family: view.display; font.weight: Font.Medium }
+            Repeater {
+                model: prog.b.items || []
+                Column {
+                    required property var modelData
+                    required property int index
+                    readonly property real frac: Math.max(0, Math.min(1, Number(modelData.value || 0) / Math.max(1e-9, Number(modelData.max || 100))))
+                    width: prog.width; spacing: 7
+                    Item {
+                        width: parent.width; height: 20
+                        Text { text: modelData.label || ""; color: view.ink; font.pixelSize: 15; font.family: view.display }
+                        Text { anchors.right: parent.right; color: view.dim; font.pixelSize: 13; font.family: view.mono
+                               text: (modelData.text || (modelData.value + (modelData.unit || "") + " / " + (modelData.max || 100) + (modelData.unit || ""))) }
+                    }
+                    Rectangle {
+                        width: parent.width; height: 10; radius: 5; color: Qt.rgba(1, 1, 1, 0.07)
+                        Rectangle {
+                            height: parent.height; radius: 5
+                            width: parent.width * parent.parent.frac * grow
+                            property real grow: 0
+                            NumberAnimation on grow { from: 0; to: 1; duration: 1100; easing.type: Easing.OutCubic }
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: parent.parent.parent.frac >= 1 ? "#34d399" : view.accent }
+                                GradientStop { position: 1; color: parent.parent.parent.frac >= 1 ? "#6ee7b7" : view.accent2 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A live countdown ring (cooking timers, "in 20 minutes", deadlines).
+    Component {
+        id: timerBlock
+        Rectangle {
+            id: tmr
+            readonly property var b: parent ? parent.block : ({})
+            readonly property real endMs: b.until ? new Date(b.until).getTime() : (b.seconds ? startMs + Number(b.seconds) * 1000 : 0)
+            readonly property real totalMs: b.seconds ? Number(b.seconds) * 1000 : Math.max(1, endMs - startMs)
+            property real startMs: Date.now()
+            property real nowMs: Date.now()
+            readonly property real leftMs: Math.max(0, endMs - nowMs)
+            Timer { interval: 250; running: tmr.leftMs > 0; repeat: true; onTriggered: tmr.nowMs = Date.now() }
+            function fmt(ms) {
+                var s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
+                return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0")
+            }
+            width: parent ? parent.width : 0; height: 150; radius: 20
+            color: Qt.rgba(1, 1, 1, 0.035); border.color: Qt.rgba(1, 1, 1, 0.07)
+            Canvas {
+                id: ring
+                x: 24; anchors.verticalCenter: parent.verticalCenter; width: 108; height: 108
+                property real frac: tmr.leftMs / tmr.totalMs
+                onFracChanged: requestPaint()
+                onPaint: {
+                    var c = getContext("2d"); c.reset(); var r = width / 2 - 6
+                    c.lineWidth = 8; c.lineCap = "round"
+                    c.strokeStyle = "rgba(255,255,255,0.08)"; c.beginPath(); c.arc(width / 2, height / 2, r, 0, 2 * Math.PI); c.stroke()
+                    c.strokeStyle = tmr.leftMs > 0 ? view.accent : "#34d399"
+                    c.beginPath(); c.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * frac); c.stroke()
+                }
+                Text { anchors.centerIn: parent; text: tmr.leftMs > 0 ? "⏱" : "✓"; font.pixelSize: 26
+                       color: tmr.leftMs > 0 ? view.dim : "#34d399" }
+            }
+            Column {
+                anchors { left: ring.right; leftMargin: 28; verticalCenter: parent.verticalCenter; right: parent.right; rightMargin: 20 }
+                spacing: 4
+                Text { text: tmr.leftMs > 0 ? tmr.fmt(tmr.leftMs) : "Done"; color: view.ink; font.family: view.display
+                       font.pixelSize: 46; font.weight: Font.DemiBold; font.letterSpacing: -1 }
+                Text { text: tmr.b.label || ""; color: view.dim; font.family: view.display; font.pixelSize: 15; width: parent.width; wrapMode: Text.WordWrap }
+            }
+        }
+    }
+    // Video / link card: thumbnail with a play badge, title, source.
+    Component {
+        id: mediaBlock
+        Rectangle {
+            id: md
+            readonly property var b: parent ? parent.block : ({})
+            width: parent ? parent.width : 0; height: 132; radius: 18
+            color: mdMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.065) : Qt.rgba(1, 1, 1, 0.035)
+            border.color: Qt.rgba(1, 1, 1, 0.07)
+            Item {
+                id: mdThumb
+                x: 14; anchors.verticalCenter: parent.verticalCenter; width: 184; height: 104
+                RoundedImage { anchors.fill: parent; implicitHeight: height; source: md.b.image || ""; radius: 12 }
+                Rectangle { anchors.centerIn: parent; width: 44; height: 44; radius: 22; color: Qt.rgba(0, 0, 0, 0.55)
+                            border.color: Qt.rgba(1, 1, 1, 0.5)
+                    Text { anchors.centerIn: parent; anchors.horizontalCenterOffset: 2; text: "▶"; color: "white"; font.pixelSize: 17 } }
+                Rectangle { visible: !!md.b.duration; anchors { right: parent.right; bottom: parent.bottom; margins: 6 }
+                            height: 20; radius: 5; width: durT.implicitWidth + 10; color: Qt.rgba(0, 0, 0, 0.7)
+                    Text { id: durT; anchors.centerIn: parent; text: md.b.duration || ""; color: "white"; font.pixelSize: 11; font.family: view.mono } }
+            }
+            Column {
+                anchors { left: mdThumb.right; leftMargin: 18; right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                spacing: 6
+                Text { width: parent.width; text: md.b.title || ""; color: view.ink; font.pixelSize: 17; font.weight: Font.DemiBold
+                       font.family: view.display; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                Text { width: parent.width; visible: text !== ""; text: md.b.text || ""; color: "#b8c1d6"; font.pixelSize: 14
+                       font.family: view.display; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                Text { text: md.b.meta || ""; color: "#6b7590"; font.pixelSize: 12; font.family: view.mono }
+            }
+            MouseArea { id: mdMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: if (md.b.url) Qt.openUrlExternally(md.b.url) }
+        }
+    }
+    // Profile header: portrait, name, role, and a few facts (people, places, companies).
+    Component {
+        id: profileBlock
+        Row {
+            id: prof
+            readonly property var b: parent ? parent.block : ({})
+            spacing: 24
+            Item {
+                width: 132; height: 132
+                Rectangle { anchors.fill: parent; anchors.margins: -3; radius: width / 2
+                            gradient: Gradient { GradientStop { position: 0; color: view.accent } GradientStop { position: 1; color: view.accent2 } } }
+                RoundedImage { anchors.fill: parent; implicitHeight: height; source: prof.b.image || ""; radius: 66 }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: (prof.parent ? prof.parent.width : 600) - 156
+                spacing: 6
+                Text { width: parent.width; text: prof.b.name || ""; color: view.ink; font.family: view.display; font.pixelSize: 28
+                       font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+                Text { width: parent.width; visible: text !== ""; text: prof.b.role || ""; color: view.accent; font.family: view.display
+                       font.pixelSize: 15; wrapMode: Text.WordWrap }
+                Flow {
+                    width: parent.width; spacing: 8; topPadding: 6
+                    Repeater {
+                        model: prof.b.facts || []
+                        Rectangle { height: 26; radius: 13; width: fT.implicitWidth + 18; color: Qt.rgba(1, 1, 1, 0.06)
+                            Text { id: fT; anchors.centerIn: parent; text: modelData; color: "#cfd6e6"; font.pixelSize: 12; font.family: view.display } }
+                    }
                 }
             }
         }

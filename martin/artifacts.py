@@ -42,7 +42,9 @@ def _desktop_dir() -> Path:
 
 DESKTOP = _desktop_dir()
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
-BLOCK_TYPES = {"text", "image", "gallery", "chart", "table", "options", "sources", "stats", "callout"}
+BLOCK_TYPES = {"text", "image", "gallery", "chart", "table", "options", "sources", "stats", "callout",
+               "steps", "checklist", "list", "timeline", "code", "quote", "keyvalue",
+               "hero", "progress", "timer", "media", "profile"}
 
 
 def slug(s: str) -> str:
@@ -93,10 +95,57 @@ def prepare(data: dict) -> dict:
                 if it.get("image"):
                     it["image"] = _cache_image(it["image"], folder)
     art = {"id": aid, "title": data["title"], "subtitle": data.get("subtitle", ""),
-           "created": time.strftime("%Y-%m-%d %H:%M"), "blocks": blocks}
+           "created": time.strftime("%Y-%m-%d %H:%M"), "blocks": blocks,
+           "live": bool(data.get("live")), "status": data.get("status", "")}
     ROOT.mkdir(parents=True, exist_ok=True)
     (ROOT / f"{aid}.json").write_text(json.dumps(art, indent=2))
     return art
+
+
+def _prepare_block(b: dict, folder: Path) -> dict:
+    if b.get("type") == "image":
+        b["src"] = _cache_image(b.get("src", ""), folder)
+    elif b.get("type") in ("gallery",):
+        for im in b.get("images", []):
+            im["src"] = _cache_image(im.get("src", ""), folder)
+    elif b.get("type") in ("options", "list", "steps", "hero", "media", "profile"):
+        for key in ("image", "src"):
+            if b.get(key):
+                b[key] = _cache_image(b[key], folder)
+        for it in b.get("items", []) if isinstance(b.get("items"), list) else []:
+            if isinstance(it, dict) and it.get("image"):
+                it["image"] = _cache_image(it["image"], folder)
+    return b
+
+
+def new(title: str, subtitle: str = "", status: str = "") -> dict:
+    """A live artifact: shown at once, then filled block by block (see add_block)."""
+    return prepare({"title": title, "subtitle": subtitle, "status": status or "Working on it…",
+                    "live": True, "blocks": []})
+
+
+def add_block(aid: str, block: dict) -> dict:
+    art = load(aid)
+    if not art:
+        raise ValueError(f"no artifact {aid}")
+    if block.get("type") not in BLOCK_TYPES:
+        raise ValueError(f"unknown block type {block.get('type')!r}")
+    art["blocks"].append(_prepare_block(block, ROOT / aid))
+    _save(art)
+    return art
+
+
+def update(aid: str, **fields) -> dict:
+    art = load(aid)
+    if not art:
+        raise ValueError(f"no artifact {aid}")
+    art.update({k: v for k, v in fields.items() if v is not None})
+    _save(art)
+    return art
+
+
+def _save(art: dict):
+    (ROOT / f"{art['id']}.json").write_text(json.dumps(art, indent=2))
 
 
 def load(aid: str) -> dict | None:

@@ -1417,7 +1417,9 @@ class Martin:
             else:
                 self.set_state("speaking" if speak else "idle", reply=reply, activity="")
             if notify_reply or (self.cfg["notify"] and not speak):
-                notify(self.name, reply)
+                # Long answers are on screen; the notification just points there.
+                short = reply if len(reply) < 180 else (sentences(reply)[0][:160] + " (details on screen)")
+                notify(self.name, short)
             if speak and reply and not (route == "brain" and streamed):
                 self.speak(reply)
             # Conversation mode: after answering, keep listening for a follow-up (no
@@ -1434,17 +1436,56 @@ class Martin:
         q = _q.Queue()
         so_far = [""]
         brain = self.brain
+        auto_state = {"id": None, "spoken": 0, "skipped": False}
 
         def emit(sentence):
+            if auto_state["id"] is not None and auto_state["spoken"] >= 2:
+                auto_state["skipped"] = True             # the panel shows the rest
+                return
+            if auto_state["id"] is not None:
+                auto_state["spoken"] += 1
             off = len(so_far[0]) + (1 if so_far[0] else 0)
             so_far[0] = (so_far[0] + " " + sentence).strip()
             self.reply = so_far[0]
             self.push({"type": "reply", "reply": self.reply})
             q.put((sentence, off))
 
+        # Auto-artifact: a long or structured answer becomes a live panel as it streams;
+        # speech stops after two sentences ("the rest is on screen").
+        from martin import autoart, artifacts as A
+        full = [""]
+        auto = auto_state
+        auto.setdefault("last", 0.0)
+        artifact_before = (self.artifact or {}).get("id")
+
+        def auto_update(final=False):
+            txt = full[0]
+            if auto["id"] is None:
+                if (self.artifact or {}).get("id") != artifact_before or not autoart.wants_artifact(txt):
+                    return                                   # brain made its own, or too short
+                art = A.new(autoart.title_for(text, txt), status="Writing…")
+                auto["id"] = art["id"]
+            if not final and time.monotonic() - auto["last"] < 0.4:
+                return
+            auto["last"] = time.monotonic()
+            try:
+                art = A.update(auto["id"], blocks=autoart.md_to_blocks(txt),
+                               live=not final, status="" if final else "Writing…")
+                self.show_artifact(art)
+            except Exception as e:
+                print("autoart:", repr(e), flush=True)
+
+        def on_delta(d):
+            if d is None:
+                streamer.boundary()
+            else:
+                full[0] += d
+                streamer.feed(d)
+                auto_update()
+
         streamer = SentenceStreamer(emit)
         self._speech_q = q if speak else None
-        brain.on_delta = lambda d: streamer.boundary() if d is None else streamer.feed(d)
+        brain.on_delta = on_delta
 
         def gap(waiting):
             if waiting and brain.busy and self.state == "speaking":
@@ -1466,9 +1507,16 @@ class Martin:
                 if not so_far[0] and brain.busy and not brain.interrupted:
                     q.put((random.choice(["One moment.", "Let me check.", "On it.", "Just a second."]), 0))
             threading.Timer(1.5, ack).start()
+        raw = ""
         try:
             raw = self.ask_brain(text)
         finally:
+            if auto_state["id"] is not None:
+                if raw:
+                    full[0] = raw                          # final answer only, no narration
+                auto_update(final=True)
+                if auto_state["skipped"] and speak:
+                    q.put(("I've put the rest on screen.", len(so_far[0]) + 1))
             streamer.boundary()
             brain.on_delta = lambda d: None
             q.put(None)
@@ -1561,9 +1609,13 @@ class Martin:
     def show_artifact(self, art):
         if not art:
             return
-        self.artifact, self.choice = art, -1
-        self.push({"type": "artifact", "artifact": art, "choice": -1})
-        log({"event": "artifact", "id": art["id"], "title": art["title"]})
+        same = bool(self.artifact and self.artifact.get("id") == art.get("id"))
+        self.artifact = art
+        if not same:
+            self.choice = -1                     # a live artifact being filled keeps its choice
+        self.push({"type": "artifact", "artifact": art, "choice": self.choice})
+        if not same:
+            log({"event": "artifact", "id": art["id"], "title": art["title"]})
 
     def close_artifact(self):
         self.artifact, self.choice = None, -1

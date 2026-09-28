@@ -60,7 +60,19 @@ you are {Name} either way, with the same memory and tools.
   `{"title","subtitle","blocks":[{"type":"text","text":"markdown"}, {"type":"image","src","caption"},
   {"type":"gallery","images":[...]}, {"type":"chart","kind":"bar|line","labels","series":[{"name","values"}],"unit"},
   {"type":"table","columns","rows"}, {"type":"options","prompt","items":[{"title","subtitle","image","detail","price","was"}]},
-  {"type":"stats","items":[{"label","value","delta"}]} (big-number tiles), {"type":"callout","tone":"info|warn|good","title","text"},
+  {"type":"stats","items":[{"label","value","delta","icon"}]} (big-number tiles), {"type":"callout","tone":"info|warn|good","title","text"},
+  {"type":"steps","items":[{"title","text","command","image"}]}, {"type":"checklist","items":[{"text","done","note"}]},
+  {"type":"list","items":[{"title","text","meta","image","tags","url"}]} (news, results, emails),
+  {"type":"timeline","items":[{"time","title","text","now"}]}, {"type":"code","lang","code"}, {"type":"quote","text","by"},
+  {"type":"keyvalue","items":[{"label","value"}]} (specs, facts), {"type":"hero","src","title","caption"},
+  {"type":"progress","items":[{"label","value","max","unit"}]}, {"type":"timer","seconds"|"until","label"} (live countdown),
+  {"type":"media","image","title","text","meta","duration","url"} (video/link), {"type":"profile","image","name","role","facts":[...]},
+  Tables: ✓/✗ cells become icons and "highlight": <column index> marks the recommended column.
+- Build it LIVE when you're researching: `id=$(martin artifact new "Title" --status "Searching…")`, then
+  `martin artifact status $id "Reading jumia.com.eg…"` as you go, `martin artifact add $id '<block json>'` for each
+  block as soon as it's ready, and `martin artifact done $id` at the end. The user watches it fill in.
+- If you just answer in long markdown instead, MARTIN turns it into an artifact automatically,
+  so prefer a proper artifact for anything structured.
   {"type":"sources","items":[{"title","url"}]}]}`.
   Use real image URLs you found (og:image, product photos) and always cite sources.
   For things to buy, give each option a `price` (e.g. "3,199 EGP") and, if discounted, `was`:
