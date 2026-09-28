@@ -287,9 +287,11 @@ Window {
             id: artView
             property var held: null            // keep content while it fades out
             x: win.width * 0.40
-            y: win.height * 0.07
             width: win.width * 0.555
-            height: win.height * 0.86
+            // Size to the content (no dead glass), centred; long answers scroll inside.
+            height: Math.min(win.height * 0.88, Math.max(win.height * 0.32, naturalHeight))
+            y: (win.height - height) / 2
+            Behavior on height { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
             artifact: held
             choice: link.choice
             botName: link.name
@@ -321,6 +323,7 @@ Window {
             font.pixelSize: Math.max(10, win.height * 0.0105)
             font.letterSpacing: 3
             color: "#5b6478"
+            visible: !win.artifactMode || link.state === "thinking"     // the panel has its own hints
             text: link.state === "thinking" ? "ESC  STOP      OR SAY \u201C" + link.name.toUpperCase() + "\u201D" : win.artifactMode ? "ESC  CLOSE      SAY \u201CPIN IT\u201D  TO KEEP IT" : "ESC  CANCEL      SPACE  " + (link.state === "listening" ? "DONE" : "SPEAK")
         }
     }
