@@ -29,6 +29,8 @@ import time
 import tomllib
 import wave
 from datetime import datetime
+
+from martin import phrases
 from pathlib import Path
 
 import numpy as np
@@ -868,7 +870,7 @@ def local_intent(text: str):
     for pat, act, reply in rules:
         if re.fullmatch(pat, t):
             act()
-            return reply or random.choice(ACKS)
+            return reply or phrases.ack()
     if re.fullmatch(r"(what('s| is) the time|what time is it|time|the time|tell me the time)", t):
         return "It's " + datetime.now().strftime("%-I:%M %p").replace("AM", "a.m.").replace("PM", "p.m.")
     if re.fullmatch(r"(what('s| is) (the )?(date|day)( today)?|what day is (it|today)|today's date)", t):
@@ -1288,6 +1290,9 @@ class Martin:
         self.presence = "island"     # "island" (capsule over the deck) or "stage" (fullscreen)
         self.exchange = 0            # bumps with every new exchange (stale timers check it)
         self._in_followup = False
+        first = not self.last_talk or datetime.fromtimestamp(self.last_talk).date() != datetime.now().date()
+        self.boot_greeting = phrases.salutation(self.who(), first_today=first,
+                                                away=time.time() - self.last_talk if self.last_talk else 0)
         from martin.ambient import Ambient
         self.ambient = Ambient(self, WORK)
         self.ears = Ears(self)
@@ -1297,7 +1302,7 @@ class Martin:
         return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
-                "presence": self.presence, "island": bool(self.islands), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
+                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1446,31 +1451,21 @@ class Martin:
             self._in_followup = False
         self.ears.begin(pre)
 
+    def who(self) -> str:
+        """What MARTIN calls you: the configured name, else the account's first name."""
+        from martin import phrases as P
+        return (self.cfg.get("user_name") or "").strip() or P.default_name()
+
     def greeting(self) -> str:
+        from martin import phrases as P
         now = time.time()
-        name = (self.cfg.get("user_name") or "").strip()
         gap = now - self.last_talk if self.last_talk else 1e9
         if gap < 120:
-            return random.choice(["Yes?", "Go ahead.", "I'm listening.", "Mm-hm?"])
+            return P.quick(self.who())
         if self.topic and gap < 30 * 60:
-            return random.choice([
-                f"Welcome back. Shall we pick up where we left off, on {self.topic}?",
-                f"Still on {self.topic}, or something new?",
-                f"Back to {self.topic}, or something else?",
-            ])
-        h = datetime.now().hour
-        if 5 <= h < 12:
-            tod = "Good morning"
-        elif 12 <= h < 17:
-            tod = "Good afternoon"
-        elif 17 <= h < 23:
-            tod = "Good evening"
-        else:
-            tod = random.choice(["Up late, I see", "Burning the midnight oil"])
-        who = f", {name}" if name else ""
-        return random.choice([f"{tod}{who}. What can I do for you?",
-                              f"{tod}{who}. What do you need?",
-                              f"{tod}{who}. How can I help?"])
+            return P.resume(self.topic)
+        first = not self.last_talk or datetime.fromtimestamp(self.last_talk).date() != datetime.now().date()
+        return f"{P.salutation(self.who(), first_today=first, away=gap if self.last_talk else 0)} {P.offer()}"
 
     def greet_and_listen(self):
         """Say hello (or offer to resume), then listen for the answer."""
@@ -1596,7 +1591,7 @@ class Martin:
             elif local:
                 reply, route = local, "local"
             elif label:
-                reply, route = random.choice(ACKS), "fast"
+                reply, route = phrases.ack(), "fast"
             else:
                 self.set_activity("Thinking")
                 raw, speaker, streamed = self._ask_streaming(text, speak)
@@ -1718,7 +1713,7 @@ class Martin:
             # never hear it. Not part of the reply text (captions stay clean).
             def ack():
                 if not so_far[0] and brain.busy and not brain.interrupted:
-                    q.put((random.choice(["One moment.", "Let me check.", "On it.", "Just a second."]), 0))
+                    q.put((phrases.hold(), 0))
             threading.Timer(1.5, ack).start()
         raw = None
         quick = self._quick_ok(text)           # looks at the previous turn's route
@@ -2405,13 +2400,11 @@ class Martin:
                     self.notice(cmd.get("kind", "info"), cmd["title"], cmd.get("body", ""), cmd.get("sub", ""),
                                 ttl=float(cmd.get("ttl", 6)), value=cmd.get("value"))
                 elif c == "booted":                      # the boot finale let the user in
+                    self.ambient._save(briefed=datetime.now().strftime("%Y-%m-%d"))  # the hello was the briefing's greeting
                     if cmd.get("talk"):
                         threading.Thread(target=self.wake, daemon=True).start()
                     elif self.cfg.get("boot_voice", True) and self.state == "idle":
-                        h = datetime.now().hour
-                        part = "Working late" if h < 5 else "Good morning" if h < 12 else "Good afternoon" if h < 18 else "Good evening"
-                        name = (self.cfg.get("user_name") or "").strip()
-                        line = f"{part}{', ' + name if name else ''}. All systems are online."
+                        line = f"{self.boot_greeting} {phrases.status()}"
                         def hello(line=line):
                             self.set_state("speaking", heard="", reply=line)
                             self.speak(line)

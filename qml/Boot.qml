@@ -140,7 +140,10 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: tagline.bottom
                 anchors.topMargin: win.height * 0.04
-                property string full: win.greeting()
+                // The daemon picks the line (and says the same one when you enter); the
+                // local one only shows if MARTIN isn't up yet.
+                property string full: link.greeting || win.greeting()
+                onFullChanged: shown = 0
                 property int shown: 0
                 text: full.slice(0, shown)
                 font.family: win.display; font.pixelSize: Math.round(win.height * 0.026); font.weight: Font.Light

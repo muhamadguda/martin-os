@@ -125,8 +125,7 @@ class Ambient:
         if now.hour < 5 or self._load().get("briefed") == now.strftime("%Y-%m-%d"):
             return False
         self._save(briefed=now.strftime("%Y-%m-%d"))
-        part = "morning" if now.hour < 12 else "afternoon" if now.hour < 18 else "evening"
-        name = (self.m.cfg.get("user_name") or "").strip()
+        from martin import phrases as P
         todays = self._today_reminders()
         lines = [now.strftime("%A %d %B").upper()]
         if todays:
@@ -134,14 +133,15 @@ class Ambient:
         cap, status = battery()
         if cap is not None:
             lines.append(f"battery {cap}%" + (" charging" if status == "charging" else ""))
-        self.m.notice("brief", f"Good {part}{', ' + name if name else ''}.", "  ·  ".join(lines),
+        self.m.notice("brief", P.salutation(self.m.who(), first_today=True), "  ·  ".join(lines),
                       sub=self._next_line() or f"Say “{self.m.name}, brief me” for the full rundown", ttl=12)
         return True
 
     def welcome_back(self, away):
         if not self.enabled() or self.m.state != "idle":
             return
-        self.m.notice("welcome", "Welcome back.", f"AWAY {fmt_away(away).upper()}",
+        from martin import phrases as P
+        self.m.notice("welcome", P.welcome_back(self.m.who(), away), f"AWAY {fmt_away(away).upper()}",
                       sub=self._next_line(), ttl=6)
 
     # ---- battery ----
