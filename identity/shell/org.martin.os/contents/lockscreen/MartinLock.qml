@@ -119,6 +119,8 @@ Item {
         return line || ("Welcome back, " + kscreenlocker_userName)
     }
     readonly property var upcoming: link.upcoming
+    readonly property bool martinActive: link.online && ["listening", "thinking", "speaking"].indexOf(link.state) >= 0
+    readonly property bool voiceUnlock: !!(link.voiceUnlock && link.voiceUnlock.available)
     readonly property real upcomingIn: upcoming ? upcoming.at - now / 1000 : -1
 
     Timer { id: idleTimer; interval: 12000; onTriggered: ui.sleep() }
@@ -227,8 +229,8 @@ Item {
                 id: orb
                 anchors.fill: parent
                 mode: ui.failed ? "error" : ui.busy ? "thinking" : ui.opening ? "speaking"
-                      : ui.awake ? "listening" : "idle"
-                level: ui.keyLevel
+                      : ui.martinActive ? link.state : ui.awake ? "listening" : "idle"
+                level: ui.martinActive ? link.level : ui.keyLevel
                 showHud: true
                 sphereScale: 0.46
                 scale: ui.opening ? 1.35 : 1.0
@@ -254,13 +256,33 @@ Item {
             spacing: ui.height * 0.012
             opacity: ui.awake ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 400 } }
+            // What MARTIN says here (a challenge, "not quite", "welcome back"), or the status.
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                visible: ui.martinActive
+                text: link.state === "listening" ? "LISTENING" : link.state === "thinking" ? "CHECKING" : link.reply
+                font.family: link.state === "speaking" ? ui.display : ui.mono
+                font.pixelSize: Math.round(ui.height * (link.state === "speaking" ? 0.02 : 0.011))
+                font.letterSpacing: link.state === "speaking" ? 0 : ui.height * 0.005
+                color: link.state === "speaking" ? ui.ink : Qt.alpha(ui.cyan, 0.85)
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !ui.martinActive
                 text: "LOCKED " + ui.span(ui.lockedFor) + "  ·  " + (link.online ? link.name.toUpperCase() + " IS STANDING BY" : "MARTIN IS RESTING")
                 font.family: ui.mono
                 font.pixelSize: Math.round(ui.height * 0.011)
                 font.letterSpacing: ui.height * 0.005
                 color: Qt.alpha(ui.dim, 0.7)
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: ui.voiceUnlock && !ui.martinActive
+                text: "SAY \u201C" + link.name.toUpperCase() + "\u201D TO UNLOCK BY VOICE"
+                font.family: ui.mono
+                font.pixelSize: Math.round(ui.height * 0.0105)
+                font.letterSpacing: ui.height * 0.005
+                color: Qt.alpha(ui.cyan, 0.6)
             }
             // the next reminder / timer, counting down
             Row {

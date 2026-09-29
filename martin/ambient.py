@@ -66,6 +66,14 @@ class Ambient:
         return bool(self.m.cfg.get("ambient", True))
 
     def start(self):
+        # Started while the screen is already locked (e.g. MARTIN restarted): know it.
+        try:
+            out = subprocess.run(["qdbus6", "org.freedesktop.ScreenSaver", "/ScreenSaver",
+                                  "org.freedesktop.ScreenSaver.GetActive"], capture_output=True, text=True, timeout=3).stdout
+            if out.strip() == "true":
+                self.locked_since = time.time()
+        except (OSError, subprocess.SubprocessError):
+            pass
         threading.Thread(target=self._watch_lock, daemon=True).start()
         threading.Thread(target=self._watch_battery, daemon=True).start()
         # First start of the day with the screen already unlocked (e.g. just logged in).
@@ -95,10 +103,13 @@ class Ambient:
     def _lock_changed(self, locked: bool):
         if locked:
             self.locked_since = time.time()
+            self.m.gate.reset()
             self.m.refresh_lock_lines()
             return
         away = time.time() - self.locked_since if self.locked_since else 0
         self.locked_since = None
+        self.m.gate.reset()                  # any unlock (password or voice) re-arms voice unlock
+        self.m.push()
         time.sleep(1.2)                  # let the unlock animation finish
         if self.maybe_brief():
             return

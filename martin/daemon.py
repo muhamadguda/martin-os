@@ -1296,7 +1296,9 @@ class Martin:
         self.lock_lines = {}
         self.refresh_lock_lines(push=False)
         from martin.ambient import Ambient
+        from martin.unlock import Gate
         self.ambient = Ambient(self, WORK)
+        self.gate = Gate(self.cfg)
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1304,7 +1306,7 @@ class Martin:
         return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
-                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
+                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1347,6 +1349,64 @@ class Martin:
             self.end_drive()
         if s == "idle" and not self.docked:
             threading.Timer(4.0, self._redock).start()
+
+    # ---- the screen lock: voice unlock, and nothing else while locked (unlock.py) ----
+    def locked(self) -> bool:
+        return self.ambient.locked_since is not None
+
+    def voice_unlock_state(self):
+        from martin import unlock as U
+        return {"configured": U.configured(), "available": self.locked() and self.gate.available(self.ambient.locked_since),
+                "failures": self.gate.failures}
+
+    def locked_greeting(self):
+        """Woken on the lock screen: challenge if voice unlock can work, else say why not."""
+        from martin import unlock as U
+        if self.gate.available(self.ambient.locked_since):
+            return self.gate.challenge(), True
+        if not U.configured():
+            return "The screen is locked.", False
+        if self.gate.failures >= 3:
+            return "Too many tries. Your password, please.", False
+        return "It's been locked a while. Your password, please.", False
+
+    def locked_request(self, text):
+        """Everything heard while locked is an unlock attempt; nothing else runs."""
+        from martin import unlock as U
+        self.heard = self.partial = ""
+        if not self.gate.available(self.ambient.locked_since):
+            line, _ = self.locked_greeting()
+            self.set_state("speaking", heard="", reply=line, activity="")
+            self.speak(line)
+            self.set_state("idle")
+            return
+        self.set_state("thinking", heard="", partial="", activity="Checking")
+        ok = self.gate.attempt(text)
+        log({"event": "voice-unlock", "ok": ok, "failures": self.gate.failures})
+        if ok:
+            line = phrases.welcome_back(self.who(), time.time() - (self.ambient.locked_since or time.time()))
+            unlocked = U.unlock_session()
+            if not unlocked:
+                line = "I couldn't open the lock. Your password, please."
+            self.set_state("speaking", heard="", reply=line, activity="")
+            self.speak(line)
+            self.set_state("idle")
+            return
+        left = 3 - self.gate.failures
+        if left <= 0:
+            line = "That's not it. Voice unlock is off until you use your password."
+            self.set_state("speaking", heard="", reply=line, activity="")
+            self.speak(line)
+            self.set_state("idle")
+            return
+        line = random.choice(["That's not it.", "No, that's not right.", "Not quite."]) + \
+               (" One more try." if left == 1 else " Try again.")
+        challenge = self.gate.challenge() if self.gate.question is None and random.random() < 0.5 else ""
+        line = (line + " " + challenge).strip() if challenge else line
+        self.set_state("speaking", heard="", reply=line, activity="")
+        self.speak(line)
+        if self.state == "speaking":
+            self.followup()
 
     def refresh_lock_lines(self, push=True):
         """Fresh words for the lock screen's prompt: a short and a long-absence variant."""
@@ -1400,6 +1460,8 @@ class Martin:
             self.push({"type": "level", "level": round(v, 3)})
 
     def set_partial(self, text):
+        if self.locked():                  # a passphrase is never captioned anywhere
+            text = "•" * min(12, len(text.split())) if text else ""
         self.partial = text
         self.push({"type": "partial", "partial": text})
 
@@ -1485,12 +1547,19 @@ class Martin:
         if not self.cfg["greet"]:
             self.wake(chime=True)
             return
-        line = self.greeting()
+        listen_after = True
+        if self.locked():
+            line, listen_after = self.locked_greeting()
+        else:
+            line = self.greeting()
         self.set_state("speaking", heard="", partial="", reply=line, activity="")
         self.speak(line)
         if self.state != "speaking":        # cancelled mid-greeting
             return
-        self.followup()
+        if listen_after:
+            self.followup()
+        else:
+            self.set_state("idle")
 
     def toggle_listen(self):
         if self.state == "listening":
@@ -1587,6 +1656,10 @@ class Martin:
         self.turn_spoken = speak
         if self.ears.capturing and self.state == "listening":
             self.ears.abort()                  # a typed/CLI request supersedes an open ear
+        if self.locked():
+            with self.busy:
+                self.locked_request(text)
+            return
         with self.busy:
             self.set_state("thinking", heard=text, partial="", activity="")
             t0 = time.monotonic()

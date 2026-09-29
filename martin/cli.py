@@ -18,6 +18,8 @@
   martin claps on|off      three claps wake MARTIN
   martin immersive on|off  fullscreen orb while MARTIN is active
   martin status            print current state as JSON
+  martin unlock setup|status|off|on|check   voice unlock: a passphrase or your own
+                           questions unlock the screen by voice (password still works)
 """
 import asyncio, json, os, sys, time
 from pathlib import Path
@@ -310,6 +312,8 @@ async def main(argv):
         # Calibration drives its own event loop; run it outside ours.
         from martin.calibrate import main as calibrate
         return await asyncio.to_thread(calibrate, rest)
+    if cmd == "unlock":
+        return unlock_cmd(rest)
     if cmd == "ask":
         quiet = "--quiet" in rest
         text = " ".join(a for a in rest if a != "--quiet")
@@ -336,6 +340,63 @@ async def main(argv):
     except OSError:
         print("MARTIN is not running (systemctl --user start martin)", file=sys.stderr); return 1
     return 0
+
+def unlock_cmd(rest):
+    """Voice unlock setup. Runs locally; the daemon reads the hashes when the screen locks."""
+    from getpass import getpass
+    from martin import unlock as U
+    sub = (rest[:1] or ["status"])[0]
+    d = U.load()
+    if sub == "status":
+        print("voice unlock:", "ON" if U.configured() else "off",
+              f"({len(d.get('phrases') or [])} passphrase(s), {len(d.get('questions') or [])} question(s))")
+        return 0
+    if sub in ("off", "on"):
+        d["enabled"] = sub == "on"
+        U.save(d)
+        print("voice unlock", "on" if d["enabled"] else "off"); return 0
+    if sub == "check":
+        said = getpass("Type what you'd say (hidden): ")
+        pool = (d.get("phrases") or []) + (d.get("questions") or [])
+        print("match" if any(U.matches(said, e) for e in pool) else "no match",
+              f"(heard as: {len(U.normalize(said).split())} words)")
+        return 0
+    if sub != "setup":
+        print(__doc__.strip()); return 2
+    print("Voice unlock checks WHAT is said, not WHO says it: anyone who knows the answer, or a\n"
+          "recording of you saying it, can unlock. Choose words you'd never say out loud otherwise.\n"
+          "Numbers are fine (say them as words or digits). Filler like 'Martin, the passphrase is'\n"
+          "is ignored. Nothing is stored in clear text.\n")
+    phrases, questions = [], []
+    while True:
+        a = getpass("Passphrase (hidden, Enter to skip): ").strip()
+        if not a:
+            break
+        if getpass("Again: ").strip() != a:
+            print("  didn't match, try again"); continue
+        if len(U.normalize(a).split()) < 3:
+            print("  use at least three words"); continue
+        phrases.append(U.entry(a)); print("  added")
+        if input("Another passphrase? [y/N] ").strip().lower() != "y":
+            break
+    if input("Add questions MARTIN can ask instead? [y/N] ").strip().lower() == "y":
+        while True:
+            q = input("Question (as MARTIN will say it; Enter to finish): ").strip()
+            if not q:
+                break
+            a = getpass("Answer (hidden): ").strip()
+            if not a or getpass("Again: ").strip() != a:
+                print("  answers didn't match"); continue
+            e = U.entry(a); e["q"] = q
+            questions.append(e); print("  added")
+    if not phrases and not questions:
+        print("nothing set; voice unlock unchanged"); return 1
+    U.save({"enabled": True, "phrases": phrases, "questions": questions})
+    print("Voice unlock is ON. Lock the screen, say \"Martin\" (or clap), and answer.\n"
+          "Three wrong answers turn it off until you unlock with your password.\n"
+          "Turn it off any time: martin unlock off")
+    return 0
+
 
 def run():
     sys.exit(asyncio.run(main(sys.argv[1:])))
