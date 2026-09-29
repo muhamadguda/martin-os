@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -173,6 +174,15 @@ ONE_WORD_OK = {"yes", "yeah", "yep", "no", "nope", "sure", "okay", "ok", "stop",
                "thanks", "please", "louder", "quieter", "pause", "play", "next", "lock", "sleep"}
 
 
+FILLERS = {"uh", "um", "umm", "er", "erm", "hmm", "mm", "ah", "oh", "like", "well", "anyway", "so"}
+# Words that are never a request on their own, even mid-conversation.
+JUNK_ALONE = {"it", "the", "a", "an", "and", "but", "so", "then", "this", "that", "first", "anyway",
+              "well", "what", "hmm", "right", "go", "you", "me", "i", "is", "to", "of", "or"}
+# "Okay." after an answer (not after a question) closes the conversation.
+_ACK = r"(ok(ay)?|alright|all right|cool|got it|great|perfect|nice|good|fine|understood|thanks?|thank you|then|so much|very much|martin)"
+ACKNOWLEDGE = re.compile(r"^\W*" + _ACK + r"(\W+" + _ACK + r")*\W*$", re.I)
+
+
 def plausible(text: str, answering: bool = False) -> bool:
     """answering=True: MARTIN just asked a question or is mid-conversation, so a single
     real word ("Egypt.", "Tuesday", "blue") is an answer, not noise."""
@@ -183,7 +193,17 @@ def plausible(text: str, answering: bool = False) -> bool:
     if re.fullmatch(r"(a+h+|u+h+|u+m+|h+m+|o+h+|m+|a+|e+r+|h+a+)( \1)*", t):
         return False
     words = t.split()
-    if len(words) == 1 and words[0] not in ONE_WORD_OK and not (answering and len(words[0]) >= 2):
+    content = [w for w in words if w not in FILLERS]
+    if not content:
+        return False
+    if len(content) == 1:
+        w = content[0]
+        if w in ONE_WORD_OK:
+            return True
+        if w in JUNK_ALONE:
+            return False
+        return answering and len(w) >= 2
+    if len(content) == 2 and all(w in JUNK_ALONE | FILLERS for w in content):
         return False
     return True
 
@@ -787,6 +807,91 @@ BRAINS = {"claude": ClaudeBrain, "codex": CodexBrain}
 # Hands: the Omarchy KRunner runner as an instant, no-LLM command path
 # ---------------------------------------------------------------------------
 
+def _accel(component, name):
+    subprocess.run(["qdbus6", "org.kde.kglobalaccel", f"/component/{component}", "invokeShortcut", name],
+                   capture_output=True, timeout=3)
+
+
+def _sh(*argv):
+    subprocess.run(list(argv), capture_output=True, timeout=3)
+
+
+def local_intent(text: str):
+    """Instant, no-LLM answers for short system commands. Only whole, simple utterances
+    match, so "turn it up and play M83" still goes to the brain. Returns the spoken
+    reply, or None."""
+    t = re.sub(r"[^\w\s%']", " ", text.lower())
+    t = re.sub(r"\b(please|martin|hey|now|for me|can you|could you)\b", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return None
+    m = re.fullmatch(r"(set )?(the )?volume( to)? (\d{1,3})( ?%| percent)?", t)
+    if m:
+        n = max(0, min(100, int(m.group(4))))
+        _sh("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{n}%")
+        return f"Volume {n} percent."
+    rules = [
+        (r"(turn (it|the volume|the sound) up|volume up|louder|raise the volume|increase the volume)",
+         lambda: (_accel("kmix", "increase_volume"), _accel("kmix", "increase_volume")), "Louder."),
+        (r"(turn (it|the volume|the sound) down|volume down|quieter|softer|lower the volume|decrease the volume)",
+         lambda: (_accel("kmix", "decrease_volume"), _accel("kmix", "decrease_volume")), "Quieter."),
+        (r"(mute|mute (it|the sound|the volume|audio))", lambda: _sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"), "Muted."),
+        (r"(unmute|unmute (it|the sound|the volume|audio))", lambda: _sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"), "Sound's back."),
+        (r"(pause|pause (it|the music|the song|the video|playback)|stop the (music|song))",
+         lambda: _accel("mediacontrol", "pausemedia"), "Paused."),
+        (r"(resume|play|resume (the )?(music|song|playback)|keep playing|unpause)",
+         lambda: _accel("mediacontrol", "playmedia"), "Playing."),
+        (r"(next|skip|next (song|track)|skip (this|it|this song|the song))",
+         lambda: _accel("mediacontrol", "nextmedia"), None),
+        (r"(previous|go back|previous (song|track)|last (song|track))",
+         lambda: _accel("mediacontrol", "previousmedia"), None),
+        (r"(brighter|brightness up|increase (the )?brightness|turn (the )?brightness up|make (it|the screen) brighter)",
+         lambda: (_accel("org_kde_powerdevil", "Increase Screen Brightness"),), "Brighter."),
+        (r"(dimmer|darker|brightness down|decrease (the )?brightness|turn (the )?brightness down|dim (it|the screen))",
+         lambda: (_accel("org_kde_powerdevil", "Decrease Screen Brightness"),), "Dimmer."),
+    ]
+    for pat, act, reply in rules:
+        if re.fullmatch(pat, t):
+            act()
+            return reply or random.choice(ACKS)
+    if re.fullmatch(r"(what('s| is) the time|what time is it|time|the time|tell me the time)", t):
+        return "It's " + datetime.now().strftime("%-I:%M %p").replace("AM", "a.m.").replace("PM", "p.m.")
+    if re.fullmatch(r"(what('s| is) (the )?(date|day)( today)?|what day is (it|today)|today's date)", t):
+        return "It's " + datetime.now().strftime("%A, %B %-d") + "."
+    return None
+
+
+# Where each brain lives on the network; checked before asking it (cached).
+BRAIN_HOSTS = {"claude": "api.anthropic.com", "codex": "chatgpt.com"}
+NET_ERROR = re.compile(r"EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|can't reach|could not resolve|"
+                       r"network|routing discovery|timed? ?out|connection (error|refused|reset)", re.I)
+OFFLINE_REPLY = "I'm offline right now, so I can't reach my brain. Local things like volume, music and the time still work."
+_reach = {}
+
+
+def reachable(host: str, ttl: float = 20.0) -> bool:
+    """Can we open a TCP connection to host:443 (in under ~2 s)? Cached for ttl seconds."""
+    if not host:
+        return True
+    now = time.monotonic()
+    hit = _reach.get(host)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    ok = [False]
+
+    def probe():
+        try:
+            socket.create_connection((host, 443), timeout=1.5).close()
+            ok[0] = True
+        except OSError:
+            pass
+    th = threading.Thread(target=probe, daemon=True)
+    th.start()
+    th.join(2.0)
+    _reach[host] = (now, ok[0])
+    return ok[0]
+
+
 def fast_path(text: str):
     try:
         out = subprocess.run(["busctl", "--user", "--json=short", "call", "org.omarchy.search", "/runner",
@@ -1379,6 +1484,11 @@ class Martin:
             print(f"ears: transcript rejected as noise: {text!r}", flush=True)
             self.set_state("idle", partial="")
             return
+        asked = (self.reply or "").rstrip().endswith("?")
+        if not asked and ACKNOWLEDGE.match(text):
+            print(f"ears: acknowledgement {text!r}; conversation closed", flush=True)
+            self.set_state("idle", partial="")
+            return
         if END_CONVERSATION.search(text) and len(text.split()) <= 6:
             line = random.choice(["Anytime.", "Of course.", "I'll be here."])
             self.set_state("speaking", heard=text, reply=line)
@@ -1405,9 +1515,12 @@ class Martin:
             switched = self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text)
             if self._pending_choice:
                 text = self._pending_choice
-            label = None if switched else fast_path(text)
+            local = None if switched else local_intent(text)
+            label = None if (switched or local) else fast_path(text)
             if switched:
                 reply, route = switched, "brain-switch"
+            elif local:
+                reply, route = local, "local"
             elif label:
                 reply, route = random.choice(ACKS), "fast"
             else:
@@ -1832,6 +1945,13 @@ class Martin:
     def ask_brain(self, text: str) -> str:
         """Ask the active brain; if it fails (usage limit, auth), fall back to the other."""
         self.timed_out = False
+        # Offline? Say so in ~1 s instead of waiting out timeouts on both brains.
+        if not reachable(BRAIN_HOSTS.get(self.brain_name, "")):
+            others = [n for n in self.brains if n != self.brain_name and reachable(BRAIN_HOSTS.get(n, ""))]
+            if not others:
+                print(f"brain {self.brain_name}: network unreachable, answering offline", flush=True)
+                return OFFLINE_REPLY
+            self.switch_brain(others[0], announce=False)
         started = time.monotonic()
         threading.Thread(target=self._watchdog, args=(self.brain, started), daemon=True).start()
         try:
@@ -1842,6 +1962,12 @@ class Martin:
             return ""                                  # you interrupted: say nothing
         except BrainError as e:
             print(f"brain {self.brain_name} failed:", e, flush=True)
+            if NET_ERROR.search(str(e)):
+                _reach.clear()                       # re-probe now, not in 20 s
+                if not reachable(BRAIN_HOSTS.get(self.brain_name, "")):
+                    others = [n for n in self.brains if n != self.brain_name and reachable(BRAIN_HOSTS.get(n, ""))]
+                    if not others:
+                        return OFFLINE_REPLY
             others = [n for n in self.brains if n != self.brain_name]
             if not others:
                 return f"My brain isn't answering right now. {str(e)[:120]}"
