@@ -1186,10 +1186,46 @@ ACT (each prints what changed afterwards)
   shortcuts [FILTER]       global shortcuts (KWin, Plasma, Spectacle…)
   shortcut NAME [COMP]     invoke one (e.g. "Overview", "Window Maximize")
   release                  put a window MARTIN staged back where it was
+  do "STEP" "STEP"...      several commands in one call, stops at the first failure
+                           e.g. do "focus dolphin" "key ctrl+l" "type ~/Downloads" "key Return"
   shot [T] [OUT.png]       LAST RESORT screenshot (window/element crop, ≤1280px)
 
 T = wN | #id | app name (dolphin, konsole) | shell (panel, tray, desktop). Default: the active window.
 Destructive or outward-facing presses (Delete, Send, Empty Trash, Log out…) ask the user first."""
+
+
+STOP_OUTPUT = re.compile(r"^(failed|timeout|blocked|nothing showing)\b", re.M)
+
+
+def batch(steps: list[str]) -> int:
+    """Run several commands in one call; stop at the first one that fails. Each step
+    prints what changed, so the caller sees the whole sequence in one reply."""
+    import contextlib
+    import io
+    import shlex
+    global _windows
+    if not steps:
+        raise SystemExit('do "STEP" "STEP"...  e.g. do "focus firefox" "key ctrl+l" "type example.com" "key Return"')
+    for n, step in enumerate(steps, 1):
+        argv = shlex.split(step)
+        if not argv or argv[0] == "do":
+            print(f"[{n}] {step!r}: not a step")
+            return 2
+        buf = io.StringIO()
+        code, err = 0, ""
+        try:
+            with contextlib.redirect_stdout(buf):
+                code = main(argv)
+        except SystemExit as e:
+            code, err = (1, str(e.code)) if isinstance(e.code, str) else (e.code or 0, "")
+        _windows = None                     # the step may have changed the window list
+        out = (buf.getvalue() + err).rstrip()
+        print(f"[{n}] {step}\n" + ("\n".join("    " + l for l in out.splitlines()) or "    ok"))
+        if code or STOP_OUTPUT.search(out):
+            if n < len(steps):
+                print(f"stopped: step {n} didn't work; steps {n + 1}-{len(steps)} not run")
+            return code or 1
+    return 0
 
 
 def main(argv=None) -> int:
@@ -1203,6 +1239,9 @@ def main(argv=None) -> int:
                   "/org/a11y/bus org.a11y.Status IsEnabled b true")
             return 1
         return relay(argv)
+
+    if argv[0] == "do":
+        return batch(argv[1:])
 
     cmd, rest = argv[0], argv[1:]
     opts = {"desc": "--desc" in rest, "geo": "--geo" in rest, "acts": "--acts" in rest, "all": "--all" in rest}

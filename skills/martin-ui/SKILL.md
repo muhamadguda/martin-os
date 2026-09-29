@@ -18,6 +18,9 @@ thousands of tokens and less reliable. `martin-ui --help` has everything.
    - `set #id "text"` (replaces a field / sets a slider or spin box)
    - `key ctrl+l` · `key Return` · `type "text"` (into the focused control; non-ASCII pastes)
    - `focus w3`, `close|min|max|restore|fullscreen w3`, `move w3 X Y [W H]`
+   - **Chain** steps you already know into one call, which saves a round trip per step:
+     `do "focus dolphin" "key ctrl+l" "type ~/Downloads" "key Return"`. It stops at the first
+     failing step, and each step's diff is printed under it.
 3. **Narrow** — `find TEXT [T] [--role button]`, `tree #id`, `tree w3 --max 60`, `read #id`
    (full text; a terminal's last lines), `wait TEXT [--gone] [--timeout S]`.
 4. **Skip the UI** — `actions [T] [FILTER]` lists a KDE app's menu actions over D-Bus

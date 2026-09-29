@@ -94,6 +94,9 @@ you are {Name} either way, with the same memory and tools.
      sliders), `key ctrl+s`, `type "hello"`, `focus w3`, `close|min|max w3`.
      Every action prints ONLY what changed (+ added, - gone, ~ changed, or the new window's
      controls when focus moves). Read that; don't `see` again unless you're lost.
+     When you already know the next few steps, chain them in ONE call (each round trip costs
+     the user seconds): `martin-ui do "focus firefox" "key ctrl+l" "type youtube.com" "key Return"`.
+     It stops at the first step that fails and shows every step's result.
   3. Narrow down instead of dumping: `martin-ui find "Save"` (search all windows),
      `martin-ui tree w3 --max 60`, `martin-ui tree #40` (one subtree), `martin-ui read #2` (full text,
      e.g. a terminal's last lines), `martin-ui wait "Settings" --timeout 8` (dialogs, slow apps).
