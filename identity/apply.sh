@@ -52,7 +52,14 @@ plasma-apply-desktoptheme MartinOS >/dev/null 2>&1 || true
 plasma-apply-cursortheme MartinOS >/dev/null 2>&1 || true
 plasma-apply-wallpaperimage "$D/wallpapers/MartinOS" >/dev/null 2>&1 || true
 kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage org.martin.os.desktop
-kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle Breeze
+# Widgets: the MARTIN Kvantum style (tools/make_kvantum.py) when Kvantum is installed.
+if [ -e /usr/lib/qt6/plugins/styles/libkvantum.so ] || pacman -Q kvantum >/dev/null 2>&1; then
+    mkdir -p "$C/Kvantum"; ln -sfn "$ID/kvantum/MartinOS" "$C/Kvantum/MartinOS"
+    kwriteconfig6 --file "$C/Kvantum/kvantum.kvconfig" --group General --key theme MartinOS
+    kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle kvantum
+else
+    kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle Breeze
+fi
 kwriteconfig6 --file kdeglobals --group Icons --key Theme breeze-dark
 kwriteconfig6 --file ksplashrc --group KSplash --key Theme org.martin.os.desktop
 kwriteconfig6 --file ksplashrc --group KSplash --key Engine KSplashQML
