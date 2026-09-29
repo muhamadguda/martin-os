@@ -2404,6 +2404,19 @@ class Martin:
                 elif c == "notice" and cmd.get("title"):
                     self.notice(cmd.get("kind", "info"), cmd["title"], cmd.get("body", ""), cmd.get("sub", ""),
                                 ttl=float(cmd.get("ttl", 6)), value=cmd.get("value"))
+                elif c == "booted":                      # the boot finale let the user in
+                    if cmd.get("talk"):
+                        threading.Thread(target=self.wake, daemon=True).start()
+                    elif self.cfg.get("boot_voice", True) and self.state == "idle":
+                        h = datetime.now().hour
+                        part = "Working late" if h < 5 else "Good morning" if h < 12 else "Good afternoon" if h < 18 else "Good evening"
+                        name = (self.cfg.get("user_name") or "").strip()
+                        line = f"{part}{', ' + name if name else ''}. All systems are online."
+                        def hello(line=line):
+                            self.set_state("speaking", heard="", reply=line)
+                            self.speak(line)
+                            self.set_state("idle")
+                        threading.Thread(target=hello, daemon=True).start()
                 elif c == "brief":                       # show today's briefing again
                     self.ambient._save(briefed="")
                     threading.Thread(target=self.ambient.maybe_brief, daemon=True).start()

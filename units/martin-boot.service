@@ -1,0 +1,14 @@
+[Unit]
+Description=MARTIN boot finale (continues the splash, lets you in)
+After=graphical-session.target martin.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# Take over from the splash the moment it closes (its last frame is our first).
+ExecStartPre=/bin/sh -c 'for i in $(seq 150); do pgrep -x ksplashqml >/dev/null && break; sleep 0.1; done; for i in $(seq 300); do pgrep -x ksplashqml >/dev/null || exit 0; sleep 0.05; done'
+ExecStart=/usr/lib/qt6/bin/qml %h/src/martin/qml/Boot.qml
+TimeoutStartSec=40
+
+[Install]
+WantedBy=graphical-session.target

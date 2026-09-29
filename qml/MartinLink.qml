@@ -28,6 +28,7 @@ Item {
     signal scrollRequested(int dir)
     property int spoken: -1              // characters of `reply` actually spoken so far (-1 = not tracking)
     property string name: "Martin"     // the active persona's name
+    property string userName: ""       // what MARTIN calls you
     property string brain: "claude"
     property string entry: "morph"        // "morph" out of the desktop widget, or "drop" from the top
     property bool demo: false          // no daemon; states are driven by the caller
@@ -94,6 +95,7 @@ Item {
                 link.island = !!m.island
                 link.upcoming = m.upcoming || null
                 link.name = m.name || "Martin"
+                link.userName = m.user || ""
                 link.artifact = m.artifact || null
                 link.drive = m.drive || null
                 link.choice = m.choice === undefined ? -1 : m.choice
