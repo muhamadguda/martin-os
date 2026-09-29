@@ -61,6 +61,10 @@ DEFAULTS = {
     "codex_effort": "low",
     "model": "sonnet",
     "effort": "low",
+    # Quick side of the brain: a lean Claude session with no tools answers small talk
+    # and quick questions in about a second; anything else goes to the full brain.
+    "fast_lane": True,
+    "fast_model": "sonnet",
     "session_idle_minutes": 30,
     "greet": True,
     "notify": True,
@@ -87,6 +91,8 @@ Spoken-reply rules:
 - Don't ask permission for destructive or outward-facing commands yourself: MARTIN's gate
   asks the user before they run and tells you the answer. If declined, don't retry.
 - If you did not understand, ask one short clarifying question.
+- Reply in the language of the user's current message (default US English), whatever
+  language earlier notes, journal entries or replies were in.
 - Never run commands in the background or leave jobs running after you answer; wait for
   them to finish (or skip them). Nothing you do after replying reaches the user.
 - Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
@@ -1264,6 +1270,11 @@ class Martin:
             b.on_thought = self.thought
             b.on_approval = self.confirm
         self.timed_out = False
+        from martin.fast import FastLane
+        self.fast = FastLane(self.cfg, p) if self.cfg.get("fast_lane") and FastLane.available() else None
+        # Exchanges one side (quick lane / full brain) had that the other hasn't seen yet.
+        self.missed = {"fast": [], "brain": []}
+        self.route = "brain"         # which side answered the last brain-path request
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1436,12 +1447,16 @@ class Martin:
         self.voice.stop()
         if self.state == "thinking":
             self.brain.interrupt()             # keeps the conversation; kills only if ignored
+            if self.fast:
+                self.fast.interrupt()
         self.set_state("idle", partial="", activity="")
 
     def barge_in(self):
         """Wake word / claps while thinking or talking: drop it and listen."""
         if self.state == "thinking":
             self.brain.interrupt()
+            if self.fast:
+                self.fast.interrupt()
         self.voice.stop()
         self.state = "idle"
         self.wake()
@@ -1526,22 +1541,26 @@ class Martin:
             else:
                 self.set_activity("Thinking")
                 raw, speaker, streamed = self._ask_streaming(text, speak)
+                route = self.route
                 m = re.search(r"^\s*TOPIC:\s*(.+?)\s*$", raw, flags=re.M | re.I)
                 if m:
                     t = m.group(1).strip().strip("`.")
                     if t.lower() != "none":
                         self.topic = t
                     raw = raw[:m.start()] + raw[m.end():]
-                reply, route = spoken(raw), "brain"
+                reply = spoken(raw)
             self.last_talk = time.time()
             self._save_memory_state()
-            log({"heard": text, "reply": reply, "route": route, "brain": self.brain_name,
+            log({"heard": text, "reply": reply, "route": route,
+                 "brain": "fast" if route == "quick" else self.brain_name,
                  "secs": round(time.monotonic() - t0, 2)})
+            if reply.strip() and route != "brain-switch":
+                self._remember_exchange(route, text, reply)
             if not reply:                       # interrupted: the new request takes over
                 if self.state == "thinking":
                     self.set_state("idle", activity="")
                 return
-            if route == "brain" and speak and streamed:
+            if route in ("brain", "quick") and speak and streamed:
                 # Already talking while the brain worked; let the last sentences finish.
                 if self.state != "speaking":
                     self.set_state("speaking", reply=streamed, activity="")
@@ -1553,7 +1572,7 @@ class Martin:
                 # Long answers are on screen; the notification just points there.
                 short = reply if len(reply) < 180 else (sentences(reply)[0][:160] + " (details on screen)")
                 notify(self.name, short)
-            if speak and reply and not (route == "brain" and streamed):
+            if speak and reply and not (route in ("brain", "quick") and streamed):
                 self.speak(reply)
             # Conversation mode: after answering, keep listening for a follow-up (no
             # chime, no wake word needed). Silence for ~8 s ends the conversation.
@@ -1640,10 +1659,21 @@ class Martin:
                 if not so_far[0] and brain.busy and not brain.interrupted:
                     q.put((random.choice(["One moment.", "Let me check.", "On it.", "Just a second."]), 0))
             threading.Timer(1.5, ack).start()
-        raw = ""
+        raw = None
+        quick = self._quick_ok(text)           # looks at the previous turn's route
+        self.route = "brain"
         try:
-            raw = self.ask_brain(text)
+            if quick:
+                self.fast.on_delta = on_delta
+                raw = self.ask_fast(text)
+                self.fast.on_delta = lambda d: None
+                if raw is not None:
+                    self.route = "quick"
+            if raw is None:
+                raw = self.ask_brain(text)
         finally:
+            if self.fast:
+                self.fast.on_delta = lambda d: None
             if auto_state["id"] is not None:
                 if raw:
                     full[0] = raw                          # final answer only, no narration
@@ -1849,6 +1879,9 @@ class Martin:
         if re.search(r"\b(new|fresh|clear the|reset the)\b.*\b(conversation|chat|session|context)\b|\bstart over\b", t):
             self.brain.reset()
             threading.Thread(target=self.brain.warm, daemon=True).start()
+            if self.fast:
+                self.fast.reset()
+                self.missed = {"fast": [], "brain": []}
             self.topic = ""
             return "Fresh start. I still remember what's in my memory."
         m = re.search(r"\b(use|switch to|change to)\b.*\b(opus|sonnet|haiku)\b", t)
@@ -1942,6 +1975,66 @@ class Martin:
                 brain.interrupt()
                 return
 
+    # ---- the quick lane (fast.py) ----
+    QUICK_SKIP = re.compile(
+        r"^\W*(please\W+)?(can you\W+|could you\W+|would you\W+)?(please\W+)?"
+        r"(open|close|launch|start|stop|play|pause|resume|skip|show|find|search|look ?up|google|check|"
+        r"set|turn|switch|change|install|update|download|delete|remove|move|copy|rename|send|email|"
+        r"write|create|make|build|fix|run|remind|remember|save|note|schedule|book|read|summari[sz]e|"
+        r"translate|go to|navigate|take a|screenshot|mute|unmute|lock|increase|decrease|raise|lower)\b"
+        r"|\b(weather|forecast|news|headlines|price|prices|stock|exchange rate|score|latest|today'?s|"
+        r"on my screen|this page|my (email|inbox|calendar|files?|downloads)|spotify)\b", re.I)
+
+    def _quick_ok(self, text: str) -> bool:
+        """Should the quick lane get the first go at this? It hands over by itself when
+        it can't answer; this only skips the round trip where the answer is obvious."""
+        if not self.fast or self._pending_choice or self.artifact or self.drive:
+            return False
+        if self.QUICK_SKIP.search(text):
+            return False
+        # The full brain just asked something: the answer belongs to it.
+        if self.route == "brain" and (self.reply or "").rstrip().endswith("?") and \
+                time.time() - self.last_talk < 180:
+            return False
+        return reachable(BRAIN_HOSTS["claude"])
+
+    def ask_fast(self, text: str):
+        """The quick lane's answer, "" if it was stopped, or None to use the full brain."""
+        from martin.fast import FastError
+        prefix = self.live_facts() + "\n" + self._missed_for("fast")
+        try:
+            return self.fast.ask(prefix + text)
+        except FastError as e:
+            print("fast lane:", e, flush=True)
+            return ""                      # already talking; don't start over on the brain
+        except Exception as e:
+            print("fast lane failed:", repr(e), flush=True)
+            self.fast.reset()
+            return None
+
+    def _remember_exchange(self, route, heard, reply):
+        """Queue this exchange for whichever side didn't see it."""
+        item = (time.time(), heard, reply)
+        if route == "quick":
+            targets = ["brain"]
+        elif route == "brain":
+            targets = ["fast"]
+        else:                                  # instant local commands: neither saw them
+            targets = ["fast", "brain"]
+        for t in targets:
+            if t == "fast" and not self.fast:
+                continue
+            self.missed[t] = (self.missed[t] + [item])[-6:]
+
+    def _missed_for(self, side: str, fresh: bool = False) -> str:
+        items, self.missed[side] = self.missed[side], []
+        if not items or fresh:                  # a fresh brain reads the whole log timeline
+            return ""
+        who = "your quick side" if side == "brain" else "your full side (with tools)"
+        lines = "\n".join(f"- {datetime.fromtimestamp(t):%H:%M} You: {h}\n  {self.name} ({who}): {r[:220]}"
+                          for t, h, r in items)
+        return f"(Meanwhile, answered by {who}; the user heard these:\n{lines})\n"
+
     def ask_brain(self, text: str) -> str:
         """Ask the active brain; if it fails (usage limit, auth), fall back to the other."""
         self.timed_out = False
@@ -1975,6 +2068,7 @@ class Martin:
             self.brain.reset()
             self.switch_brain(others[0], announce=False)
             self.set_activity(f"{failed} unavailable, using {self.brain.label}")
+            threading.Thread(target=self._watchdog, args=(self.brain, time.monotonic()), daemon=True).start()
             try:
                 reply = self.brain.ask(self.with_context(text))
                 return f"{failed} isn't available, so I've switched to {self.brain.label}. " + reply
@@ -2009,9 +2103,10 @@ class Martin:
         except (StopIteration, OSError):
             pass
         try:
-            out = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], capture_output=True,
-                                 text=True, timeout=1).stdout
-            ssid = next((l.split(":", 1)[1] for l in out.splitlines() if l.startswith("yes:")), "")
+            # Active connections only: "dev wifi" can trigger a rescan and blow the timeout.
+            out = subprocess.run(["nmcli", "-t", "-f", "TYPE,NAME", "connection", "show", "--active"],
+                                 capture_output=True, text=True, timeout=1).stdout
+            ssid = next((l.split(":", 1)[1] for l in out.splitlines() if l.startswith("802-11-wireless:")), "")
             facts.append(f"Wi-Fi {ssid}" if ssid else "Wi-Fi not connected")
         except Exception:
             pass
@@ -2034,7 +2129,7 @@ class Martin:
         facts = self.live_facts()
         if self.last_talk:
             facts = facts[:-1] + f"; last exchange {self.ago(time.time() - self.last_talk)}]"
-        carry = ""
+        carry = self._missed_for("brain", fresh=self.brain.fresh)
         if self.carry and self.brain.fresh:
             carry = f"(Summary of our conversation before it was compacted: {self.carry})\n"
             self.carry = ""
@@ -2091,8 +2186,10 @@ class Martin:
     def write_journal(self, started: float):
         """Summarize the conversation that just went quiet into today's journal."""
         try:
-            summary = self.brain.ask("This conversation has gone quiet. In at most 3 short lines, summarize "
-                                     "what we did and anything left open, for your own journal. Only the lines.")
+            summary = self.brain.ask(self._missed_for("brain") +
+                                     "This conversation has gone quiet. In at most 3 short lines of English, "
+                                     "summarize what we did and anything left open, for your own journal. "
+                                     "Only the lines.")
         except BrainError:
             return
         summary = re.sub(r"^\s*TOPIC:.*$", "", summary, flags=re.M).strip()
@@ -2305,11 +2402,15 @@ class Martin:
             for br in self.brains.values():
                 if br.proc:
                     br.expire_if_idle()
+            if self.fast and self.fast.proc and not self.fast.busy:
+                self.fast.expire_if_idle()
             await asyncio.to_thread(self.due_reminders)
 
     async def main(self):
         self.loop = asyncio.get_running_loop()
         threading.Thread(target=self.brain.warm, daemon=True).start()
+        if self.fast:
+            threading.Thread(target=self.fast.warm, daemon=True).start()
         self.ears.ensure()
         asyncio.create_task(self.housekeeping())
         asyncio.create_task(self.watch_requests())
