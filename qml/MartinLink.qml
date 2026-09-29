@@ -16,6 +16,7 @@ Item {
     property bool immersive: true
     property var thoughts: []            // last few steps of the brain's work (live feed)
     property var artifact: null          // what's on stage next to the orb
+    property var drive: null             // the app window MARTIN is driving (martin-ui), on stage right
     property int choice: -1              // option picked by voice
     signal pinRequested(string id)
     signal scrollRequested(int dir)
@@ -79,6 +80,7 @@ Item {
                 link.immersive = !!m.immersive
                 link.name = m.name || "Martin"
                 link.artifact = m.artifact || null
+                link.drive = m.drive || null
                 link.choice = m.choice === undefined ? -1 : m.choice
                 link.brain = m.brain || "claude"
                 link.entry = m.entry || "morph"

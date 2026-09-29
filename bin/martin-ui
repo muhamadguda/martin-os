@@ -1,0 +1,4 @@
+#!/bin/bash
+# MARTIN's desktop control: the Plasma UI as text (accessibility tree first). See: martin-ui --help
+# (libatspi's harmless dbind warnings are filtered out of stderr)
+PYTHONPATH="$HOME/src/martin" exec /usr/bin/python3 -m martin.ui "$@" 2> >(grep -v --line-buffered "dbind-WARNING" >&2)

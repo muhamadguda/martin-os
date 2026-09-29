@@ -434,6 +434,7 @@ class ClaudeBrain:
         self.busy = False
         self.last_event = 0.0                # heartbeat for the watchdog
         self.interrupted = False
+        self.classifier_errors = 0
         self.on_thought = lambda kind, text: None
         self.on_delta = lambda text: None   # streamed answer text (None = block ended)
 
@@ -505,6 +506,7 @@ class ClaudeBrain:
             self.last_used = time.monotonic()
             self.fresh = False
             self.interrupted = False
+            self.classifier_errors = 0
             self.busy = True
             self.last_event = time.monotonic()
             self._drain()
@@ -544,8 +546,17 @@ class ClaudeBrain:
                                 c = block.get("content")
                                 out = c if isinstance(c, str) else " ".join(x.get("text", "") for x in (c or []) if isinstance(x, dict))
                                 self.on_thought("result", out)
+                                # Claude Code's auto-mode safety classifier is down: every tool call
+                                # fails. Stop this turn and let MARTIN hand it to the other brain.
+                                if "classifier gave no verdict" in out or "classifier is unavailable" in out:
+                                    self.classifier_errors += 1
+                                    if self.classifier_errors == 2:
+                                        self.on_thought("gate", "Claude's safety checker is down: handing this to the other brain")
+                                        self.interrupt()
                     elif m.get("type") == "result":
                         self.last_used = time.monotonic()
+                        if self.classifier_errors >= 2:
+                            raise BrainError("Claude's safety checker is down")
                         if self.interrupted:
                             raise Interrupted("stopped")
                         result = m.get("result") or (texts[-1] if texts else "")
@@ -553,6 +564,8 @@ class ClaudeBrain:
                             raise BrainError(result or m.get("subtype", "error"))
                         return result
                 self.proc = None
+                if self.classifier_errors >= 2:
+                    raise BrainError("Claude's safety checker is down")
                 if self.interrupted:
                     raise Interrupted("stopped")
                 raise BrainError("Claude stopped responding")
@@ -564,8 +577,7 @@ class CodexBrain:
     """Codex (ChatGPT) through its app-server, kept warm over JSON-RPC.
 
     Same persona (AGENTS.md -> CLAUDE.md), memory, skills and logs as Claude.
-    Safety mirrors Claude's auto mode: writes inside ~/Martin are free; anything
-    beyond the sandbox goes through Codex's automatic risk reviewer."""
+    Unsandboxed; every non-read-only command passes MARTIN's gate (see _handle_server_request)."""
     name = "codex"
     label = "Codex"
 
@@ -635,7 +647,7 @@ class CodexBrain:
             cmd = " ".join(cmd) if isinstance(cmd, list) else str(cmd)
             desc = classify_shell(cmd)
             ok = True if not desc else self.on_approval(describe(cmd, desc))
-            self.on_thought("gate", f"{'ALLOWED' if ok else 'DENIED'} (codex escalation): {cmd[:160]}")
+            self.on_thought("gate", f"{'ALLOWED' if ok else 'DENIED'} (codex{', asked you' if desc else ''}): {cmd[:160]}")
             self.proc.stdin.write(json.dumps({"id": m["id"], "result": {"decision": "accept" if ok else "decline"}}) + "\n")
             self.proc.stdin.flush()
             return
@@ -656,13 +668,18 @@ class CodexBrain:
         self._id = 0
         self._wait(self._send("initialize", {"clientInfo": {"name": "martin", "version": "1"}}))
         self._send("initialized", {}, notify=True)
-        # Workspace-write sandbox, but with network (web research) and /tmp writable.
-        # GUI launches never happen in here: they go through MARTIN (see RequestQueue).
-        # Approvals come to MARTIN (not Codex's own reviewer): the sandbox forces an
-        # escalation for anything outside ~/Martin and /tmp, and MARTIN's gate decides.
-        params = {"cwd": str(WORK), "approvalPolicy": "on-request", "approvalsReviewer": "user",
-                  "sandbox": "workspace-write", "developerInstructions": VOICE_RULES,
-                  "config": {"sandbox_workspace_write": {"network_access": True, "writable_roots": ["/tmp", str(WORK)]}}}
+        # No sandbox (the user's call): Codex can reach the desktop, D-Bus and every file,
+        # like Claude. Safety comes from MARTIN's gate instead: approvalPolicy "untrusted"
+        # sends every command that isn't known read-only to MARTIN; safe ones are accepted
+        # at once, risky ones (gate.py) need the user's yes. codex_sandbox = true restores
+        # the old workspace-write sandbox.
+        if self.cfg.get("codex_sandbox", False):
+            params = {"cwd": str(WORK), "approvalPolicy": "on-request", "approvalsReviewer": "user",
+                      "sandbox": "workspace-write", "developerInstructions": VOICE_RULES,
+                      "config": {"sandbox_workspace_write": {"network_access": True, "writable_roots": ["/tmp", str(WORK)]}}}
+        else:
+            params = {"cwd": str(WORK), "approvalPolicy": "untrusted", "approvalsReviewer": "user",
+                      "sandbox": "danger-full-access", "developerInstructions": VOICE_RULES}
         if self.cfg.get("codex_model"):
             params["model"] = self.cfg["codex_model"]
         self.thread_id = self._wait(self._send("thread/start", params))["thread"]["id"]
@@ -1113,6 +1130,7 @@ class Martin:
         self.topic = ""            # what we were working on (from the brain's TOPIC tag)
         self._load_memory_state()
         self.artifact = None       # what's on stage next to the orb (see artifacts.py)
+        self.drive = None          # an app window martin-ui is driving, staged right of the orb
         self.choice = -1           # option picked by voice, if any
         self.carry = ""            # summary carried over by "compact"
         self._pending_choice = None
@@ -1155,7 +1173,7 @@ class Martin:
                 # Orb entrance: morph out of the desktop widget only if it's actually
                 # visible; with an app in front of it, drop in from the top instead.
                 "entry": "morph" if (self.anchors.get("desktop") and self.desktop.widget_visible()) else "drop",
-                "artifact": self.artifact, "choice": self.choice}
+                "artifact": self.artifact, "choice": self.choice, "drive": self.drive}
 
     def push(self, payload=None):
         if not self.loop:
@@ -1177,6 +1195,8 @@ class Martin:
         for k, v in kw.items():
             setattr(self, k, v)
         self.push()
+        if s == "idle" and self.drive:
+            self.end_drive()
         if s == "idle" and not self.docked:
             threading.Timer(4.0, self._redock).start()
 
@@ -1606,9 +1626,20 @@ class Martin:
         self.set_state("idle")
 
     # ---- the stage: artifacts next to the orb ----
+    def end_drive(self):
+        """Hand the driven window back: its old place and stacking (martin-ui release)."""
+        if not self.drive:
+            return
+        self.drive = None
+        self.push()
+        subprocess.Popen([str(Path.home() / ".local/bin/martin-ui"), "release", "--from-daemon"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
     def show_artifact(self, art):
         if not art:
             return
+        if self.drive:
+            self.end_drive()
         same = bool(self.artifact and self.artifact.get("id") == art.get("id"))
         self.artifact = art
         if not same:
@@ -2027,6 +2058,17 @@ class Martin:
                 elif c == "confirm" and cmd.get("desc"):
                     ok = await asyncio.to_thread(self.confirm, cmd["desc"])
                     await ws.send(json.dumps({"type": "confirm_result", "id": cmd.get("id"), "ok": ok}))
+                elif c == "drive":                       # martin-ui wants a window on stage
+                    ok = bool(self.cfg["immersive"]) and self.state != "idle"
+                    if ok:
+                        if self.artifact:
+                            self.close_artifact()
+                        self.drive = {"app": cmd.get("app", ""), "caption": cmd.get("caption", "")}
+                        self.push()
+                    await ws.send(json.dumps({"type": "drive", "ok": ok}))
+                elif c == "drive_end":
+                    self.drive = None
+                    self.push()
                 elif c == "confirm_answer":             # UI buttons / tests
                     if self.confirm_pending:
                         self.confirm_pending["ok"] = bool(cmd.get("ok"))
@@ -2099,6 +2141,20 @@ class Martin:
             self.pin_artifact()
         elif c == "remind":
             self.add_reminder(req.get("at", ""), req.get("text", ""))
+        elif c == "ui" and isinstance(req.get("argv"), list) and req.get("reply"):
+            threading.Thread(target=self._relay_ui, args=(req, env), daemon=True).start()
+
+    def _relay_ui(self, req, env):
+        """martin-ui from a sandboxed brain: run it here (the gate still applies inside it)."""
+        if True:
+            reply = Path(req["reply"]).expanduser()
+            if Path.home() / "Martin" / ".requests" not in reply.parents:
+                return
+            r = subprocess.run([str(Path.home() / ".local/bin/martin-ui"), *map(str, req["argv"])],
+                               capture_output=True, text=True, timeout=120, env=dict(env, MARTIN_UI_RELAYED="1"))
+            tmp = reply.with_suffix(".tmp")
+            tmp.write_text(f"{r.returncode}\n{r.stdout}{r.stderr[-2000:] if r.returncode else ''}")
+            tmp.replace(reply)
 
     async def watch_requests(self):
         self.REQUESTS.mkdir(parents=True, exist_ok=True)

@@ -3,8 +3,24 @@
     "PreToolUse": [
       {
         "matcher": "Bash|mcp__.*",
-        "hooks": [ { "type": "command", "command": "/home/guda/.local/bin/martin gate-hook", "timeout": 75 } ]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/guda/.local/bin/martin gate-hook",
+            "timeout": 75
+          }
+        ]
       }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(martin:*)",
+      "Bash(martin-ui:*)",
+      "Bash(martin-web:*)",
+      "Bash(/home/guda/.local/bin/martin:*)",
+      "Bash(/home/guda/.local/bin/martin-ui:*)",
+      "Bash(/home/guda/.local/bin/martin-web:*)"
     ]
   }
 }

@@ -14,6 +14,7 @@ BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
 # id -> (label, description)
 CATALOGUE = {
+    "ar_JO-kareem-medium":               ("Kareem",    "Arabic male · Jordanian locale"),
     "en_GB-alan-medium":                  ("Alan",      "British male · calm, JARVIS-like (default)"),
     "en_GB-northern_english_male-medium": ("Northern",  "British male · northern English, warm"),
     "en_GB-cori-high":                    ("Cori",      "British female · clear, high quality"),

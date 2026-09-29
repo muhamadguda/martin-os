@@ -13,10 +13,12 @@ Window {
     title: link.name
 
     readonly property bool artifactMode: link.artifact !== null && link.artifact !== undefined
+    readonly property bool driveMode: link.drive !== null && link.drive !== undefined && !artifactMode
+    readonly property bool docked: artifactMode || driveMode   // orb on the left, something on stage right
     readonly property bool wanted: link.immersive && (link.active || artifactMode)
     property real reveal: 0            // 0..1 fade for scrim, glow and captions
     property real flight: 0            // 0 = orb docked in its widget, 1 = centre stage
-    property real side: artifactMode ? 1 : 0   // 0 = orb centre stage, 1 = orb left, panel right
+    property real side: docked ? 1 : 0   // 0 = orb centre stage, 1 = orb left, panel right
     Behavior on side { NumberAnimation { duration: 950; easing.type: Easing.InOutCubic } }
     // Panel reveal: only after the orb has (almost) finished moving aside and landed.
     readonly property real panelShow: Math.max(0, Math.min(1, (side - 0.72) / 0.28)) * Math.max(0, Math.min(1, (flight - 0.85) / 0.15))
@@ -187,7 +189,7 @@ Window {
             anchors.horizontalCenter: stage.horizontalCenter
             anchors.bottom: status.top
             anchors.bottomMargin: 10
-            width: win.artifactMode ? win.width * 0.34 : Math.min(win.width * 0.5, 820)
+            width: win.docked ? win.width * 0.34 : Math.min(win.width * 0.5, 820)
             spacing: 4
             opacity: link.state === "thinking" ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 400 } }
@@ -226,7 +228,7 @@ Window {
         // What you said: live partial while listening, final transcript after.
         Text {
             id: you
-            width: win.artifactMode ? win.width * 0.34 : Math.min(win.width * 0.62, 1100)
+            width: win.docked ? win.width * 0.34 : Math.min(win.width * 0.62, 1100)
             anchors.horizontalCenter: stage.horizontalCenter
             anchors.top: stage.bottom
             anchors.topMargin: -stage.height * 0.04
@@ -249,8 +251,8 @@ Window {
         // running off the screen; the newest spoken line is always visible.
         Item {
             id: answerBox
-            width: win.artifactMode ? win.width * 0.32 : Math.min(win.width * 0.58, 1000)
-            height: Math.min(answer.implicitHeight, win.height * (win.artifactMode ? 0.30 : 0.22))
+            width: win.docked ? win.width * 0.32 : Math.min(win.width * 0.58, 1000)
+            height: Math.min(answer.implicitHeight, win.height * (win.docked ? 0.30 : 0.22))
             anchors.horizontalCenter: stage.horizontalCenter
             anchors.top: you.bottom
             anchors.topMargin: win.height * 0.022
@@ -330,7 +332,7 @@ Window {
 
         // Hint strip
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenter: win.driveMode ? stage.horizontalCenter : parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: win.height * 0.05
             font.family: win.mono
@@ -338,7 +340,7 @@ Window {
             font.letterSpacing: 3
             color: "#5b6478"
             visible: !win.artifactMode || link.state === "thinking"     // the panel has its own hints
-            text: link.state === "thinking" ? "ESC  STOP      OR SAY \u201C" + link.name.toUpperCase() + "\u201D" : win.artifactMode ? "ESC  CLOSE      SAY \u201CPIN IT\u201D  TO KEEP IT" : "ESC  CANCEL      SPACE  " + (link.state === "listening" ? "DONE" : "SPEAK")
+            text: win.driveMode ? "DRIVING  " + (link.drive.app || "").toUpperCase() + "      ESC  STOP" : link.state === "thinking" ? "ESC  STOP      OR SAY \u201C" + link.name.toUpperCase() + "\u201D" : win.artifactMode ? "ESC  CLOSE      SAY \u201CPIN IT\u201D  TO KEEP IT" : "ESC  CANCEL      SPACE  " + (link.state === "listening" ? "DONE" : "SPEAK")
         }
     }
 
