@@ -886,6 +886,16 @@ FocusScope {
                         Text { anchors.verticalCenter: parent.verticalCenter; text: fb.label; font.family: ui.mono; font.pixelSize: 10; font.letterSpacing: 2; color: fb.containsMouse ? ui.ink : ui.dim }
                     }
                 }
+                // How much screen MARTIN takes: adaptive (Island, stage when the work is big),
+                // always the Island, or always the stage. Click cycles.
+                FootButton {
+                    readonly property string mode: ui.link.presenceMode || "adaptive"
+                    visible: ui.link.online
+                    glyph: mode === "island" ? "▭" : mode === "stage" ? "▣" : "◐"
+                    label: mode.toUpperCase()
+                    tint: ui.violet
+                    onClicked: ui.link.setOption("presence", mode === "adaptive" ? "island" : mode === "island" ? "stage" : "adaptive")
+                }
                 FootButton { glyph: "\u{F036C}"; label: "TALK"; tint: ui.cyan; onClicked: ui.talkRequested() }
                 FootButton { glyph: "\u{F033E}"; label: "LOCK"; onClicked: { ui.closeRequested(); sessions.lock() } }
                 FootButton { glyph: "\u{F0904}"; label: "SLEEP"; visible: sessions.canSuspend; onClicked: { ui.closeRequested(); sessions.suspend() } }

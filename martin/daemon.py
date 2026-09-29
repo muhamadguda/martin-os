@@ -51,6 +51,11 @@ DEFAULTS = {
     "wake_phrases": ["{name}", "hey {name}", "okay {name}", "ok {name}", "hi {name}", "hello {name}",
                      "yo {name}", "{name} please", "excuse me {name}", "wake up {name}"],
     "immersive": True,
+    # How much screen MARTIN takes: "adaptive" starts every exchange as the Island (a
+    # capsule over the deck) and grows to the full stage only when the work gets big
+    # (tools, a long answer, an artifact, more than a few seconds of thinking).
+    # "island" never takes the stage for talk; "stage" always does.
+    "presence": "adaptive",
     "voice": "en_GB-alan-medium",
     "speech_rate": 1.0,
     "brain": "claude",
@@ -1228,6 +1233,7 @@ class Martin:
         self.cfg = load_config()
         self.loop = None
         self.clients = set()
+        self.islands = set()         # connected Island surfaces (they replace the deck's caption)
         self.state = "idle"
         self.level = 0.0
         self.heard = ""
@@ -1275,6 +1281,9 @@ class Martin:
         # Exchanges one side (quick lane / full brain) had that the other hasn't seen yet.
         self.missed = {"fast": [], "brain": []}
         self.route = "brain"         # which side answered the last brain-path request
+        self.presence = "island"     # "island" (capsule over the deck) or "stage" (fullscreen)
+        self.exchange = 0            # bumps with every new exchange (stale timers check it)
+        self._in_followup = False
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1282,6 +1291,7 @@ class Martin:
         return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
+                "presence": self.presence, "island": bool(self.islands), "presenceMode": self.cfg.get("presence", "adaptive"),
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1307,14 +1317,35 @@ class Martin:
         asyncio.run_coroutine_threadsafe(send(), self.loop)
 
     def set_state(self, s, **kw):
+        prev = self.state
         self.state = s
         for k, v in kw.items():
             setattr(self, k, v)
+        if s in ("listening", "thinking", "speaking") and prev in ("idle", "offline") and not self._in_followup:
+            self.exchange += 1
+            self.presence = "stage" if self.cfg.get("presence") == "stage" else "island"
+        if s == "thinking" and self.presence == "island":
+            ex = self.exchange
+            threading.Timer(6.0, lambda: self.state == "thinking" and self.exchange == ex and self.promote("slow")).start()
+        if s == "speaking" and len(self.reply or "") > 260:
+            self.promote("long reply", push=False)
         self.push()
         if s == "idle" and self.drive:
             self.end_drive()
         if s == "idle" and not self.docked:
             threading.Timer(4.0, self._redock).start()
+
+    def promote(self, why, push=True):
+        """Adaptive presence: the Island grows into the full stage once the work is big.
+        Never shrinks back within an exchange (that would be jarring)."""
+        if self.presence == "stage" or self.cfg.get("presence", "adaptive") != "adaptive":
+            return
+        if self.state not in ("listening", "thinking", "speaking"):
+            return
+        self.presence = "stage"
+        log({"event": "stage", "why": why})
+        if push:
+            self.push()
 
     def _redock(self):
         # Safety net: the overlay normally hands the orb back after flying home (~2.4 s).
@@ -1358,6 +1389,8 @@ class Martin:
         with open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a") as f:
             f.write(json.dumps(entry) + "\n")
         self.push({"type": "thought", "kind": kind, "text": text[:220]})
+        if kind == "tool":
+            self.promote("tool")
 
     def set_activity(self, text):
         self.activity = text
@@ -1384,7 +1417,11 @@ class Martin:
         self.ears.followup_window = True
         self.voice.stop()
         self.greet_if_silent = False
-        self.set_state("listening", heard="", partial="", activity="")
+        self._in_followup = True
+        try:
+            self.set_state("listening", heard="", partial="", activity="")
+        finally:
+            self._in_followup = False
         self.ears.begin(pre)
 
     def greeting(self) -> str:
@@ -1600,6 +1637,8 @@ class Martin:
             so_far[0] = (so_far[0] + " " + sentence).strip()
             self.reply = so_far[0]
             self.push({"type": "reply", "reply": self.reply})
+            if len(self.reply) > 260:
+                self.promote("long reply")
             q.put((sentence, off))
 
         # Auto-artifact: a long or structured answer becomes a live panel as it streams;
@@ -1785,6 +1824,7 @@ class Martin:
             self.end_drive()
         same = bool(self.artifact and self.artifact.get("id") == art.get("id"))
         self.artifact = art
+        self.promote("artifact")
         if not same:
             self.choice = -1                     # a live artifact being filled keeps its choice
         self.push({"type": "artifact", "artifact": art, "choice": self.choice})
@@ -2251,6 +2291,9 @@ class Martin:
             pass
         finally:
             self.clients.discard(ws)
+            if ws in self.islands:
+                self.islands.discard(ws)
+                self.push()
 
     async def _serve(self, ws):
         if True:
@@ -2271,6 +2314,10 @@ class Martin:
                     threading.Thread(target=self.handle_text, args=(cmd["text"],),
                                      kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False)},
                                      daemon=True).start()
+                elif c == "set" and cmd.get("key") == "presence" and cmd.get("value") in ("adaptive", "island", "stage"):
+                    self.cfg["presence"] = cmd["value"]
+                    save_setting("presence", cmd["value"])
+                    self.push()
                 elif c == "set" and cmd.get("key") in ("wake_word", "clap_wake", "immersive", "chime", "notify"):
                     self.cfg[cmd["key"]] = bool(cmd.get("value"))
                     save_setting(cmd["key"], self.cfg[cmd["key"]])
@@ -2287,6 +2334,7 @@ class Martin:
                         if self.artifact:
                             self.close_artifact()
                         self.drive = {"app": cmd.get("app", ""), "caption": cmd.get("caption", "")}
+                        self.promote("drive", push=False)
                         self.push()
                     await ws.send(json.dumps({"type": "drive", "ok": ok}))
                 elif c == "drive_end":
@@ -2329,13 +2377,16 @@ class Martin:
                         if cmd["kind"] == "desktop" and a.get("w"):
                             self.desktop.set_rect(a["x"], a["y"], a["w"], a["w"])
                     self.push({"type": "anchors", "anchors": self.anchors})
+                elif c == "hello" and cmd.get("role") == "island":
+                    self.islands.add(ws)
+                    self.push()
                 elif c == "overlay":
                     self.docked = bool(cmd.get("docked", True))
                     self.morph_kind = cmd.get("kind", "")
                     self.push({"type": "overlay", "docked": self.docked, "morphKind": self.morph_kind})
                 elif c == "say" and cmd.get("text"):
                     def speak(text=cmd["text"]):
-                        self.set_state("speaking", reply=text)
+                        self.set_state("speaking", reply=text, heard="")
                         self.speak(text)
                         self.set_state("idle")
                     threading.Thread(target=speak, daemon=True).start()

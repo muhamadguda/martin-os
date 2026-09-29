@@ -12,5 +12,5 @@ cp units/*.desktop ~/.local/share/applications/ 2>/dev/null || true
 ./build.sh
 kpackagetool6 -t Plasma/Applet -u plasmoid >/dev/null 2>&1 || kpackagetool6 -t Plasma/Applet -i plasmoid
 systemctl --user daemon-reload
-systemctl --user enable --now martin.service martin-overlay.service
+systemctl --user enable --now martin.service martin-overlay.service martin-island.service
 echo "MARTIN installed. Restart the shell to reload the widget: systemctl --user restart plasma-plasmashell"

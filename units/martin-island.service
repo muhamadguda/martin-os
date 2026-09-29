@@ -1,0 +1,12 @@
+[Unit]
+Description=MARTIN Island (quick exchanges in a capsule over the deck)
+After=martin.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/qt6/bin/qml %h/src/martin/qml/Island.qml
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

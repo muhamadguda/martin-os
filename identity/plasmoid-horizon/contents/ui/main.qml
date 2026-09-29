@@ -168,6 +168,17 @@ PlasmoidItem {
         Layout.maximumWidth: deckWidth
 
         readonly property real h: height
+        // The applets after the deck in the panel (agents meter, tray) get docked into
+        // the right wing: it extends under them to the panel's end ("the bay").
+        property real trailing: 0
+        function measureBay() {
+            const w = scene.Window.window
+            if (!w) return
+            const p = scene.mapToItem(null, 0, 0)
+            scene.trailing = Math.max(0, Math.round(w.width - (p.x + scene.width)))
+        }
+        Timer { interval: 1500; running: true; repeat: true; triggeredOnStart: true; onTriggered: scene.measureBay() }
+        onWidthChanged: scene.measureBay()
         readonly property real cx: 6 + 12 + leftContent.width + 10 + socket / 2
         readonly property real wingTop: h * 0.20
         readonly property real wingH: h * 0.64
@@ -514,7 +525,15 @@ PlasmoidItem {
             z: -1
             mirrored: true
             x: rightContent.x - 4
-            width: rightContent.width + 12 + 4
+            width: rightContent.width + 12 + 4 + scene.trailing
+        }
+        // divider between the gauges and the bay
+        Rectangle {
+            visible: scene.trailing > 0
+            x: scene.width - 1
+            y: scene.wingTop + scene.wingH * 0.25
+            width: 1; height: scene.wingH * 0.5
+            color: Qt.rgba(0.55, 0.8, 1, 0.16)
         }
 
         // ---------- the orb in its socket ----------
@@ -575,9 +594,10 @@ PlasmoidItem {
             }
         }
         // Live caption: a tag above the socket while MARTIN listens / thinks / speaks.
+        // The Island (a capsule over the deck) replaces it when it's running.
         Rectangle {
             visible: opacity > 0
-            opacity: root.live ? 1 : 0
+            opacity: root.live && !martinLink.island ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 200 } }
             anchors.horizontalCenter: orbArea.horizontalCenter
             y: 0

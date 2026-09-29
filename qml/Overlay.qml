@@ -15,7 +15,9 @@ Window {
     readonly property bool artifactMode: link.artifact !== null && link.artifact !== undefined
     readonly property bool driveMode: link.drive !== null && link.drive !== undefined && !artifactMode
     readonly property bool docked: artifactMode || driveMode   // orb on the left, something on stage right
-    readonly property bool wanted: link.immersive && (link.active || artifactMode)
+    // Adaptive presence: quick exchanges stay in the Island (Island.qml, over the deck);
+    // the stage opens only once the daemon promotes the exchange (tools, long answer, …).
+    readonly property bool wanted: link.immersive && ((link.active && (link.presence === "stage" || driveMode)) || artifactMode)
     property real reveal: 0            // 0..1 fade for scrim, glow and captions
     property real flight: 0            // 0 = orb docked in its widget, 1 = centre stage
     property real side: docked ? 1 : 0   // 0 = orb centre stage, 1 = orb left, panel right
@@ -27,13 +29,20 @@ Window {
     // one, else the panel orb. Panel coordinates are window-local, so offset them.
     // With an app in front of the desktop widget (link.entry === "drop") the orb comes
     // from above the screen instead ("sky"): it drops in with a little bounce.
+    // The deck's orb (panel) is the usual source: the orb rises out of its socket.
     readonly property var liveDock: {
-        if (link.entry === "drop" || !link.docks.desktop) {
-            var sw = Math.min(Screen.height * 0.56, Screen.width * 0.5)
-            return { kind: "sky", x: (Screen.width - sw) / 2, y: -sw * 1.15, w: sw, sphere: 0.46, hud: true }
+        if (link.entry !== "drop" && link.docks.desktop) {
+            var a = link.docks.desktop
+            return { kind: "desktop", x: a.x, y: a.y, w: a.w, sphere: a.sphere, hud: a.hud }
         }
-        var a = link.docks.desktop
-        return { kind: "desktop", x: a.x, y: a.y, w: a.w, sphere: a.sphere, hud: a.hud }
+        var p = link.docks.panel
+        if (p && p.winW > 0 && p.winH > 0) {
+            // Panel coordinates are local to the panel window: centred on the bottom edge.
+            return { kind: "panel", x: (Screen.width - p.winW) / 2 + p.x, y: Screen.height - p.winH + p.y,
+                     w: p.w, sphere: p.sphere || 0.52, hud: p.hud !== false }
+        }
+        var sw = Math.min(Screen.height * 0.56, Screen.width * 0.5)
+        return { kind: "sky", x: (Screen.width - sw) / 2, y: -sw * 1.15, w: sw, sphere: 0.46, hud: true }
     }
     // Frozen when the orb leaves, so it returns the way it came even if windows change.
     property var dock: liveDock
@@ -92,7 +101,7 @@ Window {
             fadeOut.stop()
             // Morph: take the orb from its widget (ours is the real one until we fly back).
             // Drop: the widget keeps its orb; ours falls in from above.
-            link.setDocked(false, win.dock.kind === "desktop" ? "desktop" : "")
+            link.setDocked(false, win.dock.kind === "sky" ? "" : win.dock.kind)
             fadeIn.restart()
             win.requestActivate()
         } else {

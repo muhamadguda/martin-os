@@ -14,6 +14,10 @@ Item {
     property string activity: ""
     property bool wake: true
     property bool immersive: true
+    property string presence: "island"     // "island" (capsule over the deck) or "stage" (fullscreen)
+    property string presenceMode: "adaptive"
+    property bool island: false            // an Island surface is up (the deck drops its caption)
+    property string role: ""               // "island": announce ourselves to the daemon
     property var thoughts: []            // last few steps of the brain's work (live feed)
     property var artifact: null          // what's on stage next to the orb
     property var drive: null             // the app window MARTIN is driving (martin-ui), on stage right
@@ -44,7 +48,11 @@ Item {
         active: !link.demo
         onStatusChanged: function() {
             if (link.demo) return
-            if (sock.status === WebSocket.Open) return
+            if (sock.status === WebSocket.Open) {
+                // (not link.send: `online` may not have caught up with the new status yet)
+                if (link.role) sock.sendTextMessage(JSON.stringify({ cmd: "hello", role: link.role }))
+                return
+            }
             if (sock.status === WebSocket.Error || sock.status === WebSocket.Closed) {
                 link.state = "offline"
                 link.level = 0
@@ -78,6 +86,9 @@ Item {
                 link.activity = m.activity || ""
                 link.wake = !!m.wake
                 link.immersive = !!m.immersive
+                link.presence = m.presence || "stage"
+                link.presenceMode = m.presenceMode || "adaptive"
+                link.island = !!m.island
                 link.name = m.name || "Martin"
                 link.artifact = m.artifact || null
                 link.drive = m.drive || null

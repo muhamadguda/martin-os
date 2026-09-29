@@ -19,6 +19,14 @@ if (!deck) {
         "org.kde.plasma.networkmanagement", "org.kde.plasma.volume",
         "Fcitx5 Tray Window", "KRDP Server_krdpserver", "plasmashell_microphone"]);
 }
+// Breathing room at the end of the deck's right wing, so the tray clears the chamfer.
+var ws = deck.widgets(), last = ws[ws.length - 1];
+if (!last || last.type !== "org.kde.plasma.panelspacer") {
+    var sp = deck.addWidget("org.kde.plasma.panelspacer");
+    sp.currentConfigGroup = ["General"];
+    sp.writeConfig("expanding", false);
+    sp.writeConfig("length", 22);
+}
 deck.location = "bottom";
 deck.height = 84;
 deck.lengthMode = "fit";
