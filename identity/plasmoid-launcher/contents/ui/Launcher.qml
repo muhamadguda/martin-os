@@ -28,6 +28,8 @@ FocusScope {
     signal askRequested(string text)
     signal talkRequested()
     signal closeRequested()
+    property var sfx: null          // Sfx.qml from the host, if sound is available
+    function sound(name) { if (sfx) sfx.play(name) }
 
     readonly property string display: "Inter Variable"
     readonly property string mono: "JetBrainsMono Nerd Font"
@@ -61,6 +63,7 @@ FocusScope {
 
     onQueryChanged: {
         runner.query = query
+        if (visible) sound("type")
         sel = searching && !looksLikeQuestion ? 1 : 0
         keyPulse = 0.8
         pulseDecay.restart()
@@ -87,15 +90,18 @@ FocusScope {
         return 0
     }
     function activate() {
-        if (sel === 0 || !results || resultCount === 0) { askRequested(query); return }
+        if (sel === 0 || !results || resultCount === 0) { sound("ask"); askRequested(query); return }
+        sound("launch")
         if (results.trigger(sel - 1, "", null) !== false) closeRequested()
     }
     function launch(row) {
         const m = content
+        sound("launch")
         if (m && m.trigger(row, "", null) !== false) closeRequested()
     }
     function togglePin(favoriteId) {
         if (!favoriteId) return
+        sound("toggle")
         if (favorites.isFavorite(favoriteId)) favorites.removeFavorite(favoriteId)
         else favorites.addFavorite(favoriteId, -1)
     }
@@ -153,6 +159,7 @@ FocusScope {
     // A frame: faint fill, hairline, brackets (bright when active).
     component Frame: Item {
         property bool lit: false
+        onLitChanged: if (lit && ui.visible) ui.sound("hover")
         property bool active: false
         property color accent: ui.cyan
         property real fillAlpha: 0.0
@@ -382,18 +389,18 @@ FocusScope {
                         else ui.closeRequested()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Down) {
-                        if (ui.searching) ui.sel = Math.min(ui.sel + 1, ui.resultCount)
+                        if (ui.searching) { ui.sound("select"); ui.sel = Math.min(ui.sel + 1, ui.resultCount) }
                         else { grid.forceActiveFocus(); grid.currentIndex = 0 }
                         event.accepted = true
                     } else if (event.key === Qt.Key_Up) {
-                        if (ui.searching) ui.sel = Math.max(0, ui.sel - 1)
+                        if (ui.searching) { ui.sound("select"); ui.sel = Math.max(0, ui.sel - 1) }
                         event.accepted = true
                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         if (ui.searching) ui.activate()
                         else if (grid.count) ui.launch(0)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Tab && ui.searching) {
-                        ui.sel = ui.sel === 0 ? Math.min(1, ui.resultCount) : 0
+                        ui.sound("select"); ui.sel = ui.sel === 0 ? Math.min(1, ui.resultCount) : 0
                         event.accepted = true
                     }
                 }
@@ -417,7 +424,7 @@ FocusScope {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 hoverEnabled: true
-                onClicked: ui.talkRequested()
+                onClicked: { ui.sound("press"); ui.talkRequested() }
                 Frame { anchors.fill: parent; lit: mic.containsMouse; active: mic.containsMouse }
                 Text { anchors.centerIn: parent; text: "\u{F036C}"; font.family: ui.mono; font.pixelSize: 19; color: ui.cyan; scale: mic.pressed ? 0.9 : 1 }
             }
@@ -463,7 +470,7 @@ FocusScope {
                             height: label.length ? 36 : 0
                             visible: label.length > 0
                             hoverEnabled: true
-                            onClicked: ui.rail = row
+                            onClicked: { if (ui.rail !== row) ui.sound("select"); ui.rail = row }
                             Frame { anchors.fill: parent; lit: railItem.containsMouse; active: railItem.on }
                             Text {
                                 id: railIdx
@@ -497,8 +504,8 @@ FocusScope {
                                 color: railItem.on ? ui.ink : ui.soft
                             }
                         }
-                        Keys.onUpPressed: ui.rail = Math.max(-1, ui.rail - 1)
-                        Keys.onDownPressed: ui.rail = Math.min(ui.apps.count - 1, ui.rail + 1)
+                        Keys.onUpPressed: { ui.sound("select"); ui.rail = Math.max(-1, ui.rail - 1) }
+                        Keys.onDownPressed: { ui.sound("select"); ui.rail = Math.min(ui.apps.count - 1, ui.rail + 1) }
                         Keys.onRightPressed: { grid.forceActiveFocus(); grid.currentIndex = 0 }
                     }
                 }
@@ -652,7 +659,7 @@ FocusScope {
                                 width: parent.width
                                 height: 34
                                 hoverEnabled: true
-                                onClicked: ui.askRequested(modelData)
+                                onClicked: { ui.sound("ask"); ui.askRequested(modelData) }
                                 Frame { anchors.fill: parent; lit: sug.containsMouse; active: sug.pressed; accent: ui.violet }
                                 Text {
                                     id: sugIdx
@@ -869,6 +876,7 @@ FocusScope {
                     width: fbRow.implicitWidth + 24
                     height: 30
                     hoverEnabled: true
+                    onPressed: ui.sound("press")
                     Frame { anchors.fill: parent; lit: fb.containsMouse; active: fb.pressed; accent: fb.tint }
                     Row {
                         id: fbRow

@@ -33,6 +33,7 @@ echo "== backup"
 B="$C/martin-os-backup/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$B"
 for f in kdeglobals plasmarc kwinrc kcminputrc ksplashrc konsolerc breezerc kscreenlockerrc plasmashellrc \
+         plasma_workspace.notifyrc ksmserver.notifyrc spectacle.notifyrc plasmaparc \
          plasma-org.kde.plasma.desktop-appletsrc; do
     [ -f "$C/$f" ] && cp -a "$C/$f" "$B/"
 done
@@ -56,6 +57,17 @@ kwriteconfig6 --file ksplashrc --group KSplash --key Theme org.martin.os.desktop
 kwriteconfig6 --file ksplashrc --group KSplash --key Engine KSplashQML
 kwriteconfig6 --file kdeglobals --group Sounds --key Theme MartinOS
 kwriteconfig6 --file kdeglobals --group Sounds --key Enable true
+# Plasma ships these events silent; MARTIN gives the session a voice: ignition on login,
+# a falling chord on logout and lock, rising on unlock, a shutter on screenshots.
+kwriteconfig6 --file plasma_workspace.notifyrc --group Event/startkde --key Action Sound
+kwriteconfig6 --file plasma_workspace.notifyrc --group Event/exitkde --key Action Sound
+kwriteconfig6 --file ksmserver.notifyrc --group Event/locked --key Action Sound
+kwriteconfig6 --file ksmserver.notifyrc --group Event/locked --key Sound service-logout
+kwriteconfig6 --file ksmserver.notifyrc --group Event/unlocked --key Action Sound
+kwriteconfig6 --file ksmserver.notifyrc --group Event/unlocked --key Sound service-login
+kwriteconfig6 --file spectacle.notifyrc --group Event/newScreenshotSaved --key Action "Popup|Sound"
+kwriteconfig6 --file spectacle.notifyrc --group Event/newScreenshotSaved --key Sound screen-capture
+kwriteconfig6 --file plasmaparc --group General --key AudioFeedback true
 
 echo "== type"
 kwriteconfig6 --file kdeglobals --group General --key font "Inter Variable,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"

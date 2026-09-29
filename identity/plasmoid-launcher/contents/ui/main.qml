@@ -211,7 +211,11 @@ PlasmoidItem {
         }
     }
 
+    Loader { id: sfxLoader; source: "Sfx.qml"; asynchronous: true }
+    onExpandedChanged: if (sfxLoader.item) sfxLoader.item.play(expanded ? "open" : "close")
+
     fullRepresentation: Launcher {
+        sfx: sfxLoader.item
         link: martinLink
         apps: appsRoot
         favorites: appsRoot.favoritesModel

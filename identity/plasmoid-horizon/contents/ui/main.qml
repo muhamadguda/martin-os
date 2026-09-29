@@ -89,7 +89,18 @@ PlasmoidItem {
         favoritesModel: appsRoot.favoritesModel
         mergeResults: true
     }
+    // ---- sound ----------------------------------------------------------------------------
+    // Sfx.qml needs QtMultimedia; loading it through a Loader keeps the deck working (silent)
+    // if that ever fails. Window chimes wait until the first task list has settled.
+    Loader { id: sfxLoader; source: "Sfx.qml"; asynchronous: true }
+    readonly property var sfx: sfxLoader.item
+    function sound(name) { if (sfx) sfx.play(name) }
+    property bool settled: false
+    Timer { interval: 4000; running: true; onTriggered: root.settled = true }
+    onExpandedChanged: sound(expanded ? "open" : "close")
+
     fullRepresentation: Launcher {
+        sfx: root.sfx
         link: martinLink
         apps: appsRoot
         favorites: appsRoot.favoritesModel
@@ -252,6 +263,15 @@ PlasmoidItem {
             readonly property var launcherUrl: model.LauncherUrlWithoutIcon
             readonly property bool hovered: mouse.containsMouse
             property int cycle: 0
+            // chime when this app gains or loses a window (not for startup placeholders)
+            readonly property int realWindows: launcher || starting ? 0 : windows
+            property int seenWindows: 0
+            onRealWindowsChanged: {
+                if (root.settled && realWindows !== seenWindows)
+                    root.sound(realWindows > seenWindows ? "window-open" : "window-close")
+                seenWindows = realWindows
+            }
+            onHoveredChanged: if (hovered) root.sound("hover")
             width: scene.cell
             height: scene.wingH
 
@@ -329,9 +349,10 @@ PlasmoidItem {
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 onClicked: event => {
-                    if (event.button === Qt.MiddleButton) { tasks.requestNewInstance(app.idx); return }
-                    if (event.button === Qt.RightButton) { menu.visualParent = app; menu.app = app; menu.openRelative(); return }
-                    if (app.launcher) { tasks.requestActivate(app.idx); return }
+                    if (event.button === Qt.MiddleButton) { root.sound("launch"); tasks.requestNewInstance(app.idx); return }
+                    if (event.button === Qt.RightButton) { root.sound("press"); menu.visualParent = app; menu.app = app; menu.openRelative(); return }
+                    if (app.launcher) { root.sound("launch"); tasks.requestActivate(app.idx); return }
+                    root.sound(app.active && app.windows <= 1 ? "press" : "focus")
                     if (app.windows > 1 && app.active) {
                         app.cycle = (app.cycle + 1) % app.windows
                         tasks.requestActivate(tasks.makeModelIndex(app.index, app.cycle))
@@ -345,7 +366,11 @@ PlasmoidItem {
             // materialize in
             opacity: 0
             scale: 0.5
-            Component.onCompleted: cellIn.start()
+            Component.onCompleted: {
+                seenWindows = realWindows
+                if (root.settled && realWindows > 0) root.sound("window-open")
+                cellIn.start()
+            }
             ParallelAnimation {
                 id: cellIn
                 NumberAnimation { target: app; property: "opacity"; to: 1; duration: 220 }
@@ -413,7 +438,9 @@ PlasmoidItem {
             width: gcol.implicitWidth
             height: gcol.implicitHeight
             hoverEnabled: true
-            onWheel: wheel => g.wheeled(wheel.angleDelta.y > 0)
+            onContainsMouseChanged: if (containsMouse) root.sound("hover")
+            onPressed: root.sound("press")
+            onWheel: wheel => { root.sound("select"); g.wheeled(wheel.angleDelta.y > 0) }
             Column {
                 id: gcol
                 spacing: 4
@@ -501,8 +528,9 @@ PlasmoidItem {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             property bool wasExpanded: false
             onPressed: wasExpanded = root.expanded
+            onContainsMouseChanged: if (containsMouse && !root.expanded) root.sound("hover")
             onClicked: mouse => {
-                if (mouse.button === Qt.MiddleButton) { martinLink.listen(); return }
+                if (mouse.button === Qt.MiddleButton) { root.sound("ask"); martinLink.listen(); return }
                 root.expanded = !wasExpanded
             }
             Rectangle {     // socket

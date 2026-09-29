@@ -43,6 +43,10 @@ python3 tools/make_plasma_svgs.py
 python3 tools/make_konsole.py
 python3 tools/make_cursors.py
 [ -x "$HOME/.local/share/martin/venv/bin/python" ] && "$HOME/.local/share/martin/venv/bin/python" tools/make_sounds.py
+# Interaction sounds ride along with the deck and command center.
+for d in plasmoid-horizon/contents/ui plasmoid-launcher/contents/ui; do
+    mkdir -p "$d/sfx"; cp sounds/ui/*.wav "$d/sfx/"; cp qml/Sfx.qml "$d/"
+done
 
 if [ $RENDER = 1 ]; then
     echo "== renders at ${W}x${H}"

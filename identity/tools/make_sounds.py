@@ -218,5 +218,51 @@ def build():
     print(f"sounds ok -> {OUT} ({len(S)} events)")
 
 
+UI = Path(__file__).resolve().parent.parent / "sounds" / "ui"
+
+
+def write_wav(path, data):
+    pcm = (np.clip(data, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm.tobytes())
+
+
+def build_ui():
+    """Interaction sounds for the deck and command center: short WAVs (no decode latency)
+    played by QtMultimedia SoundEffect. Deliberately quiet; hover is barely there."""
+    U = {}
+    U["hover"] = finish(tick(0.018, 4200, 0.3), -34, rev=False)
+    U["select"] = finish(tick(0.025, 3300, 0.35), -29, rev=False)
+    U["type"] = finish(tick(0.014, 5200, 0.25) + 0.3 * tick(0.014, 2600, 0.25), -37, rev=False)
+    U["press"] = finish(seq([(0, tick(0.03, 2200, 0.5)), (0.004, 0.4 * glass(note("A4"), 0.06, attack=0.001, release=0.02, bright=0.2))], 0.08), -24, rev=False)
+    U["toggle"] = finish(seq([(0, tick(0.02, 2800, 0.4)), (0.045, tick(0.02, 3700, 0.4))], 0.09), -27, rev=False)
+    U["open"] = finish(seq([(0.0, noise_sweep(0.22, 900, 7000, 0.10)),
+                            (0.10, glass(note("E6"), 0.35, attack=0.002, release=0.10, bright=0.4)),
+                            (0.13, 0.6 * glass(note("A5"), 0.35, attack=0.002, release=0.12, bright=0.3))], 0.5), -21, rev_len=0.5, rev_mix=0.16)
+    U["close"] = finish(seq([(0.0, noise_sweep(0.16, 6000, 900, 0.08)),
+                             (0.0, 0.5 * glass(note("E5"), 0.22, attack=0.002, release=0.06, bright=0.3))], 0.3), -26, rev_len=0.4, rev_mix=0.12)
+    U["launch"] = finish(seq([(0.0, noise_sweep(0.28, 500, 8000, 0.09)),
+                              (0.05, glass(note("A5"), 0.5, attack=0.002, release=0.14, bright=0.6)),
+                              (0.10, glass(note("E6"), 0.5, attack=0.002, release=0.14, bright=0.5)),
+                              (0.15, 0.7 * glass(note("A6"), 0.45, attack=0.002, release=0.12, bright=0.4))], 0.7), -19, rev_len=0.7, rev_mix=0.2)
+    U["ask"] = finish(seq([(0.0, glass(note("C#5"), 0.6, release=0.2)), (0.06, glass(note("F#5"), 0.6, release=0.2)),
+                           (0.12, glass(note("B5"), 0.7, release=0.25, bright=0.7))], 0.9), -19, rev_len=0.9, rev_mix=0.25)
+    U["window-open"] = finish(seq([(0, 0.8 * glass(note("E5"), 0.3, release=0.08, bright=0.4)),
+                                   (0.05, 0.8 * glass(note("B5"), 0.3, release=0.08, bright=0.3))], 0.4), -27, rev_len=0.5, rev_mix=0.15)
+    U["window-close"] = finish(seq([(0, 0.8 * glass(note("B5"), 0.3, release=0.07, bright=0.3)),
+                                    (0.05, 0.8 * glass(note("E5"), 0.3, release=0.08, bright=0.3))], 0.4), -29, rev_len=0.5, rev_mix=0.12)
+    U["focus"] = finish(0.7 * glass(note("A5"), 0.12, attack=0.001, release=0.04, bright=0.2), -31, rev=False)
+    UI.mkdir(parents=True, exist_ok=True)
+    for name, data in U.items():
+        write_wav(UI / f"{name}.wav", data)
+    print(f"ui sounds ok -> {UI} ({len(U)})")
+
+
 if __name__ == "__main__":
-    build()
+    import sys
+    if "--ui" not in sys.argv:
+        build()
+    build_ui()

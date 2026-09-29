@@ -24,3 +24,6 @@ sounds/MartinOS/stereo/
 cursors/MartinOS/
 desktoptheme/MartinOS/colors
 plymouth/martin/*.png
+sounds/ui/
+plasmoid-*/contents/ui/sfx/
+plasmoid-*/contents/ui/Sfx.qml

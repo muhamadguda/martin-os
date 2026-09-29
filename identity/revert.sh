@@ -19,6 +19,7 @@ for f in "$B"/*; do cp -a "$f" "$C/"; done
 # Files that didn't exist before apply: drop the keys we added.
 [ -f "$B/breezerc" ] || rm -f "$C/breezerc"
 [ -f "$B/ksplashrc" ] || rm -f "$C/ksplashrc"
+for f in plasma_workspace.notifyrc ksmserver.notifyrc spectacle.notifyrc; do [ -f "$B/$f" ] || rm -f "$C/$f"; done
 
 scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
 [ -n "$scheme" ] && plasma-apply-colorscheme "$scheme" >/dev/null 2>&1 || true
