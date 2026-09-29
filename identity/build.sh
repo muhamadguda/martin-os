@@ -41,6 +41,7 @@ echo "== generated theme art"
 python3 tools/make_colors.py
 python3 tools/make_plasma_svgs.py
 python3 tools/make_konsole.py
+python3 tools/make_aurorae.py
 python3 tools/make_cursors.py
 [ -x "$HOME/.local/share/martin/venv/bin/python" ] && "$HOME/.local/share/martin/venv/bin/python" tools/make_sounds.py
 # Interaction sounds ride along with the deck and command center.

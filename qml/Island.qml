@@ -6,12 +6,17 @@
 //
 //   qml Island.qml [--demo]      (martin-island.service)
 //
+// Between exchanges it is MARTIN's peripheral vision (ambient mode): the day's briefing,
+// "welcome back", battery, a reminder coming up (ambient.py, via the daemon), what's
+// playing (MPRIS, read here), and a live countdown for a reminder/timer due within 30 min.
+//
 // Click-through, no keyboard focus: it never gets in the way of what you're doing.
 // A layer-shell surface on the bottom edge; the capsule hangs on a tether over the orb.
 import QtQuick
 import QtQuick.Window
 import QtQuick.Shapes
 import org.kde.layershell as LS
+import org.kde.plasma.private.mpris as Mpris
 
 Window {
     id: win
@@ -35,18 +40,79 @@ Window {
     MartinLink { id: link; role: "island"; demo: Qt.application.arguments.indexOf("--demo") >= 0 }
 
     // ---- when to show --------------------------------------------------------------------
-    readonly property bool stageTaken: link.immersive && (link.presence === "stage" || link.drive || link.artifact)
-    readonly property bool wanted: link.online && link.active && !stageTaken
-    property real open: 0                 // 0 folded into the orb … 1 fully grown
-    Behavior on open { NumberAnimation { duration: win.open < 0.5 ? 520 : 380; easing.type: win.wanted ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: 0.9 } }
-    onWantedChanged: {
-        if (wanted) { linger.stop(); if (!visible) { wave = []; started = Date.now() } visible = true; open = 1 }
+    // The stage holds the screen: a promoted exchange (presence only counts while active),
+    // an artifact on stage, or MARTIN driving an app.
+    readonly property bool stageTaken: link.immersive && ((link.active && link.presence === "stage") || !!link.drive || !!link.artifact)
+    readonly property bool exchange: link.online && link.active && !stageTaken
+    property bool showExchange: false     // the exchange view (stays up a moment after the last word)
+    onExchangeChanged: {
+        if (exchange) { linger.stop(); if (!showExchange) { wave = []; started = Date.now() } showExchange = true }
         else linger.restart()
     }
-    // After the last word, keep the answer up a moment, then fold away. Promoted to the
-    // stage: fold at once, the orb is already flying.
-    Timer { id: linger; interval: win.stageTaken ? 0 : 2600; onTriggered: win.open = 0 }
+    // After the last word, keep the answer up a moment, then fold away (or turn into the
+    // ambient card if one is waiting). Promoted to the stage: fold at once.
+    Timer { id: linger; interval: win.stageTaken ? 0 : 2600; onTriggered: win.showExchange = false }
+
+    readonly property string ambientKind: !link.online || link.active || win.stageTaken || win.showExchange ? ""
+        : win.notice ? "notice" : win.mediaFlash ? "media" : win.countdown ? "countdown" : ""
+    readonly property bool wanted: showExchange || ambientKind !== ""
+    property real open: 0                 // 0 folded into the orb … 1 fully grown
+    Behavior on open { NumberAnimation { duration: win.open < 0.5 ? 520 : 380; easing.type: win.wanted ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: 0.9 } }
+    onWantedChanged: { if (wanted) { visible = true; open = 1 } else open = 0 }
     onOpenChanged: if (open <= 0.001 && !wanted) visible = false
+
+    // ---- ambient: notices from the daemon, one at a time --------------------------------
+    property var notice: null
+    property var queue: []
+    Connections {
+        target: link
+        function onNoticed(n) {
+            win.queue = win.queue.concat([n]).slice(-4)
+            if (!win.notice) win.nextNotice()
+        }
+    }
+    function nextNotice() {
+        if (!queue.length) { notice = null; return }
+        notice = queue[0]; queue = queue.slice(1)
+    }
+    Timer {     // a notice's time on screen only counts while it's actually showing
+        id: noticeClock
+        interval: (win.notice && win.notice.ttl ? win.notice.ttl : 6) * 1000
+        running: win.ambientKind === "notice" && win.open >= 1
+        onTriggered: { win.notice = null; gap.restart() }
+    }
+    Timer { id: gap; interval: 450; onTriggered: win.nextNotice() }
+
+    // ---- ambient: what's playing (MPRIS), shown briefly when the track changes ----------
+    Mpris.Mpris2Model { id: mpris }
+    readonly property var player: mpris.currentPlayer
+    readonly property bool playing: player !== null && player.playbackStatus === Mpris.PlaybackStatus.Playing
+    readonly property string trackKey: player && playing ? (player.track || "") + "\u0001" + (player.artist || "") : ""
+    property string lastTrack: ""
+    property bool mediaFlash: false
+    onTrackKeyChanged: {
+        if (trackKey && trackKey !== lastTrack && player.track) { mediaFlash = true; mediaTimer.restart() }
+        if (trackKey) lastTrack = trackKey
+    }
+    Timer { id: mediaTimer; interval: 6000; onTriggered: win.mediaFlash = false }
+
+    // ---- ambient: countdown to the next reminder/timer within 30 minutes ----------------
+    property double nowS: Date.now() / 1000
+    Timer { interval: 1000; repeat: true; running: true; onTriggered: win.nowS = Date.now() / 1000 }
+    readonly property real left: link.upcoming ? link.upcoming.at - nowS : -1
+    readonly property bool countdown: left > 0 && left <= 1800
+    // Compact after a few seconds (just the ring and the time); full again in the last minute.
+    property bool settledCountdown: false
+    readonly property bool compact: ambientKind === "countdown" && settledCountdown && left > 60
+    onAmbientKindChanged: { settledCountdown = false; if (ambientKind === "countdown") compactTimer.restart() }
+    Timer { id: compactTimer; interval: 8000; onTriggered: win.settledCountdown = true }
+    function mmss(t) { t = Math.max(0, Math.round(t)); var m = Math.floor(t / 60), s2 = t % 60; return (m < 10 ? "0" : "") + m + ":" + (s2 < 10 ? "0" : "") + s2 }
+
+    readonly property var kindTint: ({ brief: "#22d3ee", welcome: "#22d3ee", soon: "#fbbf24", battery: "#fb7185",
+                                       power: "#34d399", info: "#60a5fa", media: "#34d399", countdown: "#fbbf24" })
+    readonly property string ambientTag: ambientKind === "notice" ? (notice.kind || "info") : ambientKind
+    property color edge: showExchange ? t1 : (kindTint[ambientTag] || "#22d3ee")
+    Behavior on edge { ColorAnimation { duration: 400 } }
     property double started: 0
     property int elapsed: 0
     Timer { interval: 250; repeat: true; running: win.visible; onTriggered: win.elapsed = Math.floor((Date.now() - win.started) / 1000) }
@@ -114,8 +180,9 @@ Window {
     Item {
         id: capsule
         // Grown size, then scaled by `open` out of the orb (width first, then height).
-        readonly property real fullW: 560
-        readonly property real fullH: content.implicitHeight + 30
+        property real fullW: win.showExchange ? 560 : win.compact ? 150 : 460
+        readonly property real fullH: (win.showExchange ? content.implicitHeight : amb.implicitHeight) + 30
+        Behavior on fullW { enabled: win.open >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         readonly property real grow: Math.max(0, Math.min(1, win.open))
         width: win.orbW + (fullW - win.orbW) * Math.min(1, grow * 1.25)
         height: Math.max(0, fullH * Math.max(0, (grow - 0.15) / 0.85))
@@ -150,14 +217,14 @@ Window {
             }
             // corner accents in the state colour
             ShapePath {
-                strokeWidth: 2; strokeColor: Qt.alpha(win.t1, 0.85); fillColor: "transparent"; capStyle: ShapePath.FlatCap
+                strokeWidth: 2; strokeColor: Qt.alpha(win.edge, 0.85); fillColor: "transparent"; capStyle: ShapePath.FlatCap
                 startX: 0; startY: capsule.ch + 10
                 PathLine { x: 0; y: capsule.ch }
                 PathLine { x: capsule.ch; y: 0 }
                 PathLine { x: capsule.ch + 10; y: 0 }
             }
             ShapePath {
-                strokeWidth: 2; strokeColor: Qt.alpha(win.t1, 0.85); fillColor: "transparent"; capStyle: ShapePath.FlatCap
+                strokeWidth: 2; strokeColor: Qt.alpha(win.edge, 0.85); fillColor: "transparent"; capStyle: ShapePath.FlatCap
                 startX: capsule.width; startY: capsule.ch + 10
                 PathLine { x: capsule.width; y: capsule.ch }
                 PathLine { x: capsule.width - capsule.ch; y: 0 }
@@ -169,9 +236,9 @@ Window {
             x: capsule.ch; width: capsule.width - 2 * capsule.ch; height: 1.5
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.alpha(win.t1, 0.0) }
-                GradientStop { position: 0.5; color: Qt.alpha(win.t3, Math.min(1, 0.55 + win.smooth * 1.2)) }
-                GradientStop { position: 1; color: Qt.alpha(win.t1, 0.0) }
+                GradientStop { position: 0; color: Qt.alpha(win.edge, 0.0) }
+                GradientStop { position: 0.5; color: Qt.alpha(win.showExchange ? win.t3 : win.edge, Math.min(1, 0.55 + win.smooth * 1.2)) }
+                GradientStop { position: 1; color: Qt.alpha(win.edge, 0.0) }
             }
         }
         // tether: a thread of light down to the orb's socket
@@ -180,14 +247,14 @@ Window {
             y: capsule.height
             width: 2; height: win.tether
             gradient: Gradient {
-                GradientStop { position: 0; color: Qt.alpha(win.t3, 0.9) }
-                GradientStop { position: 1; color: Qt.alpha(win.t1, 0.0) }
+                GradientStop { position: 0; color: Qt.alpha(win.edge, 0.9) }
+                GradientStop { position: 1; color: Qt.alpha(win.edge, 0.0) }
             }
         }
         Rectangle {
             x: win.orbX - capsule.x - 4; y: capsule.height - 4
             width: 8; height: 8; rotation: 45
-            color: "#070a14"; border.width: 1.5; border.color: win.t3
+            color: "#070a14"; border.width: 1.5; border.color: win.edge
         }
 
         // ---------------------------------------------------------------------------------
@@ -196,6 +263,7 @@ Window {
             x: 22; y: 15
             width: capsule.fullW - 44
             spacing: 9
+            visible: win.showExchange
             opacity: Math.max(0, (win.open - 0.55) / 0.45)
 
             // header: state · elapsed
@@ -357,6 +425,150 @@ Window {
                         interval: 16; repeat: true
                         running: win.visible && reply.shown < reply.target
                         onTriggered: reply.shown = Math.min(reply.target, reply.shown + Math.max(1, Math.ceil((reply.target - reply.shown) / 4)))
+                    }
+                }
+            }
+        }
+
+        // ---------------- ambient card ----------------------------------------------------
+        Item {
+            id: amb
+            x: 20; y: 15
+            width: capsule.fullW - 40
+            implicitHeight: win.compact ? 44 : Math.max(44, textCol.implicitHeight)
+            visible: !win.showExchange
+            opacity: Math.max(0, (win.open - 0.55) / 0.45)
+            readonly property color tint: win.edge
+            // What to show (kept while folding away, so the card doesn't go blank mid-fold).
+            property var n: null
+            property string kind: ""
+            Connections {
+                target: win
+                function onAmbientKindChanged() { if (win.ambientKind) amb.refresh() }
+                function onNoticeChanged() { if (win.ambientKind === "notice") amb.refresh() }
+            }
+            function refresh() { kind = win.ambientKind; n = win.notice }
+
+            readonly property string tag: kind === "media" ? "NOW PLAYING"
+                : kind === "countdown" ? "COMING UP"
+                : !n ? "" : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER",
+                              battery: "POWER", power: "POWER" })[n.kind] || "NOTICE"
+            readonly property string title: kind === "media" ? (win.player ? win.player.track : "")
+                : kind === "countdown" ? (link.upcoming ? link.upcoming.text : "") : n ? n.title : ""
+            readonly property string body: kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
+                : kind === "countdown" ? "" : n ? (n.sub || "") : ""
+            readonly property string meta: kind === "notice" && n ? (n.body || "") : ""
+            readonly property string glyph: kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
+                : ({ brief: "\u{F0599}", welcome: "\u{F0004}", soon: "\u{F0020}", battery: "\u{F008E}",
+                     power: "\u{F0084}" })[n.kind] || "\u{F02FC}"
+
+            // badge: album art, or a glyph in a framed square (a progress ring for countdowns)
+            Item {
+                id: badge
+                width: 44; height: 44
+                anchors.verticalCenter: parent.verticalCenter
+                Rectangle { anchors.fill: parent; color: Qt.alpha(amb.tint, 0.08); border.width: 1; border.color: Qt.alpha(amb.tint, 0.35) }
+                Image {
+                    id: art
+                    anchors.fill: parent; anchors.margins: 1
+                    visible: amb.kind === "media" && status === Image.Ready
+                    source: amb.kind === "media" && win.player ? (win.player.artUrl || "") : ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize: Qt.size(88, 88)
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: !art.visible
+                    text: amb.glyph
+                    font.family: win.mono; font.pixelSize: 20
+                    color: amb.tint
+                }
+                // countdown ring: drains toward zero over the last 30 minutes
+                Shape {
+                    anchors.fill: parent
+                    visible: amb.kind === "countdown"
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeWidth: 2; strokeColor: amb.tint; fillColor: "transparent"; capStyle: ShapePath.FlatCap
+                        PathAngleArc {
+                            centerX: 22; centerY: 22; radiusX: 17; radiusY: 17
+                            startAngle: -90
+                            sweepAngle: 360 * Math.max(0, Math.min(1, win.left / 1800))
+                        }
+                    }
+                }
+            }
+
+            Column {
+                id: textCol
+                visible: !win.compact
+                anchors.left: badge.right; anchors.leftMargin: 14
+                anchors.right: side.left; anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    font.family: win.mono; font.pixelSize: 8; font.letterSpacing: 2.5
+                    color: Qt.alpha(amb.tint, 0.9)
+                    // short details ride in the tag; long ones get their own line below
+                    text: amb.tag + (amb.meta && amb.meta.length <= 22 ? "   ·   " + amb.meta : "")
+                }
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    font.family: win.display; font.pixelSize: 15
+                    color: "#ffffff"
+                    text: amb.title
+                }
+                Text {
+                    width: parent.width
+                    visible: amb.meta.length > 22
+                    elide: Text.ElideRight
+                    font.family: win.mono; font.pixelSize: 9; font.letterSpacing: 1.2
+                    color: "#aab4cc"
+                    text: amb.meta
+                }
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    elide: Text.ElideRight
+                    font.family: win.display; font.pixelSize: 11
+                    color: "#8b95ad"
+                    text: amb.body
+                }
+            }
+
+            // right side: countdown readout, media progress, battery level
+            Item {
+                id: side
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: amb.kind === "countdown" ? 64 : amb.kind === "media" || (amb.n && amb.n.value !== null && amb.n.value !== undefined) ? 56 : 0
+                height: 30
+                Text {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    visible: amb.kind === "countdown"
+                    font.family: win.mono; font.pixelSize: 18; font.weight: Font.Medium
+                    color: amb.tint
+                    text: win.mmss(win.left)
+                }
+                Row {       // segmented bar: media position or battery level
+                    id: bar
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    visible: amb.kind === "media" || (amb.kind === "notice" && amb.n && amb.n.value !== null && amb.n.value !== undefined)
+                    spacing: 2
+                    readonly property real v: amb.kind === "media"
+                        ? (win.player && win.player.length > 0 ? win.player.position / win.player.length : 0)
+                        : (amb.n && amb.n.value ? amb.n.value : 0)
+                    Repeater {
+                        model: 8
+                        Rectangle {
+                            required property int index
+                            width: 5; height: 10
+                            color: index < Math.round(bar.v * 8) ? amb.tint : Qt.rgba(1, 1, 1, 0.09)
+                        }
                     }
                 }
             }

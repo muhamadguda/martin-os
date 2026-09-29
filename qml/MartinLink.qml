@@ -23,6 +23,8 @@ Item {
     property var drive: null             // the app window MARTIN is driving (martin-ui), on stage right
     property int choice: -1              // option picked by voice
     signal pinRequested(string id)
+    signal noticed(var notice)           // a small ambient card for the Island (ambient.py)
+    property var upcoming: null          // next reminder within 30 min: {text, at (epoch s)}
     signal scrollRequested(int dir)
     property int spoken: -1              // characters of `reply` actually spoken so far (-1 = not tracking)
     property string name: "Martin"     // the active persona's name
@@ -73,6 +75,7 @@ Item {
             if (m.type === "choice") { link.choice = m.choice; return }
             if (m.type === "pin") { link.pinRequested(m.id); return }
             if (m.type === "scroll") { link.scrollRequested(m.dir); return }
+            if (m.type === "notice") { link.noticed(m); return }
             if (m.type === "activity") { link.activity = m.activity; return }
             if (m.type === "anchors") { link.docks = m.anchors || {}; return }
             if (m.type === "overlay") { link.docked = m.docked; link.morphKind = m.morphKind || ""; return }
@@ -89,6 +92,7 @@ Item {
                 link.presence = m.presence || "stage"
                 link.presenceMode = m.presenceMode || "adaptive"
                 link.island = !!m.island
+                link.upcoming = m.upcoming || null
                 link.name = m.name || "Martin"
                 link.artifact = m.artifact || null
                 link.drive = m.drive || null

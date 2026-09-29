@@ -16,6 +16,7 @@ link() { mkdir -p "$(dirname "$2")"; ln -sfn "$1" "$2"; }
 echo "== install"
 link "$ID/colors/MartinOS.colors"                 "$D/color-schemes/MartinOS.colors"
 link "$ID/desktoptheme/MartinOS"                  "$D/plasma/desktoptheme/MartinOS"
+link "$ID/aurorae/MartinOS"                       "$D/aurorae/themes/MartinOS"
 link "$ID/lookandfeel/org.martin.os.desktop"      "$D/plasma/look-and-feel/org.martin.os.desktop"
 link "$ID/shell/org.martin.os"                    "$D/plasma/shells/org.martin.os"
 link "$ID/wallpaper/MartinOS"                     "$D/wallpapers/MartinOS"
@@ -91,8 +92,15 @@ kwriteconfig6 --file breezerc --group Windeco --key DrawTitleBarSeparator false
 kwriteconfig6 --file breezerc --group Windeco --key DrawBorderOnMaximizedWindows false
 kwriteconfig6 --file breezerc --group Windeco --key ButtonSize ButtonDefault
 kwriteconfig6 --file breezerc --group Windeco --key BorderSize BorderNone
-kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
-kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme Breeze
+# The MARTIN decoration (Aurorae, tools/make_aurorae.py): chamfered title bar with the
+# deck's accents. Breeze stays configured above as the fallback (MARTIN_DECO=breeze).
+if [ "${MARTIN_DECO:-martin}" = "breeze" ]; then
+    kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
+    kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme Breeze
+else
+    kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.kwin.aurorae
+    kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme __aurorae__svg__MartinOS
+fi
 kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSize None
 kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
 # Panel: always translucent (0 adaptive, 1 opaque, 2 translucent).

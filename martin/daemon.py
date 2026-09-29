@@ -56,6 +56,10 @@ DEFAULTS = {
     # (tools, a long answer, an artifact, more than a few seconds of thinking).
     # "island" never takes the stage for talk; "stage" always does.
     "presence": "adaptive",
+    # Small silent notices on the Island: morning briefing, welcome back, battery,
+    # reminder heads-ups (see ambient.py). Local facts only.
+    "ambient": True,
+    "away_minutes": 20,
     "voice": "en_GB-alan-medium",
     "speech_rate": 1.0,
     "brain": "claude",
@@ -1284,6 +1288,8 @@ class Martin:
         self.presence = "island"     # "island" (capsule over the deck) or "stage" (fullscreen)
         self.exchange = 0            # bumps with every new exchange (stale timers check it)
         self._in_followup = False
+        from martin.ambient import Ambient
+        self.ambient = Ambient(self, WORK)
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1291,7 +1297,7 @@ class Martin:
         return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
-                "presence": self.presence, "island": bool(self.islands), "presenceMode": self.cfg.get("presence", "adaptive"),
+                "presence": self.presence, "island": bool(self.islands), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1334,6 +1340,22 @@ class Martin:
             self.end_drive()
         if s == "idle" and not self.docked:
             threading.Timer(4.0, self._redock).start()
+
+    def notice(self, kind, title, body="", sub="", ttl=6, value=None):
+        """A small, silent card on the Island (ambient.py). Never takes the stage."""
+        n = {"type": "notice", "kind": kind, "title": title, "body": body, "sub": sub,
+             "ttl": ttl, "value": value, "id": time.time()}
+        log({"event": "notice", "kind": kind, "title": title})
+        self.push(n)
+
+    def upcoming(self):
+        """The next reminder if it's due within 30 minutes: the Island counts it down."""
+        now = time.time()
+        soon = [r for r in self._reminders() if 0 < r["at"] - now <= 1800]
+        if not soon:
+            return None
+        r = min(soon, key=lambda r: r["at"])
+        return {"text": r["text"], "at": r["at"]}
 
     def promote(self, why, push=True):
         """Adaptive presence: the Island grows into the full stage once the work is big.
@@ -2258,6 +2280,7 @@ class Martin:
         items = self._reminders()
         items.append({"at": when, "text": text})
         self.REMINDERS.write_text(json.dumps(items, indent=1))
+        self.push()
         log({"event": "reminder-set", "at": datetime.fromtimestamp(when).isoformat(timespec="minutes"), "text": text})
 
     def _reminders(self):
@@ -2272,6 +2295,7 @@ class Martin:
         if not due:
             return
         self.REMINDERS.write_text(json.dumps([r for r in items if r["at"] > now], indent=1))
+        self.push()
         for r in due:
             line = f"Reminder: {r['text']}"
             log({"event": "reminder", "text": r["text"]})
@@ -2377,6 +2401,12 @@ class Martin:
                         if cmd["kind"] == "desktop" and a.get("w"):
                             self.desktop.set_rect(a["x"], a["y"], a["w"], a["w"])
                     self.push({"type": "anchors", "anchors": self.anchors})
+                elif c == "notice" and cmd.get("title"):
+                    self.notice(cmd.get("kind", "info"), cmd["title"], cmd.get("body", ""), cmd.get("sub", ""),
+                                ttl=float(cmd.get("ttl", 6)), value=cmd.get("value"))
+                elif c == "brief":                       # show today's briefing again
+                    self.ambient._save(briefed="")
+                    threading.Thread(target=self.ambient.maybe_brief, daemon=True).start()
                 elif c == "hello" and cmd.get("role") == "island":
                     self.islands.add(ws)
                     self.push()
@@ -2456,6 +2486,7 @@ class Martin:
             if self.fast and self.fast.proc and not self.fast.busy:
                 self.fast.expire_if_idle()
             await asyncio.to_thread(self.due_reminders)
+            await asyncio.to_thread(self.ambient.heads_up)
 
     async def main(self):
         self.loop = asyncio.get_running_loop()
@@ -2464,6 +2495,7 @@ class Martin:
             threading.Thread(target=self.fast.warm, daemon=True).start()
         self.ears.ensure()
         asyncio.create_task(self.housekeeping())
+        self.ambient.start()
         asyncio.create_task(self.watch_requests())
         async with websockets.serve(self.handler, "127.0.0.1", PORT):
             await asyncio.Future()
