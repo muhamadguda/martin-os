@@ -30,6 +30,7 @@ Item {
     property string name: "Martin"     // the active persona's name
     property string userName: ""       // what MARTIN calls you
     property string greeting: ""       // this session's opening line (phrases.py)
+    property var lockLines: ({})       // lock-screen welcome lines: {short, long, late}
     property string brain: "claude"
     property string entry: "morph"        // "morph" out of the desktop widget, or "drop" from the top
     property bool demo: false          // no daemon; states are driven by the caller
@@ -98,6 +99,7 @@ Item {
                 link.name = m.name || "Martin"
                 link.userName = m.user || ""
                 link.greeting = m.greeting || ""
+                link.lockLines = m.lockLines || {}
                 link.artifact = m.artifact || null
                 link.drive = m.drive || null
                 link.choice = m.choice === undefined ? -1 : m.choice

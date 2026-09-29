@@ -27,3 +27,4 @@ plymouth/martin/*.png
 sounds/ui/
 plasmoid-*/contents/ui/sfx/
 plasmoid-*/contents/ui/Sfx.qml
+shell/*/contents/lockscreen/MartinLink.qml

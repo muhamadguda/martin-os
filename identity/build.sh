@@ -30,7 +30,7 @@ for d in "$LNF/splash" "$LNF/logout" "$SHELL_PKG/lockscreen" plasmoid-horizon/co
          plasmoid-launcher/contents/ui sddm/martin; do
     cp qml/Orb.qml qml/orb.frag.qsb qml/Brackets.qml "$d/"
 done
-for d in plasmoid-horizon/contents/ui plasmoid-launcher/contents/ui plasmoid-dock/contents/ui; do
+for d in plasmoid-horizon/contents/ui plasmoid-launcher/contents/ui plasmoid-dock/contents/ui "$SHELL_PKG/lockscreen"; do
     cp ../qml/MartinLink.qml qml/Brackets.qml "$d/"
 done
 cp plasmoid-launcher/contents/ui/Launcher.qml plasmoid-horizon/contents/ui/Launcher.qml

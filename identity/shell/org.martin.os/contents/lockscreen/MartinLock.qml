@@ -12,6 +12,8 @@
 */
 import QtQml
 import QtQuick
+import QtQuick.Shapes
+import org.kde.plasma.private.mpris as Mpris
 import org.kde.kscreenlocker as ScreenLocker
 import org.kde.plasma.private.sessions
 import org.kde.plasma.private.keyboardindicator as KeyboardIndicator
@@ -96,6 +98,28 @@ Item {
     }
     KeyboardIndicator.KeyState { id: capsLock; key: Qt.Key_CapsLock }
     BatteryControlModel { id: battery }
+    MartinLink { id: link }               // lock lines + next reminder from the daemon
+    Mpris.Mpris2Model { id: mpris }
+    readonly property var player: mpris.currentPlayer
+    readonly property double lockedAt: Date.now()
+    property double now: Date.now()
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: ui.now = Date.now() }
+    readonly property real lockedFor: (now - lockedAt) / 1000
+    function span(s) {
+        s = Math.max(0, Math.round(s))
+        if (s < 60) return "JUST NOW"
+        var m = Math.floor(s / 60); if (m < 60) return m + " MIN"
+        var h = Math.floor(m / 60); m = m % 60
+        return h + " H" + (m ? " " + (m < 10 ? "0" : "") + m : "")
+    }
+    // The prompt's first words: fresh each lock (phrases.py via the daemon).
+    readonly property string welcome: {
+        var L = link.lockLines || {}
+        var line = lockedFor >= 7200 ? L.long : L.short
+        return line || ("Welcome back, " + kscreenlocker_userName)
+    }
+    readonly property var upcoming: link.upcoming
+    readonly property real upcomingIn: upcoming ? upcoming.at - now / 1000 : -1
 
     Timer { id: idleTimer; interval: 12000; onTriggered: ui.sleep() }
     Timer { id: messageTimer; interval: 3500; onTriggered: root.notification = "" }
@@ -118,7 +142,8 @@ Item {
         asynchronous: false
         cache: false
         smooth: true
-        scale: ui.opening ? 1.06 : (ui.awake ? 1.015 : 1.0)
+        scale: ui.opening ? 1.06 : (ui.awake ? 1.03 : 1.02)
+        transform: Translate { x: -ui.px * 14; y: -ui.py * 10 }
         Behavior on scale { NumberAnimation { duration: ui.opening ? 320 : 900; easing.type: Easing.OutCubic } }
     }
     // Darken a little when the prompt is up, so text stays crisp.
@@ -129,6 +154,11 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
     }
 
+    // pointer, -1..1 from the centre (drives a gentle parallax)
+    property real px: pointer.containsMouse ? (pointer.mouseX - width / 2) / (width / 2) : 0
+    property real py: pointer.containsMouse ? (pointer.mouseY - height / 2) / (height / 2) : 0
+    Behavior on px { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+    Behavior on py { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
     MouseArea {
         id: pointer
         anchors.fill: parent
@@ -189,7 +219,8 @@ Item {
             width: Math.round(ui.height * 0.30)
             height: width
             anchors.horizontalCenter: parent.horizontalCenter
-            y: ui.height * 0.5 - height * 0.5 + (ui.awake ? -ui.height * 0.035 : 0)
+            anchors.horizontalCenterOffset: ui.px * 8
+            y: ui.height * 0.5 - height * 0.5 + (ui.awake ? -ui.height * 0.035 : 0) + ui.py * 6
             Behavior on y { NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
 
             Orb {
@@ -217,16 +248,38 @@ Item {
         NumberAnimation { id: keyDecay; target: ui; property: "keyLevel"; to: 0; duration: 380; easing.type: Easing.OutCubic }
 
         // Away: a quiet status line under the orb.
-        Text {
+        Column {
             anchors.horizontalCenter: parent.horizontalCenter
             y: orbBox.y + orbBox.height * 0.92
-            text: "LOCKED  ·  MARTIN IS STANDING BY"
-            font.family: ui.mono
-            font.pixelSize: Math.round(ui.height * 0.011)
-            font.letterSpacing: ui.height * 0.005
-            color: Qt.alpha(ui.dim, 0.7)
+            spacing: ui.height * 0.012
             opacity: ui.awake ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 400 } }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "LOCKED " + ui.span(ui.lockedFor) + "  ·  " + (link.online ? link.name.toUpperCase() + " IS STANDING BY" : "MARTIN IS RESTING")
+                font.family: ui.mono
+                font.pixelSize: Math.round(ui.height * 0.011)
+                font.letterSpacing: ui.height * 0.005
+                color: Qt.alpha(ui.dim, 0.7)
+            }
+            // the next reminder / timer, counting down
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: ui.upcomingIn > 0 && ui.upcomingIn < 6 * 3600
+                spacing: ui.height * 0.01
+                Rectangle { width: ui.height * 0.007; height: width; rotation: 45; color: "#fbbf24"; anchors.verticalCenter: parent.verticalCenter }
+                Text {
+                    text: ui.upcoming ? ui.upcoming.text : ""
+                    font.family: ui.display; font.pixelSize: Math.round(ui.height * 0.015)
+                    color: ui.ink
+                }
+                Text {
+                    anchors.baseline: parent.children[1].baseline
+                    text: "IN " + ui.span(ui.upcomingIn)
+                    font.family: ui.mono; font.pixelSize: Math.round(ui.height * 0.011); font.letterSpacing: ui.height * 0.003
+                    color: "#fbbf24"
+                }
+            }
         }
 
         // ---- the prompt ------------------------------------------------------------
@@ -242,7 +295,7 @@ Item {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: ui.noPassword ? "Welcome back" : "Welcome back, " + kscreenlocker_userName
+                text: ui.welcome
                 font.family: ui.display
                 font.pixelSize: Math.round(ui.height * 0.024)
                 font.weight: Font.Normal
@@ -265,14 +318,25 @@ Item {
                     color: ui.failed ? ui.red : ui.cyan
                     opacity: field.activeFocus ? 1 : 0.55
                 }
-                Rectangle {
+                Shape {     // glass with the MARTIN chamfer (top-left, bottom-right)
+                    id: glass
                     anchors.fill: parent
-                    radius: 2
-                    color: Qt.rgba(0.05, 0.07, 0.13, 0.72)
-                    border.width: 1
-                    border.color: ui.failed ? Qt.alpha(ui.red, 0.8)
-                                  : field.activeFocus ? Qt.alpha(ui.cyan, 0.65) : Qt.rgba(1, 1, 1, 0.12)
-                    Behavior on border.color { ColorAnimation { duration: 250 } }
+                    preferredRendererType: Shape.CurveRenderer
+                    readonly property real c: height * 0.28
+                    property color edge: ui.failed ? Qt.alpha(ui.red, 0.8)
+                                         : field.activeFocus ? Qt.alpha(ui.cyan, 0.65) : Qt.rgba(1, 1, 1, 0.12)
+                    Behavior on edge { ColorAnimation { duration: 250 } }
+                    ShapePath {
+                        strokeWidth: 1; strokeColor: glass.edge
+                        fillColor: Qt.rgba(0.05, 0.07, 0.13, 0.72)
+                        startX: glass.c; startY: 0
+                        PathLine { x: glass.width; y: 0 }
+                        PathLine { x: glass.width; y: glass.height - glass.c }
+                        PathLine { x: glass.width - glass.c; y: glass.height }
+                        PathLine { x: 0; y: glass.height }
+                        PathLine { x: 0; y: glass.c }
+                        PathLine { x: glass.c; y: 0 }
+                    }
                 }
                 // Focus glow under the capsule.
                 Rectangle {
@@ -354,9 +418,9 @@ Item {
                     Repeater {
                         model: Math.min(field.text.length, 22)
                         delegate: Rectangle {
-                            width: capsule.height * 0.15
+                            width: capsule.height * 0.14
                             height: width
-                            radius: 1
+                            rotation: 45
                             color: ui.busy ? "#d8b4fe" : ui.failed ? ui.red : "#a5f3fc"
                             scale: 0
                             Component.onCompleted: pop.start()
@@ -452,6 +516,58 @@ Item {
                 visible: layouts.hasMultipleKeyboardLayouts
                 text: "⌨  " + (layouts.layoutNames ? String(layouts.layoutNames.shortName).toUpperCase() : "")
                 onActivated: layouts.keyboardLayout.switchToNextLayout()
+            }
+        }
+
+        // What's playing, bottom-left: art, title, and the three controls.
+        Row {
+            id: media
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.margins: ui.height * 0.035
+            spacing: ui.height * 0.014
+            visible: ui.player !== null && (ui.player.track || "") !== ""
+            opacity: ui.awake ? 1 : 0.6
+            Behavior on opacity { NumberAnimation { duration: 400 } }
+            Item {
+                width: ui.height * 0.05; height: width
+                anchors.verticalCenter: parent.verticalCenter
+                Rectangle { anchors.fill: parent; color: Qt.rgba(0.05, 0.07, 0.13, 0.7); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12) }
+                Image {
+                    anchors.fill: parent; anchors.margins: 1
+                    source: ui.player ? (ui.player.artUrl || "") : ""
+                    fillMode: Image.PreserveAspectCrop; asynchronous: true
+                    sourceSize: Qt.size(128, 128)
+                }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Text {
+                    text: ui.player ? ui.player.track : ""
+                    width: Math.min(implicitWidth, ui.height * 0.26); elide: Text.ElideRight
+                    font.family: ui.display; font.pixelSize: Math.round(ui.height * 0.0135); color: ui.ink
+                }
+                Text {
+                    text: ui.player ? (ui.player.artist || ui.player.identity || "") : ""
+                    width: Math.min(implicitWidth, ui.height * 0.26); elide: Text.ElideRight
+                    font.family: ui.display; font.pixelSize: Math.round(ui.height * 0.011); color: ui.dim
+                }
+            }
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: ui.height * 0.006
+                component Ctl: Text {
+                    id: ctl
+                    signal activated()
+                    font.family: ui.mono; font.pixelSize: Math.round(ui.height * 0.02)
+                    color: ctlMouse.containsMouse ? ui.cyan : ui.ink
+                    MouseArea { id: ctlMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; onClicked: ctl.activated() }
+                }
+                Ctl { text: "\u{F04AE}"; visible: ui.player && ui.player.canGoPrevious; onActivated: ui.player.Previous() }
+                Ctl { text: ui.player && ui.player.playbackStatus === Mpris.PlaybackStatus.Playing ? "\u{F03E4}" : "\u{F040A}"
+                      onActivated: ui.player.PlayPause() }
+                Ctl { text: "\u{F04AD}"; visible: ui.player && ui.player.canGoNext; onActivated: ui.player.Next() }
             }
         }
 

@@ -95,6 +95,7 @@ class Ambient:
     def _lock_changed(self, locked: bool):
         if locked:
             self.locked_since = time.time()
+            self.m.refresh_lock_lines()
             return
         away = time.time() - self.locked_since if self.locked_since else 0
         self.locked_since = None

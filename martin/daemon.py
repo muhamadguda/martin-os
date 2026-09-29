@@ -1293,6 +1293,8 @@ class Martin:
         first = not self.last_talk or datetime.fromtimestamp(self.last_talk).date() != datetime.now().date()
         self.boot_greeting = phrases.salutation(self.who(), first_today=first,
                                                 away=time.time() - self.last_talk if self.last_talk else 0)
+        self.lock_lines = {}
+        self.refresh_lock_lines(push=False)
         from martin.ambient import Ambient
         self.ambient = Ambient(self, WORK)
         self.ears = Ears(self)
@@ -1302,7 +1304,7 @@ class Martin:
         return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
-                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
+                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1345,6 +1347,14 @@ class Martin:
             self.end_drive()
         if s == "idle" and not self.docked:
             threading.Timer(4.0, self._redock).start()
+
+    def refresh_lock_lines(self, push=True):
+        """Fresh words for the lock screen's prompt: a short and a long-absence variant."""
+        who = self.who()
+        self.lock_lines = {"short": phrases.welcome_back(who, 0), "long": phrases.welcome_back(who, 3 * 3600),
+                           "late": phrases.salutation(who)}
+        if push:
+            self.push()
 
     def notice(self, kind, title, body="", sub="", ttl=6, value=None):
         """A small, silent card on the Island (ambient.py). Never takes the stage."""
