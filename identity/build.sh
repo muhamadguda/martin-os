@@ -56,6 +56,9 @@ if [ $RENDER = 1 ]; then
     for d in "$LNF/splash/images" plasmoid-horizon/contents/ui plasmoid-launcher/contents/ui sddm/martin; do
         cp "$ID/$SHELL_PKG/lockscreen/backdrop.png" "$ID/$d/backdrop.png"
     done
+    mkdir -p plymouth/martin
+    timeout 30 $QML qml/render-plymouth.qml -- "$ID/plymouth/martin"
+    cp "$ID/$SHELL_PKG/lockscreen/backdrop.png" "$ID/plymouth/martin/background.png"
     mkdir -p "$LNF/previews"
     r "$ID/$LNF/previews/preview.png" 600 338 desktop
     r "$ID/$LNF/previews/fullscreenpreview.jpg" "$W" "$H" desktop

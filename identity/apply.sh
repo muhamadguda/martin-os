@@ -25,6 +25,8 @@ link "$ID/konsole/MartinOS.colorscheme"           "$D/konsole/MartinOS.colorsche
 cp -f "$ID/konsole/MartinOS.profile"              "$D/konsole/MartinOS.profile"   # Konsole rewrites profiles
 link "$ID/kwin/effects/martin_materialize"        "$D/kwin-wayland/effects/martin_materialize"
 link "$ID/kwin/effects/martin_materialize"        "$D/kwin/effects/martin_materialize"
+link "$ID/plasmoid-horizon"                       "$D/plasma/plasmoids/org.martin.horizon"
+link "$ID/plasmoid-launcher"                      "$D/plasma/plasmoids/org.martin.launcher"
 [ "$1" = "--install" ] && { echo "installed (not applied)"; exit 0; }
 
 echo "== backup"
@@ -113,6 +115,11 @@ printf '[Service]\nEnvironment=PLASMA_DEFAULT_SHELL=org.martin.os\n' > "$C/syste
 systemctl --user daemon-reload
 
 echo "== refresh"
+rm -rf "$HOME/.cache/plasma_theme_"* "$HOME/.cache/plasma-svgelements"*
 systemctl --user restart plasma-plasmashell
+sleep 6
+
+echo "== the Command Deck"
+qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$ID/panel-layout.js")"
 echo "MARTIN OS applied. Log out and back in for the splash, lock and logout screens."
 echo "Undo: $ID/revert.sh"

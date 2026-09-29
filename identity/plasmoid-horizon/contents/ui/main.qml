@@ -67,8 +67,20 @@ PlasmoidItem {
         showPowerSession: false
         showFavoritesPlaceholder: false
         Component.onCompleted: {
-            favoritesModel.initForClient("org.martin.launcher.favorites.instance-" + Plasmoid.id)
+            favoritesModel.initForClient("org.martin.launcher.favorites")
             appsRoot.refresh()
+            seedTimer.start()
+        }
+    }
+    // First run with no favourites: pin a sensible set.
+    Timer {
+        id: seedTimer
+        interval: 1500
+        onTriggered: {
+            const fav = appsRoot.favoritesModel
+            if (!fav || fav.count > 0) return
+            ["systemsettings.desktop", "org.kde.discover.desktop", "org.kde.dolphin.desktop", "chromium.desktop",
+             "org.kde.konsole.desktop", "org.kde.kate.desktop", "org.kde.spectacle.desktop"].forEach(id => fav.addFavorite("applications:" + id, -1))
         }
     }
     Kicker.RunnerModel {

@@ -41,7 +41,7 @@ PlasmoidItem {
         showPowerSession: false
         showFavoritesPlaceholder: false
         Component.onCompleted: {
-            favoritesModel.initForClient("org.martin.launcher.favorites.instance-" + Plasmoid.id)
+            favoritesModel.initForClient("org.martin.launcher.favorites")
             appsRoot.refresh()
             seedTimer.start()
         }
