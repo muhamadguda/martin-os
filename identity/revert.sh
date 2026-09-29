@@ -26,6 +26,8 @@ scheme=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
 cursor=$(kreadconfig6 --file kcminputrc --group Mouse --key cursorTheme)
 [ -n "$cursor" ] && plasma-apply-cursortheme "$cursor" >/dev/null 2>&1 || true
 qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+# The browser theme: drop it from Chromium's extension list.
+sed -i -E "s#,?[^,=]*/identity/chromium/MartinOS##; /^--load-extension=$/d" "$C/chromium-flags.conf" 2>/dev/null || true
 qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect martin_materialize >/dev/null 2>&1 || true
 qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect scale >/dev/null 2>&1 || true
 systemctl --user start plasma-plasmashell

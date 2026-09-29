@@ -78,6 +78,16 @@ kwriteconfig6 --file kdeglobals --group General --key smallestReadableFont "Inte
 kwriteconfig6 --file kdeglobals --group General --key fixed "JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 kwriteconfig6 --file kdeglobals --group WM --key activeFont "Inter Variable,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
 
+echo "== chromium (MARTIN browser theme, next launch)"
+F="$C/chromium-flags.conf"
+if [ -f "$F" ] && ! grep -q "identity/chromium/MartinOS" "$F"; then
+    if grep -q '^--load-extension=' "$F"; then
+        sed -i "s#^--load-extension=\(.*\)#--load-extension=\1,$ID/chromium/MartinOS#" "$F"
+    else
+        echo "--load-extension=$ID/chromium/MartinOS" >> "$F"
+    fi
+fi
+
 echo "== glass (semi-transparent surfaces)"
 # Qt menus in every app: translucent + blurred.
 kwriteconfig6 --file breezerc --group Style --key MenuOpacity 78
@@ -119,8 +129,23 @@ kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
 kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 7
 kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 2
 kwriteconfig6 --file kwinrc --group Plugins --key slidingpopupsEnabled true
-kwriteconfig6 --file kwinrc --group Plugins --key wobblywindowsEnabled false
-kwriteconfig6 --file kwinrc --group Plugins --key magiclampEnabled false
+# Motion: jelly windows (soft wobble while dragging/resizing, not on open/close, which
+# Materialize owns), Magic Lamp into the deck icon, the maximize morph, and a 3D cover
+# switcher on Alt+Tab.
+kwriteconfig6 --file kwinrc --group Plugins --key wobblywindowsEnabled true
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key Stiffness 8
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key Drag 85
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key MoveFactor 10
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key MoveWobble true
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key ResizeWobble true
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key OpenEffect false
+kwriteconfig6 --file kwinrc --group Effect-wobblywindows --key CloseEffect false
+kwriteconfig6 --file kwinrc --group Plugins --key magiclampEnabled true
+kwriteconfig6 --file kwinrc --group Plugins --key squashEnabled false
+kwriteconfig6 --file kwinrc --group Effect-magiclamp --key AnimationDuration 320
+kwriteconfig6 --file kwinrc --group Plugins --key maximizeEnabled true
+kwriteconfig6 --file kwinrc --group TabBox --key LayoutName coverswitch
+kwriteconfig6 --file kwinrc --group TabBox --key HighlightWindows true
 qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
 qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect scale >/dev/null 2>&1 || true
 qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect martin_materialize >/dev/null 2>&1 || true

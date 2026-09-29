@@ -281,8 +281,18 @@ PlasmoidItem {
                 if (root.settled && realWindows !== seenWindows)
                     root.sound(realWindows > seenWindows ? "window-open" : "window-close")
                 seenWindows = realWindows
+                Qt.callLater(publishGeometry)
             }
             onHoveredChanged: if (hovered) root.sound("hover")
+            // Tell KWin where this app's icon is, so Magic Lamp minimizes into it.
+            function publishGeometry() {
+                if (!app.visible || app.launcher) return
+                const p = app.mapToGlobal(0, 0)
+                tasks.requestPublishDelegateGeometry(app.idx, Qt.rect(p.x, p.y, app.width, app.height), app)
+            }
+            onXChanged: Qt.callLater(publishGeometry)
+            onVisibleChanged: Qt.callLater(publishGeometry)
+            Timer { interval: 5000; running: !app.launcher; repeat: true; triggeredOnStart: true; onTriggered: app.publishGeometry() }
             width: scene.cell
             height: scene.wingH
 

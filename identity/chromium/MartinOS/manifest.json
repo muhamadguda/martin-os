@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "MARTIN OS",
+  "version": "1.0",
+  "description": "The Command Deck's navy and cyan for Chromium's frame, tabs and toolbar.",
+  "theme": {
+    "colors": {
+      "frame": [7, 9, 18],
+      "frame_inactive": [7, 9, 18],
+      "frame_incognito": [16, 8, 26],
+      "frame_incognito_inactive": [16, 8, 26],
+      "toolbar": [12, 16, 30],
+      "toolbar_text": [230, 236, 255],
+      "toolbar_button_icon": [150, 205, 235],
+      "tab_text": [230, 236, 255],
+      "tab_background_text": [127, 138, 166],
+      "tab_background_text_inactive": [90, 100, 125],
+      "bookmark_text": [184, 193, 217],
+      "omnibox_background": [7, 10, 20],
+      "omnibox_text": [230, 236, 255],
+      "ntp_background": [10, 13, 24],
+      "ntp_text": [230, 236, 255],
+      "ntp_link": [34, 211, 238],
+      "ntp_header": [34, 211, 238],
+      "button_background": [0, 0, 0, 0]
+    },
+    "properties": {
+      "ntp_background_alignment": "bottom"
+    }
+  }
+}
