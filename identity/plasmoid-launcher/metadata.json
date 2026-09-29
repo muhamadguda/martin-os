@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "Application Launchers",
+        "Description": "MARTIN OS start menu: the living orb. Ask MARTIN, search, launch, power.",
+        "Icon": "start-here-kde",
+        "Id": "org.martin.launcher",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN Orb Launcher",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [ "org.kde.plasma.launchermenu" ]
+}

@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Description": "MARTIN OS: its own lock and logout screens; the desktop comes from the standard Plasma shell",
+        "Id": "org.martin.os",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN OS",
+        "Version": "1.0"
+    },
+    "X-Plasma-APIVersion": "2",
+    "X-Plasma-FallbackPackage": "org.kde.plasma.desktop"
+}

@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "Windows and Tasks",
+        "Description": "MARTIN OS dock: pinned and running apps as a living HUD strip",
+        "Icon": "preferences-system-windows",
+        "Id": "org.martin.dock",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN Dock",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [ "org.kde.plasma.multitasking" ]
+}

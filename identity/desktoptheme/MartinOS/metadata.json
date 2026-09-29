@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "",
+        "Description": "MARTIN OS: deep-space glass with cyan light",
+        "EnabledByDefault": true,
+        "Id": "MartinOS",
+        "License": "LGPL",
+        "Name": "MARTIN OS",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}

@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "Application Launchers",
+        "Description": "MARTIN OS Horizon: the orb on a glowing planetary rim, apps riding the arc, HUD readouts",
+        "Icon": "start-here-kde",
+        "Id": "org.martin.horizon",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN Horizon",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [ "org.kde.plasma.launchermenu", "org.kde.plasma.multitasking" ]
+}

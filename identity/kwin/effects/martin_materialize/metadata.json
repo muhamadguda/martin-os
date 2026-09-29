@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "Window Open/Close Animation",
+        "Description": "MARTIN OS: windows rise and sharpen into place, and dissolve away quickly",
+        "EnabledByDefault": false,
+        "Id": "martin_materialize",
+        "License": "GPL",
+        "Name": "Materialize (MARTIN OS)"
+    },
+    "X-KDE-Ordering": 60,
+    "X-KWin-Exclusive-Category": "toplevel-open-close-animation",
+    "X-Plasma-API": "javascript"
+}

@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "",
+        "Description": "MARTIN OS: the agentic operating system. Deep space, cyan light, a living orb.",
+        "Id": "org.martin.os.desktop",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN OS",
+        "Version": "1.0"
+    },
+    "X-Plasma-APIVersion": "2"
+}

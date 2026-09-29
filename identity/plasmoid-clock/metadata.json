@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "Date and Time",
+        "Description": "MARTIN OS clock: mono readout with a seconds tick bar",
+        "Icon": "preferences-system-time",
+        "Id": "org.martin.clock",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN Clock",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
