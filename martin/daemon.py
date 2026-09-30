@@ -1472,11 +1472,23 @@ class Martin:
     def log(self, event: dict):
         log(event)
 
-    def _feedback(self, text: str):
-        """"That was wrong" / "perfect": save the verdict on the last exchange (feedback.py);
-        the message itself still goes on to the brain."""
+    CUES = {"job-start": "ui/launch.wav", "job-done": "MartinOS/stereo/completion-success.oga",
+            "job-failed": "MartinOS/stereo/completion-fail.oga"}
+
+    def cue(self, name: str):
+        """A short interaction sound from MARTIN's sound theme (config `sounds`, `sounds_volume`),
+        into the echo reference so the mic ignores it; never while he's listening."""
+        f = Path(__file__).resolve().parent.parent / "identity/sounds" / self.CUES.get(name, "")
+        if not self.cfg.get("sounds", True) or self.state == "listening" or not f.is_file():
+            return
+        vol = str(float(self.cfg.get("sounds_volume", 0.6)))
+        subprocess.Popen(play_cmd("--volume", vol, str(f)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _feedback(self, text: str, kind: str | None = None):
+        """"That was wrong" / "perfect" (or a thumb on the Island, with `kind`): save the
+        verdict on the last exchange (feedback.py); a spoken one still goes on to the brain."""
         from martin import feedback
-        kind = feedback.verdict(text)
+        kind = kind or feedback.verdict(text)
         if not kind or not feedback.record(kind, text, getattr(self, "last_exchange", None)):
             return
         log({"event": "feedback", "kind": kind})
@@ -2667,6 +2679,9 @@ class Martin:
                         await ws.send(json.dumps({"type": "error", "error": str(e)}))
                 elif c in ("open", "launch", "remind", "job"):
                     await asyncio.to_thread(self.handle_request, cmd)
+                elif c == "feedback" and cmd.get("kind") in ("positive", "negative"):
+                    thumb = "(thumbs up on the Island)" if cmd["kind"] == "positive" else "(thumbs down on the Island)"
+                    await asyncio.to_thread(self._feedback, thumb, cmd["kind"])
                 elif c == "jobs":
                     await ws.send(json.dumps({"type": "jobs", "jobs": self.jobs.list(), "text": self.jobs.describe()}))
                 elif c == "chip" and cmd.get("kind") == "job" and str(cmd.get("action", "")).startswith("show:"):

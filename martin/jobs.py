@@ -128,6 +128,7 @@ class Jobs:
         with self.lock:
             self.jobs[j.id] = j
         self.m.log({"event": "job-start", "id": j.id, "title": title})
+        self.m.cue("job-start")
         self._pump()
         self._push(force=True)
         return j.public()
@@ -319,6 +320,7 @@ class Jobs:
         self.m.push({"type": "jobs", "jobs": self.list()})
 
     def _announce(self, j: Job):
+        self.m.cue("job-done" if j.status == "done" else "job-failed")
         if j.status == "done":
             self.m.notice("job", j.title, "DONE · " + dur(j.finished - (j.started or j.finished)),
                           sub=(j.summary or "")[:140], ttl=20,
