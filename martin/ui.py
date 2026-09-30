@@ -761,12 +761,16 @@ def type_text(text: str):
     if text.isascii():
         ydo("type", "--key-delay", "4", "--", text)
     else:                                   # non-ASCII: paste it instead
+        # The mark tells MARTIN's clipboard watcher this copy is ours, not the user's.
+        mark = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "martin-ui-paste"
+        mark.touch()
         old = subprocess.run(["wl-paste", "-n"], capture_output=True).stdout
         subprocess.run(["wl-copy", "--", text])
         time.sleep(0.05)
         key_combo("ctrl+v")
         time.sleep(0.15)
         subprocess.run(["wl-copy"], input=old)
+        mark.touch()
 
 
 def _flat_pointer():

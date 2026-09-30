@@ -62,6 +62,12 @@ DEFAULTS = {
     # reminder heads-ups (see ambient.py). Local facts only.
     "ambient": True,
     "away_minutes": 20,
+    # Clipboard awareness (clipwatch.py): copy a link, an error, foreign text... and the
+    # Island offers what MARTIN can do with it. Nothing leaves the laptop unless you pick an
+    # action or ask about it ("explain what I copied").
+    "clip_watch": True,
+    # The window you're in (app and title) goes with each request as context (screen.py).
+    "screen_context": True,
     "voice": "en_GB-alan-medium",
     "speech_rate": 1.0,
     "brain": "claude",
@@ -1299,6 +1305,10 @@ class Martin:
         from martin.unlock import Gate
         self.ambient = Ambient(self, WORK)
         self.gate = Gate(self.cfg)
+        from martin.clipwatch import ClipWatch
+        from martin.screen import Focus
+        self.clip = ClipWatch(self)
+        self.focus = Focus() if self.cfg.get("screen_context", True) else None
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1422,6 +1432,9 @@ class Martin:
              "ttl": ttl, "value": value, "id": time.time()}
         log({"event": "notice", "kind": kind, "title": title})
         self.push(n)
+
+    def open_for_user(self, target: str):
+        self.handle_request({"cmd": "open", "target": target})
 
     def upcoming(self):
         """The next reminder if it's due within 30 minutes: the Island counts it down."""
@@ -1652,7 +1665,9 @@ class Martin:
             print("asr error:", repr(e), flush=True)
             return ""
 
-    def handle_text(self, text: str, speak=True, notify_reply=False):
+    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None):
+        """shown: what captions, logs and memory say instead of `text` (a clipboard action's
+        prompt carries what you copied; that stays out of the logs)."""
         self.turn_spoken = speak
         if self.ears.capturing and self.state == "listening":
             self.ears.abort()                  # a typed/CLI request supersedes an open ear
@@ -1661,23 +1676,27 @@ class Martin:
                 self.locked_request(text)
             return
         with self.busy:
-            self.set_state("thinking", heard=text, partial="", activity="")
+            self.set_state("thinking", heard=shown or text, partial="", activity="")
             t0 = time.monotonic()
             self._pending_choice = None
-            switched = self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text)
+            switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
                 text = self._pending_choice
-            local = None if switched else local_intent(text)
-            label = None if (switched or local) else fast_path(text)
+            local = None if (switched or shown) else local_intent(text)
+            label = None if (switched or local or shown) else fast_path(text)
+            clip = None if (switched or local or label or shown) else self.clip.about(text)
+            said = shown or text
             if switched:
                 reply, route = switched, "brain-switch"
             elif local:
                 reply, route = local, "local"
             elif label:
                 reply, route = phrases.ack(), "fast"
+            elif clip and clip.get("reply"):
+                reply, route = clip["reply"], "local"
             else:
                 self.set_activity("Thinking")
-                raw, speaker, streamed = self._ask_streaming(text, speak)
+                raw, speaker, streamed = self._ask_streaming(clip["ask"] if clip else text, speak)
                 route = self.route
                 m = re.search(r"^\s*TOPIC:\s*(.+?)\s*$", raw, flags=re.M | re.I)
                 if m:
@@ -1688,11 +1707,11 @@ class Martin:
                 reply = spoken(raw)
             self.last_talk = time.time()
             self._save_memory_state()
-            log({"heard": text, "reply": reply, "route": route,
+            log({"heard": said, "reply": reply, "route": route,
                  "brain": "fast" if route == "quick" else self.brain_name,
                  "secs": round(time.monotonic() - t0, 2)})
             if reply.strip() and route != "brain-switch":
-                self._remember_exchange(route, text, reply)
+                self._remember_exchange(route, said, reply)
             if not reply:                       # interrupted: the new request takes over
                 if self.state == "thinking":
                     self.set_state("idle", activity="")
@@ -2141,7 +2160,7 @@ class Martin:
     def ask_fast(self, text: str):
         """The quick lane's answer, "" if it was stopped, or None to use the full brain."""
         from martin.fast import FastError
-        prefix = self.live_facts() + "\n" + self._missed_for("fast")
+        prefix = self.situation() + "\n" + self._missed_for("fast")
         try:
             return self.fast.ask(prefix + text)
         except FastError as e:
@@ -2265,8 +2284,14 @@ class Martin:
             return f"{h} hours ago"
         return f"{h // 24} days ago"
 
-    def with_context(self, text: str) -> str:
+    def situation(self) -> str:
+        """live_facts plus the window you're in (screen.py)."""
         facts = self.live_facts()
+        w = self.focus.describe() if self.focus else ""
+        return facts[:-1] + f"; {w}]" if w else facts
+
+    def with_context(self, text: str) -> str:
+        facts = self.situation()
         if self.last_talk:
             facts = facts[:-1] + f"; last exchange {self.ago(time.time() - self.last_talk)}]"
         carry = self._missed_for("brain", fresh=self.brain.fresh)
@@ -2493,6 +2518,8 @@ class Martin:
                             self.speak(line)
                             self.set_state("idle")
                         threading.Thread(target=hello, daemon=True).start()
+                elif c == "clip" and cmd.get("action"):  # a chip on the clipboard card
+                    threading.Thread(target=self.clip.act, args=(str(cmd["action"]),), daemon=True).start()
                 elif c == "brief":                       # show today's briefing again
                     self.ambient._save(briefed="")
                     threading.Thread(target=self.ambient.maybe_brief, daemon=True).start()
@@ -2585,6 +2612,7 @@ class Martin:
         self.ears.ensure()
         asyncio.create_task(self.housekeeping())
         self.ambient.start()
+        self.clip.start()
         asyncio.create_task(self.watch_requests())
         async with websockets.serve(self.handler, "127.0.0.1", PORT):
             await asyncio.Future()

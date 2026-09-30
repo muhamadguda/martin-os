@@ -67,19 +67,26 @@ Window {
     Connections {
         target: link
         function onNoticed(n) {
+            if (n.kind === "clip") {        // a newer copy replaces the older card
+                win.queue = win.queue.filter(function (q) { return q.kind !== "clip" })
+                if (win.notice && win.notice.kind === "clip") { win.notice = n; noticeClock.restart(); return }
+            }
             win.queue = win.queue.concat([n]).slice(-4)
             if (!win.notice) win.nextNotice()
         }
     }
     function nextNotice() {
+        // a clipboard card that waited out a long exchange is stale by then
+        while (queue.length && queue[0].kind === "clip" && Date.now() / 1000 - queue[0].id > 90) queue = queue.slice(1)
         if (!queue.length) { notice = null; return }
         notice = queue[0]; queue = queue.slice(1)
     }
-    Timer {     // a notice's time on screen only counts while it's actually showing
+    function dismissNotice() { win.notice = null; gap.restart() }
+    Timer {     // a notice's time on screen only counts while it's actually showing (and not hovered)
         id: noticeClock
         interval: (win.notice && win.notice.ttl ? win.notice.ttl : 6) * 1000
-        running: win.ambientKind === "notice" && win.open >= 1
-        onTriggered: { win.notice = null; gap.restart() }
+        running: win.ambientKind === "notice" && win.open >= 1 && win.chipHover < 0
+        onTriggered: win.dismissNotice()
     }
     Timer { id: gap; interval: 450; onTriggered: win.nextNotice() }
 
@@ -109,7 +116,8 @@ Window {
     function mmss(t) { t = Math.max(0, Math.round(t)); var m = Math.floor(t / 60), s2 = t % 60; return (m < 10 ? "0" : "") + m + ":" + (s2 < 10 ? "0" : "") + s2 }
 
     readonly property var kindTint: ({ brief: "#22d3ee", welcome: "#22d3ee", soon: "#fbbf24", battery: "#fb7185",
-                                       power: "#34d399", info: "#60a5fa", media: "#34d399", countdown: "#fbbf24" })
+                                       power: "#34d399", info: "#60a5fa", media: "#34d399", countdown: "#fbbf24",
+                                       clip: "#2dd4bf" })
     readonly property string ambientTag: ambientKind === "notice" ? (notice.kind || "info") : ambientKind
     property color edge: showExchange ? t1 : (kindTint[ambientTag] || "#22d3ee")
     Behavior on edge { ColorAnimation { duration: 400 } }
@@ -451,14 +459,18 @@ Window {
 
             readonly property string tag: kind === "media" ? "NOW PLAYING"
                 : kind === "countdown" ? "COMING UP"
-                : !n ? "" : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER",
+                : !n ? "" : n.kind === "clip" ? "COPIED · " + (n.tag || "")
+                : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER",
                               battery: "POWER", power: "POWER" })[n.kind] || "NOTICE"
             readonly property string title: kind === "media" ? (win.player ? win.player.track : "")
                 : kind === "countdown" ? (link.upcoming ? link.upcoming.text : "") : n ? n.title : ""
             readonly property string body: kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
                 : kind === "countdown" ? "" : n ? (n.sub || "") : ""
             readonly property string meta: kind === "notice" && n ? (n.body || "") : ""
+            readonly property string swatch: kind === "notice" && n && n.swatch ? n.swatch : ""
+            readonly property var actions: kind === "notice" && n && n.actions ? n.actions : []
             readonly property string glyph: kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
+                : n.kind === "clip" ? (n.glyph || "\u{F014C}")
                 : ({ brief: "\u{F0599}", welcome: "\u{F0004}", soon: "\u{F0020}", battery: "\u{F008E}",
                      power: "\u{F0084}" })[n.kind] || "\u{F02FC}"
 
@@ -468,6 +480,11 @@ Window {
                 width: 44; height: 44
                 anchors.verticalCenter: parent.verticalCenter
                 Rectangle { anchors.fill: parent; color: Qt.alpha(amb.tint, 0.08); border.width: 1; border.color: Qt.alpha(amb.tint, 0.35) }
+                Rectangle {     // a copied colour shows itself
+                    anchors.fill: parent; anchors.margins: 5
+                    visible: amb.swatch !== ""
+                    color: amb.swatch || "transparent"
+                }
                 Image {
                     id: art
                     anchors.fill: parent; anchors.margins: 1
@@ -479,7 +496,7 @@ Window {
                 }
                 Text {
                     anchors.centerIn: parent
-                    visible: !art.visible
+                    visible: !art.visible && amb.swatch === ""
                     text: amb.glyph
                     font.family: win.mono; font.pixelSize: 20
                     color: amb.tint
@@ -538,6 +555,46 @@ Window {
                     color: "#8b95ad"
                     text: amb.body
                 }
+                // clipboard card: what MARTIN can do with it (clicks land on `chipHit`)
+                Item { width: 1; height: 6; visible: chipRow.visible }
+                Row {
+                    id: chipRow
+                    visible: amb.actions.length > 0
+                    spacing: 6
+                    Repeater {
+                        id: chipRep
+                        model: amb.actions.concat([{ id: "", label: "\u2715" }])   // last one dismisses
+                        Item {
+                            required property var modelData
+                            required property int index
+                            readonly property bool hot: win.chipHover === index
+                            width: chipText.implicitWidth + 22; height: 24
+                            Shape {     // a chamfered chip, like the deck's controls
+                                anchors.fill: parent
+                                preferredRendererType: Shape.CurveRenderer
+                                ShapePath {
+                                    strokeWidth: 1
+                                    strokeColor: Qt.alpha(amb.tint, hot ? 0.95 : 0.4)
+                                    fillColor: Qt.alpha(amb.tint, hot ? 0.22 : 0.06)
+                                    startX: 6; startY: 0
+                                    PathLine { x: width; y: 0 }
+                                    PathLine { x: width; y: height - 6 }
+                                    PathLine { x: width - 6; y: height }
+                                    PathLine { x: 0; y: height }
+                                    PathLine { x: 0; y: 6 }
+                                    PathLine { x: 6; y: 0 }
+                                }
+                            }
+                            Text {
+                                id: chipText
+                                anchors.centerIn: parent
+                                font.family: win.mono; font.pixelSize: 9; font.letterSpacing: 1.5
+                                color: hot ? "#ffffff" : Qt.alpha(amb.tint, 0.95)
+                                text: modelData.id ? modelData.label.toUpperCase() : modelData.label
+                            }
+                        }
+                    }
+                }
             }
 
             // right side: countdown readout, media progress, battery level
@@ -571,6 +628,56 @@ Window {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // ---- clickable strip over the clipboard card's chips --------------------------------
+    // The Island itself is click-through; this small layer surface covers only the chips,
+    // and only while a clipboard card is fully open.
+    property int chipHover: -1
+    readonly property bool chipsLive: ambientKind === "notice" && !!notice && notice.kind === "clip"
+                                      && open >= 1 && amb.actions.length > 0
+    function chipAt(x) {
+        for (var i = 0; i < chipRep.count; i++) {
+            var c = chipRep.itemAt(i)
+            if (c && x >= c.x && x < c.x + c.width) return i
+        }
+        return -1
+    }
+    Window {
+        id: chipHit
+        color: "transparent"
+        flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+        visible: win.chipsLive && width > 1
+        width: Math.max(1, chipRow.width); height: Math.max(1, chipRow.height)
+        property real mx: 0
+        property real mb: 0
+        LS.Window.layer: LS.Window.LayerTop
+        LS.Window.anchors: LS.Window.AnchorBottom | LS.Window.AnchorLeft
+        LS.Window.keyboardInteractivity: LS.Window.KeyboardInteractivityNone
+        LS.Window.exclusionZone: -1
+        LS.Window.scope: "martin-island-chips"
+        LS.Window.activateOnShow: false
+        LS.Window.margins: Qt.rect(mx, 0, 0, mb)      // -> QMargins(left, 0, left, bottom)
+        function place() {
+            var p = chipRow.mapToItem(null, 0, 0)
+            mx = Math.round(p.x); mb = Math.round(win.height - p.y - chipRow.height)
+        }
+        Timer { interval: 200; repeat: true; triggeredOnStart: true; running: win.chipsLive; onTriggered: chipHit.place() }
+        onVisibleChanged: if (!visible) win.chipHover = -1
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: win.chipHover >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onPositionChanged: (m) => win.chipHover = win.chipAt(m.x)
+            onExited: win.chipHover = -1
+            onClicked: (m) => {
+                var i = win.chipAt(m.x)
+                if (i < 0) return
+                var a = chipRep.itemAt(i).modelData
+                if (a.id) link.send({ cmd: "clip", action: a.id })
+                win.dismissNotice()
             }
         }
     }
