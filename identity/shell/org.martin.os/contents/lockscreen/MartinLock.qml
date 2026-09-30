@@ -144,7 +144,7 @@ Item {
         asynchronous: false
         cache: false
         smooth: true
-        scale: ui.opening ? 1.06 : (ui.awake ? 1.03 : 1.02)
+        scale: ui.opening ? 1.06 : (ui.awake ? 1.03 : 1.025)   // ≥ 1.025: the 10 px parallax never shows an edge
         transform: Translate { x: -ui.px * 14; y: -ui.py * 10 }
         Behavior on scale { NumberAnimation { duration: ui.opening ? 320 : 900; easing.type: Easing.OutCubic } }
     }

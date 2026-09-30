@@ -80,8 +80,11 @@ Window {
             source: win.backdropUrl
             fillMode: Image.PreserveAspectCrop
             opacity: scene.bgOpacity
-            // parallax against the pointer
+            // parallax against the pointer; zoom just enough that a shifted edge never shows
+            // (1.0 while centred, so the handoff from the splash stays pixel-identical)
             transform: Translate { x: -pointer.dx * 10 * win.u; y: -pointer.dy * 8 * win.u }
+            scale: 1 + 2 * Math.max((Math.abs(pointer.dx) * 10 * win.u + 1) / width,
+                                    (Math.abs(pointer.dy) * 8 * win.u + 1) / height)
         }
 
         MouseArea {
