@@ -460,7 +460,7 @@ Window {
             readonly property string tag: kind === "media" ? "NOW PLAYING"
                 : kind === "countdown" ? "COMING UP"
                 : !n ? "" : n.kind === "clip" ? "COPIED · " + (n.tag || "")
-                : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER",
+                : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER", job: "BACKGROUND JOB",
                               battery: "POWER", power: "POWER" })[n.kind] || "NOTICE"
             readonly property string title: kind === "media" ? (win.player ? win.player.track : "")
                 : kind === "countdown" ? (link.upcoming ? link.upcoming.text : "") : n ? n.title : ""
@@ -471,7 +471,7 @@ Window {
             readonly property var actions: kind === "notice" && n && n.actions ? n.actions : []
             readonly property string glyph: kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
                 : n.kind === "clip" ? (n.glyph || "\u{F014C}")
-                : ({ brief: "\u{F0599}", welcome: "\u{F0004}", soon: "\u{F0020}", battery: "\u{F008E}",
+                : ({ brief: "\u{F0599}", welcome: "\u{F0004}", soon: "\u{F0020}", battery: "\u{F008E}", job: "\u{F06A9}",
                      power: "\u{F0084}" })[n.kind] || "\u{F02FC}"
 
             // badge: album art, or a glyph in a framed square (a progress ring for countdowns)
@@ -636,7 +636,7 @@ Window {
     // The Island itself is click-through; this small layer surface covers only the chips,
     // and only while a clipboard card is fully open.
     property int chipHover: -1
-    readonly property bool chipsLive: ambientKind === "notice" && !!notice && notice.kind === "clip"
+    readonly property bool chipsLive: ambientKind === "notice" && !!notice && (notice.kind === "clip" || notice.kind === "job")
                                       && open >= 1 && amb.actions.length > 0
     function chipAt(x) {
         for (var i = 0; i < chipRep.count; i++) {
@@ -676,7 +676,8 @@ Window {
                 var i = win.chipAt(m.x)
                 if (i < 0) return
                 var a = chipRep.itemAt(i).modelData
-                if (a.id) link.send({ cmd: "clip", action: a.id })
+                if (a.id) link.send(win.notice.kind === "clip" ? { cmd: "clip", action: a.id }
+                                                               : { cmd: "chip", kind: win.notice.kind, action: a.id })
                 win.dismissNotice()
             }
         }

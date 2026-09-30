@@ -117,6 +117,11 @@ Spoken-reply rules:
   language earlier notes, journal entries or replies were in.
 - Never run commands in the background or leave jobs running after you answer; wait for
   them to finish (or skip them). Nothing you do after replying reaches the user.
+  The one exception is a BACKGROUND JOB: when the user asks for something big (deep research,
+  a comparison, a long write-up, anything over a minute or two) or says "in the background" /
+  "tell me when it's done", run `martin job start "<short title>" "<full instructions, with
+  every detail and preference they gave>"` and reply in one line ("On it, I'll tell you when
+  the espresso research is done."). A separate worker does it and MARTIN announces the result.
 - Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
   Use them directly; don't run commands to look those up.
 - After your reply, on its own final line, write `TOPIC: <2-5 word noun phrase for what
@@ -1334,6 +1339,8 @@ class Martin:
         self.focus = Focus() if self.cfg.get("screen_context", True) else None
         from martin.briefing import DayWatch
         self.day = DayWatch(self)
+        from martin.jobs import Jobs
+        self.jobs = Jobs(self)
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1341,7 +1348,7 @@ class Martin:
         return {"type": "state", "remoteSafe": True, "remoteLocked": self.locked(), "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
-                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
+                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"), "jobs": self.jobs.list() if hasattr(self, "jobs") else [],
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1451,12 +1458,56 @@ class Martin:
         if push:
             self.push()
 
-    def notice(self, kind, title, body="", sub="", ttl=6, value=None):
-        """A small, silent card on the Island (ambient.py). Never takes the stage."""
+    def notice(self, kind, title, body="", sub="", ttl=6, value=None, actions=None):
+        """A small, silent card on the Island (ambient.py). Never takes the stage.
+        actions: [{"id", "label"}] chips; a press comes back as {"cmd": "chip", "kind", "action"}."""
         n = {"type": "notice", "kind": kind, "title": title, "body": body, "sub": sub,
              "ttl": ttl, "value": value, "id": time.time()}
+        if actions:
+            n["actions"] = actions
         log({"event": "notice", "kind": kind, "title": title})
         self.push(n)
+
+    def log(self, event: dict):
+        log(event)
+
+    def say_line(self, text: str):
+        """One unprompted spoken line (a finished job), only if nothing else is going on."""
+        def run():
+            with self.busy:
+                if self.state != "idle" or self.locked():
+                    return
+                self.set_state("speaking", heard="", reply=text)
+                self.speak(text)
+                self.set_state("idle")
+        threading.Thread(target=run, daemon=True).start()
+
+    JOBS_ASK = re.compile(r"\b(what are you (working on|doing in the background|busy with)|what('s| is) running"
+                          r"|(any|how are the|how's the|status of the) (background )?(jobs?|research|tasks?))\b")
+    JOBS_CANCEL = re.compile(r"^(please )?(cancel|stop|kill|abort) (that|the|this|my)( background)? ((?:[\w'-]+ ){0,4}?)"
+                             r"(job|research|task)s?\b(.*)$")
+    JOBS_SHOW = re.compile(r"^(show|open) (me )?(the )?(result|results|research|job)\b(.*)$")
+
+    def jobs_intent(self, text: str):
+        """Background jobs by voice without a brain round-trip: status, cancel, show."""
+        t = re.sub(r"^(hey |ok |okay )?\w+[,:]\s+", "", text.lower().strip(" .!?"))
+        if self.JOBS_ASK.search(t):
+            return self.jobs.describe()
+        m = self.JOBS_CANCEL.match(t)
+        if m:                                    # "stop the music" / "stop that" are not about jobs
+            ref = (m.group(5) + m.group(7)).strip()
+            live = [j for j in self.jobs.jobs.values() if j.status in ("running", "queued")]
+            j = self.jobs.find(ref) if ref else (max(live, key=lambda x: x.created) if live else None)
+            if ref and (not j or j.status not in ("running", "queued")):
+                return None                        # not one of ours: the brain handles it
+            if not j:
+                return "There's nothing running in the background."
+            self.jobs.cancel(j.id)
+            return f"Cancelled {j.title}."
+        m = self.JOBS_SHOW.match(t)
+        if m and any(j.artifact for j in self.jobs.jobs.values()):
+            return "Here it is." if self.jobs.show(m.group(5).strip()) else None
+        return None
 
     UNDO = re.compile(r"^(please )?(undo|revert|reverse|roll back|put back)( that| it| this| what you (just )?(did|changed)"
                       r"| (the |your )?(last|latest) (change|edit|thing)s?)?( please)?$")
@@ -1729,7 +1780,7 @@ class Martin:
             switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
                 text = self._pending_choice
-            local = None if (switched or shown) else (self.undo_intent(text) or local_intent(text))
+            local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or local_intent(text))
             label = None if (switched or local or shown) else fast_path(text)
             clip = None if (switched or local or label or shown) else self.clip.about(text)
             said = shown or text
@@ -2529,8 +2580,12 @@ class Martin:
                         await ws.send(json.dumps({"type": "ok", "id": art["id"] if art else None}))
                     except Exception as e:
                         await ws.send(json.dumps({"type": "error", "error": str(e)}))
-                elif c in ("open", "launch", "remind"):
+                elif c in ("open", "launch", "remind", "job"):
                     await asyncio.to_thread(self.handle_request, cmd)
+                elif c == "jobs":
+                    await ws.send(json.dumps({"type": "jobs", "jobs": self.jobs.list(), "text": self.jobs.describe()}))
+                elif c == "chip" and cmd.get("kind") == "job" and str(cmd.get("action", "")).startswith("show:"):
+                    await asyncio.to_thread(self.jobs.show, str(cmd["action"])[5:])
                 elif c == "artifact_close":
                     self.close_artifact()
                 elif c == "pin":
@@ -2611,6 +2666,10 @@ class Martin:
             self.pin_artifact()
         elif c == "remind":
             self.add_reminder(req.get("at", ""), req.get("text", ""))
+        elif c == "job" and req.get("action") == "start" and str(req.get("instructions", "")).strip():
+            self.jobs.start(str(req.get("title", "")), str(req["instructions"]))
+        elif c == "job" and req.get("action") == "cancel":
+            self.jobs.cancel(str(req.get("ref", "")))
         elif c == "ui" and isinstance(req.get("argv"), list) and req.get("reply"):
             threading.Thread(target=self._relay_ui, args=(req, env), daemon=True).start()
 

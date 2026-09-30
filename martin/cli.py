@@ -12,6 +12,7 @@
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin job start "<title>" "<instructions>" | list | cancel [what] | log <id>   background jobs
   martin artifact show <file.json|-> | open <id> | last | close | pin | list
   martin calibrate [--replay]   tune MARTIN's ears to your room, voice and claps
   martin remote start|stop|status|pair|devices|revoke   paired phone companion
@@ -182,6 +183,8 @@ async def gate_hook():
     if not desc:
         return 0                                   # not risky: normal flow
     full = describe(str(inp.get("command", tool)), desc)
+    if os.environ.get("MARTIN_JOB"):
+        full = "A background job wants to " + full[0].lower() + full[1:]
     ok, reason = False, "Declined: no answer from the user."
     try:
         async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
@@ -380,6 +383,31 @@ def recall_cmd(rest, kind="memory"):
     return 0
 
 
+async def job_cmd(rest):
+    """martin job start "<title>" "<instructions>" | list | cancel [<id or words>] | log <id>"""
+    from martin import jobs as J
+    act = rest[0] if rest else "list"
+    if act == "start" and len(rest) >= 3:
+        if os.environ.get("MARTIN_JOB"):
+            print("Already inside a background job: do the work here instead."); return 1
+        await deliver({"cmd": "job", "action": "start", "title": rest[1], "instructions": " ".join(rest[2:])})
+        print(f"Started in the background: {rest[1]}"); return 0
+    if act == "cancel":
+        await deliver({"cmd": "job", "action": "cancel", "ref": " ".join(rest[1:])}); return 0
+    if act == "log" and len(rest) > 1:
+        f = J.ROOT / rest[1] / "trace.jsonl"
+        print(f.read_text() if f.exists() else "No such job."); return 0
+    if act == "list":
+        found = sorted(J.ROOT.glob("*/job.json"))[-15:]
+        for f in found:
+            d = json.loads(f.read_text())
+            print(f"{d['status']:<9} {d['id']}  {d.get('activity') or d.get('summary') or d.get('error') or ''}"[:160])
+        if not found:
+            print("No background jobs yet.")
+        return 0
+    print(job_cmd.__doc__); return 2
+
+
 async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
@@ -431,6 +459,8 @@ async def main(argv):
         await deliver({"cmd": "open", "target": target}); return 0
     if cmd == "launch" and rest:
         await deliver({"cmd": "launch", "argv": rest}); return 0
+    if cmd == "job":
+        return await job_cmd(rest)
     if cmd == "remind" and len(rest) >= 2:
         await deliver({"cmd": "remind", "at": rest[0], "text": " ".join(rest[1:])}); return 0
     if cmd == "voice":
