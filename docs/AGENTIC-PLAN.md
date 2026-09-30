@@ -31,6 +31,9 @@ inline backticks; every feature gets a live check before it's ticked.
 | 9 | **Google day briefing**: waits on the user adding Gmail / Google Calendar / Google Drive at claude.ai → Settings → Connectors; then `martin day refresh` | user | waiting |
 
 ## Log
+- 2026-09-30 15:35 Claude usage limit hit. Queued codex task 06-job-talk (steer running jobs, job
+  questions, approvals that wait, job voice context, details view). Claude: review/merge it next.
+  Pending live check: Island chips. Horus job ended cancelled.
 - 2026-09-30 15:05 island-hud merged (31/31 offscreen checks), Island restarted on bin/martin-island;
   live check pending (locked). Plasma slider added. All plan items built; remaining: user steps
   (undo hook, Google connectors) and live visual checks.
