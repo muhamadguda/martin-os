@@ -1,4 +1,6 @@
 """martin - talk to the MARTIN daemon.
+  martin recall "query" | --index [memory|files|all] | --stats
+  martin find "query"     local semantic file search
   martin voice list|preview|set <name>   pick a voice (alan, ryan, cori, lessac, …)
   martin name <Name>       rename the assistant (wake words follow the name)
   martin persona list|new|use|edit       separate personas with their own voice
@@ -311,10 +313,44 @@ async def artifact_cmd(rest):
     return 0
 
 
+def recall_cmd(rest, kind="memory"):
+    import argparse
+    from martin import recall
+    parser = argparse.ArgumentParser(prog="martin recall" if kind == "memory" else "martin find")
+    parser.add_argument("query", nargs="*")
+    parser.add_argument("--index", nargs="?", const="all", choices=["memory", "files", "all"])
+    parser.add_argument("--stats", action="store_true")
+    parser.add_argument("--budget", type=float)
+    parser.add_argument("--since")
+    parser.add_argument("-k", type=int, default=8)
+    args = parser.parse_args(rest)
+    try:
+        if args.index:
+            print(json.dumps(recall.index(args.index, args.budget), indent=2))
+        elif args.stats:
+            print(json.dumps(recall.stats(), indent=2))
+        elif args.query:
+            hits = recall.search(" ".join(args.query), kind=kind, k=args.k, since=args.since)
+            for hit in hits:
+                print(f"{hit['score']:.3f}  {hit['path']}  {hit['when']}")
+                print(f"  {hit['preview']}")
+            if not hits:
+                print("No indexed matches. Run martin recall --index first.")
+        else:
+            parser.print_help()
+            return 2
+    except (OSError, ValueError) as exc:
+        print(f"Recall: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd in {"recall", "find"}:
+        return recall_cmd(rest, "files" if cmd == "find" else "memory")
     if cmd == "persona":
         return persona_cmd(rest)
     if cmd == "name":
