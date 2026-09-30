@@ -280,12 +280,18 @@ def slider(doc):
     doc.y += 70
 
 
+PANEL_INSET = 17
+
+
 def build():
     BR = lambda op, ln=10, w=1.5: ((ACC, op), ln, w)
     for flavour, alpha in [("", 0.93), ("translucent/", 0.90), ("opaque/", 1.0), ("solid/", 1.0)]:
         d = Doc()   # panel: invisible. The Horizon plasmoid draws the planet and its rim itself.
+        # Top/bottom insets: applets get 84 - 2*17 = 50 px, so the system tray keeps one row of
+        # icons inside the deck's wing (it fits floor(thickness / 26) rows). The deck itself
+        # still spans the full panel height (Horizon draws into the insets).
         frame(d, "", r=0, b=4, fill=(None, 0), rim=(None, 0), top=(None, 0),
-              margins=(0, 0, 0, 0), shadow=0, mask=True, mask_alpha=0.0)
+              margins=(0, PANEL_INSET, 0, PANEL_INSET), shadow=0, mask=True, mask_alpha=0.0)
         d.write(f"{flavour}widgets/panel-background.svg")
 
         d = Doc()   # popups / dialogs

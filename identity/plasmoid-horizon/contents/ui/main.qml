@@ -167,7 +167,11 @@ PlasmoidItem {
         Layout.minimumWidth: deckWidth
         Layout.maximumWidth: deckWidth
 
-        readonly property real h: height
+        // The panel theme insets applets top and bottom (so the tray keeps one row); the deck
+        // still spans the whole panel: it grows by the inset and is shifted up by it.
+        readonly property real over: Math.max(0, ((Window.window ? Window.window.height : height) - height) / 2)
+        transform: Translate { y: -scene.over }
+        readonly property real h: height + 2 * over
         // The applets after the deck in the panel (agents meter, tray) get docked into
         // the right wing: it extends under them to the panel's end ("the bay").
         property real trailing: 0
