@@ -1,7 +1,10 @@
 """Local memory and file recall, with no daemon/UI dependencies.
 
-MiniLM-L6-v2 (English, 384 dimensions) runs on one CPU thread. Only explicit
-index() downloads its pinned ONNX/tokenizer; search never accesses the network.
+Hybrid FTS5/BM25 + MiniLM cosine search, fused by reciprocal rank (k=60).
+Config [martin].recall_model selects either supported pinned model (384 dimensions),
+or pass Recall(model=...). Multilingual MiniLM-L12 is the default.
+Inference runs on one CPU thread. Only explicit
+index() downloads the pinned ONNX/tokenizer; search never accesses the network.
 Defaults: ~/Martin sources, ~/.local/share/martin/{recall.db,models/}.
 Override MARTIN_RECALL_DB or construct Recall(db=..., home=..., model_dir=...).
 Call index/refresh in a dedicated background thread: Linux nice applies to that
@@ -19,6 +22,8 @@ import sqlite3
 import subprocess
 import threading
 import time
+import tomllib
+import unicodedata
 import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -27,12 +32,66 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-REVISION = '751bff37182d3f1213fa05d7196b954e230abad9'
-MODEL = 'all-MiniLM-L6-v2'
-CHECKSUMS = {
-    'model.onnx': '759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e',
-    'tokenizer.json': 'da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0',
+MODEL = 'paraphrase-multilingual-MiniLM-L12-v2'
+MODELS = {
+    'all-MiniLM-L6-v2': {
+        'revision': '751bff37182d3f1213fa05d7196b954e230abad9', 'length': 256,
+        'assets': {
+            'model.onnx': (90387606, '759c3cd2b7fe7e93933ad23c4c9181b7396442a2ed746ec7c1d46192c469c46e'),
+            'tokenizer.json': (711661, 'da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0'),
+        },
+    },
+    'paraphrase-multilingual-MiniLM-L12-v2': {
+        'revision': '2c4055b12046f11709e9df2c122e59ffbdc2f900', 'length': 128,
+        'assets': {
+            'model.onnx': (470268510, '185ae63f47e17a7e8d30d0e6a3cde6a6e4b79bc5b81666ecffc279a6856ca113'),
+            'tokenizer.json': (17082913, 'b60b6b43406a48bf3638526314f3d232d97058bc93472ff2de930d43686fa441'),
+        },
+    },
 }
+REVISION = MODELS[MODEL]['revision']
+CHECKSUMS = {name: asset[1] for name, asset in MODELS[MODEL]['assets'].items()}
+
+
+def configured_model():
+    path = Path.home() / '.config/martin/config.toml'
+    try:
+        with path.open('rb') as stream:
+            return tomllib.load(stream).get('martin', {}).get('recall_model', MODEL)
+    except FileNotFoundError:
+        return MODEL
+
+
+def lexical(text):
+    """Normalize Arabic marks/article; leave Latin words and numbers intact."""
+    text = ''.join(c for c in unicodedata.normalize('NFKD', text)
+                   if not unicodedata.combining(c) and c != 'ـ')
+    tokens = re.findall(r'[^\W_]+', text.lower(), re.UNICODE)
+    return ' '.join(t[2:] if t.startswith('ال') and len(t) > 4 else t for t in tokens)
+
+
+STOP_WORDS = set('a an the and or of to in on for with is are was were be been it my i me do does did how what when where why which should can at from before after into am our its as this that you your'.split())
+STOP_WORDS.update('في من على إلى الى عن ما ماذا متى اين أين كيف لماذا هل هو هي هذا هذه التي الذي ان أن او أو و يا'.split())
+
+
+def fts_query(text):
+    # Every token is a quoted literal, never an FTS operator. Bound expression size.
+    tokens = list(dict.fromkeys(lexical(text).split()))
+    content = [t for t in tokens if t not in STOP_WORDS]
+    return ' OR '.join('"' + t + '"' for t in (content or tokens)[:64])
+
+
+def fuse(meaning, words):
+    """RRF with one-based ranks and deterministic row-id ties."""
+    scores, lanes = {}, {}
+    for label, ids in [('meaning', meaning), ('words', words)]:
+        for rank, rowid in enumerate(ids, 1):
+            scores[rowid] = scores.get(rowid, 0) + 1 / (60 + rank)
+            lanes.setdefault(rowid, set()).add(label)
+    return [(rowid, scores[rowid], 'both' if len(lanes[rowid]) == 2 else next(iter(lanes[rowid])))
+            for rowid in sorted(scores, key=lambda i: (-scores[i], i))]
+
+
 MAX_BYTES = 20 * 1024 * 1024
 TEXT_BYTES = 16384
 SKIP = {'node_modules', 'venv', 'env', '__pycache__', 'cache', 'caches',
@@ -78,7 +137,9 @@ def pieces(text, size=800):
 
 
 class Encoder:
-    def __init__(self, directory):
+    def __init__(self, directory, model=MODEL):
+        self.model = model
+        self.spec = MODELS[model]
         self.directory = directory
         self.lock = threading.Lock()
         self.session = None
@@ -95,8 +156,8 @@ class Encoder:
                         raise FileNotFoundError('Run martin recall --index to download the recall model')
                     from martin.recall_download import download
                     download(target,
-                             f'https://huggingface.co/Xenova/{MODEL}/resolve/{REVISION}/{remote}',
-                             90387606 if name == 'model.onnx' else 711661, CHECKSUMS[name])
+                             f'https://huggingface.co/Xenova/{self.model}/resolve/{self.spec["revision"]}/{remote}',
+                             *self.spec['assets'][name])
             import onnxruntime as ort
             ort.disable_telemetry_events()
             from tokenizers import Tokenizer
@@ -105,7 +166,7 @@ class Encoder:
             options.inter_op_num_threads = 1
             self.session = ort.InferenceSession(str(self.directory / 'model.onnx'), options, providers=['CPUExecutionProvider'])
             self.tokenizer = Tokenizer.from_file(str(self.directory / 'tokenizer.json'))
-            self.tokenizer.enable_truncation(max_length=256)
+            self.tokenizer.enable_truncation(max_length=self.spec['length'])
             self.tokenizer.enable_padding()
 
     def encode(self, texts):
@@ -135,11 +196,15 @@ class Encoder:
 
 
 class Recall:
-    def __init__(self, db=None, home=None, model_dir=None):
+    def __init__(self, db=None, home=None, model_dir=None, model=None):
+        self.model = model or configured_model()
+        if self.model not in MODELS:
+            raise ValueError(f"Unsupported recall_model: {self.model}; choose {list(MODELS)}")
+        self.identity = f'{self.model}:{MODELS[self.model]["revision"]}:windows800:v2'
         self.home = Path(home or Path.home())
         data = Path.home() / '.local/share/martin'
         self.db = Path(db or os.environ.get('MARTIN_RECALL_DB', data / 'recall.db'))
-        self.encoder = Encoder(Path(model_dir or data / 'models' / MODEL))
+        self.encoder = Encoder(Path(model_dir or data / 'models' / self.model), self.model)
         self.index_lock = threading.Lock()
         self.snapshot_lock = threading.Lock()
         self.snapshots = {}
@@ -152,6 +217,7 @@ class Recall:
         os.close(fd)
         os.chmod(self.db, 0o600)
         conn = sqlite3.connect(self.db, timeout=5)
+        conn.create_function('recall_lexical', 1, lexical, deterministic=True)
         conn.execute('PRAGMA journal_mode=WAL')
         conn.executescript('''
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, kind TEXT, mtime INTEGER, size INTEGER, hash TEXT);
@@ -160,13 +226,40 @@ class Recall:
         CREATE TABLE IF NOT EXISTS vectors(hash TEXT PRIMARY KEY, vector BLOB);
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
         ''')
-        identity = f'{MODEL}:{REVISION}:windows800:v2'
-        previous = conn.execute("SELECT value FROM meta WHERE key='model'").fetchone()
-        if previous and previous[0] != identity:
-            conn.close()
-            raise ValueError('Recall model/schema changed; use a new database')
-        conn.execute("INSERT OR IGNORE INTO meta VALUES ('model', ?)", (identity,))
-        conn.commit()
+        migrated = conn.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+        if migrated != ('2',):
+            # Serialize the one-time migration; existing vectors are never touched.
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                columns = {r[1] for r in conn.execute('PRAGMA table_info(chunks)')}
+                if 'text' not in columns:
+                    conn.execute('ALTER TABLE chunks ADD COLUMN text TEXT')
+                    conn.execute('UPDATE chunks SET text=preview')
+                exists = conn.execute("SELECT 1 FROM sqlite_master WHERE name='chunks_fts'").fetchone()
+                if not exists:
+                    conn.execute("INSERT OR IGNORE INTO meta VALUES ('generation', '0')")
+                    conn.execute("CREATE VIRTUAL TABLE chunks_fts USING fts5(text, path, tokenize='unicode61 remove_diacritics 2')")
+                    conn.execute('INSERT INTO chunks_fts(rowid,text,path) SELECT rowid,recall_lexical(text),recall_lexical(path) FROM chunks')
+                    conn.execute("""CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
+                        UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation';
+                        INSERT INTO chunks_fts(rowid,text,path) VALUES(new.rowid,recall_lexical(new.text),recall_lexical(new.path)); END""")
+                    conn.execute("""CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN
+                        UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation';
+                        DELETE FROM chunks_fts WHERE rowid=old.rowid; END""")
+                    conn.execute("""CREATE TRIGGER chunks_au AFTER UPDATE ON chunks BEGIN
+                        UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation';
+                        DELETE FROM chunks_fts WHERE rowid=old.rowid;
+                        INSERT INTO chunks_fts(rowid,text,path) VALUES(new.rowid,recall_lexical(new.text),recall_lexical(new.path)); END""")
+                    for event in ('INSERT', 'UPDATE', 'DELETE'):
+                        conn.execute(f"""CREATE TRIGGER vectors_{event.lower()} AFTER {event} ON vectors BEGIN
+                            UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation'; END""")
+                conn.execute("INSERT OR IGNORE INTO meta VALUES ('model', ?)", (self.identity,))
+                conn.execute("INSERT OR REPLACE INTO meta VALUES ('schema', '2')")
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                conn.close()
+                raise
         try:
             yield conn
         finally:
@@ -273,6 +366,14 @@ class Recall:
             self.encoder.prepare(download=True)
             deadline = time.monotonic() + budget_s if budget_s is not None else float('inf')
             with self.connect() as conn:
+                previous = conn.execute("SELECT value FROM meta WHERE key='model'").fetchone()[0]
+                if previous != self.identity:
+                    # Keep lexical recall available while files are re-embedded in bounded passes.
+                    conn.execute('DELETE FROM vectors')
+                    conn.execute('DELETE FROM files')
+                    conn.execute("UPDATE meta SET value=? WHERE key='model'", (self.identity,))
+                    conn.commit()
+                    self.pending.clear()
                 for category in (['memory', 'files'] if kind == 'all' else [kind]):
                     state = self.pending.setdefault(category, {'iterator': iter(self.paths(category)), 'seen': set(), 'current': None})
                     while time.monotonic() < deadline:
@@ -287,7 +388,7 @@ class Recall:
                                 del self.pending[category]
                                 break
                         if path is None:
-                            old = conn.execute('SELECT path FROM files WHERE kind=?', (category,)).fetchall()
+                            old = conn.execute('SELECT path FROM files WHERE kind=? UNION SELECT path FROM chunks WHERE kind=?', (category, category)).fetchall()
                             for (gone,) in old:
                                 if gone not in state['seen']:
                                     conn.execute('DELETE FROM chunks WHERE path=?', (gone,))
@@ -339,7 +440,7 @@ class Recall:
                             if path.stat().st_mtime_ns != stat.st_mtime_ns:
                                 continue
                             conn.execute('DELETE FROM chunks WHERE path=?', (str(path),))
-                            conn.executemany('INSERT INTO chunks VALUES (?,?,?,?,?,?)', [(str(path), category, source, when, ' '.join(text.split())[:400], h) for source, when, text, h in records])
+                            conn.executemany('INSERT INTO chunks VALUES (?,?,?,?,?,?,?)', [(str(path), category, source, when, ' '.join(text.split())[:400], h, text) for source, when, text, h in records])
                             conn.execute('INSERT OR REPLACE INTO files VALUES (?,?,?,?,?)', (str(path), category, stat.st_mtime_ns, stat.st_size, digest))
                             conn.commit()
                             result['changed'] += 1
@@ -362,44 +463,61 @@ class Recall:
             self.index_lock.release()
 
     def search(self, query, kind='memory', k=8, since=None):
+        return [{key: value for key, value in hit.items() if key != '_cosine'}
+                for hit in self._search(query, kind, k, since)]
+
+    def _search(self, query, kind='memory', k=8, since=None):
         if kind not in {'memory', 'files'}:
             raise ValueError('kind must be memory or files')
         if not query.strip() or k <= 0 or not self.db.exists():
             return []
         cutoff = stamp(since) if since is not None else float('-inf')
-        # Short connections see cross-process commits; cache the matrix by database/WAL stat.
-        def signature():
-            return tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None for p in [self.db, Path(str(self.db) + '-wal')])
+        expression = fts_query(query)
+        # Keep rows and lexical results in the same read snapshot during concurrent indexing.
         with self.snapshot_lock:
-            sig = signature()
-            cached = self.snapshots.get(kind)
-            if cached is None or cached[0] != sig:
-                with self.connect() as conn:
-                    rows = conn.execute('SELECT c.source,c.path,c.time,c.preview,v.vector FROM chunks c JOIN vectors v ON c.hash=v.hash WHERE c.kind=?', (kind,)).fetchall()
-                matrix = np.stack([np.frombuffer(r[4], dtype='<f4') for r in rows]) if rows else np.empty((0, 384), dtype=np.float32)
-                cached = (sig, rows, matrix)
-                self.snapshots[kind] = cached
-            _, rows, matrix = cached
-        if not rows:
-            return []
-        vector = self.encoder.query(query)
-        # einsum avoids BLAS spawning a large thread pool for a small matrix-vector product.
-        scores = np.einsum('ij,j->i', matrix, vector)
-        order = np.argsort(-scores)
+            with self.connect() as conn:
+                conn.execute('BEGIN')
+                identity = conn.execute("SELECT value FROM meta WHERE key='model'").fetchone()[0]
+                generation = conn.execute("SELECT value FROM meta WHERE key='generation'").fetchone()[0]
+                sig = (identity, generation)
+                cached = self.snapshots.get(kind)
+                if cached is None or cached[0] != sig:
+                    rows = conn.execute('SELECT c.rowid,c.source,c.path,c.time,c.preview,v.vector FROM chunks c LEFT JOIN vectors v ON c.hash=v.hash WHERE c.kind=? ORDER BY c.rowid', (kind,)).fetchall()
+                    vectors = [(r[0], np.frombuffer(r[5], dtype='<f4')) for r in rows if r[5] is not None]
+                    matrix = np.stack([v for _, v in vectors]) if vectors else np.empty((0, 384), dtype=np.float32)
+                    cached = (sig, rows, [i for i, _ in vectors], matrix)
+                    self.snapshots[kind] = cached
+                _, rows, ids, matrix = cached
+                limit = max(50, k)
+                words = [r[0] for r in conn.execute(
+                    'SELECT f.rowid FROM chunks_fts f JOIN chunks c ON c.rowid=f.rowid '
+                    'WHERE chunks_fts MATCH ? AND c.kind=? AND c.time>=? '
+                    'ORDER BY bm25(chunks_fts), f.rowid LIMIT ?', (expression, kind, cutoff, limit))] if expression else []
+        by_id = {r[0]: r for r in rows}
+        cosine, meaning = {}, []
+        if ids and identity == self.identity:
+            try:
+                scores = np.einsum('ij,j->i', matrix, self.encoder.query(query))
+                cosine = dict(zip(ids, map(float, scores)))
+                meaning = [ids[i] for i in np.argsort(-scores, kind='stable') if by_id[ids[i]][3] >= cutoff][:limit]
+            except FileNotFoundError:
+                pass  # An offline reader can still use words before model installation.
         found, seen = [], set()
-        for i in order:
-            source, path, when, preview, _ = rows[i]
-            if when < cutoff or (kind == 'files' and path in seen):
+        for rowid, score, match in fuse(meaning, words):
+            _, source, path, when, preview, _ = by_id[rowid]
+            if kind == 'files' and path in seen:
                 continue
             seen.add(path)
-            found.append(dict(score=float(scores[i]), source=source, path=path, when=iso(when), preview=preview))
+            found.append(dict(score=score, source=source, path=path, when=iso(when),
+                              preview=preview, match=match, _cosine=cosine.get(rowid, -1)))
             if len(found) >= k:
                 break
         return found
 
     def context_for(self, text, k=4, min_score=0.45):
         try:
-            hits = [h for h in self.search(text, k=k) if h['score'] >= min_score]
+            hits = [h for h in self._search(text, k=k)
+                    if h['_cosine'] >= min_score or h['match'] in {'words', 'both'}]
         except (OSError, sqlite3.Error):
             return ''
         if not hits:
