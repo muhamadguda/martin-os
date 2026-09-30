@@ -4,7 +4,8 @@
   titlebar  one piece with the window (same navy), chamfered top corners with cyan
             accent strokes, a hairline along the top that brightens toward the title
   buttons   quiet glyphs; hover blooms a bracketed plate (cyan, close in rose)
-  shadow    soft, heavier below (drawn in the padding; QtSvg has no blur)
+  shadow    none by default (SHADOW = False); if on: soft, heavier below, drawn in the
+            padding (QtSvg has no blur)
 
 Writes aurorae/MartinOS/. Nine-slice notes: the corner/edge slices are wider than the
 visible 1 px border (the extra is hidden under the client), which leaves room in the
@@ -24,7 +25,8 @@ DIM = "#8a95b0"
 FAINT = "#4f5870"
 LINE = "rgb(140,200,255)"
 
-PL, PR, PT, PB = 16, 16, 12, 22     # shadow padding
+SHADOW = False                      # the user asked for no halo behind windows
+PL, PR, PT, PB = (16, 16, 12, 22) if SHADOW else (0, 0, 0, 0)     # shadow padding
 B = 1                               # visible side/bottom border
 TITLE = 32                          # title band (edge top + title + edge bottom)
 CH = 10                             # chamfer
@@ -220,7 +222,7 @@ TitleVerticalAlignment=Center
 Animation=140
 LeftButtons=M
 RightButtons=IAX
-Shadow=true
+Shadow={"true" if SHADOW else "false"}
 DecorationPosition=0
 
 [Layout]
