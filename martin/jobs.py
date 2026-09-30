@@ -66,7 +66,7 @@ class Job:
 
     def public(self, full=False) -> dict:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
-                "summary", "brain", "error", "artifact"]
+                "summary", "brain", "error", "artifact", "not_before", "retries"]
         if full:
             keys += ["instructions", "pid"]
         return {k: getattr(self, k, None) for k in keys}
@@ -85,6 +85,9 @@ class Jobs:
         self.procs: dict[str, subprocess.Popen] = {}
         self._last_push = 0.0
         self._load()
+        for j in self.jobs.values():                    # queued before a restart: pick them up again
+            if j.status == "queued":
+                _later(max(5.0, (getattr(j, "not_before", None) or 0) - _now() + 5), self._pump)
 
     # ---- persistence ----
     def _load(self):
@@ -94,7 +97,7 @@ class Jobs:
                 j = Job(json.loads(f.read_text()))
             except (OSError, ValueError):
                 continue
-            if j.status in ("running", "queued"):      # the daemon restarted under it
+            if j.status == "running":                   # the daemon restarted under it
                 j.status, j.error, j.finished = "failed", "MARTIN restarted while this was running", _now()
                 j.save()
             self.jobs[j.id] = j
@@ -149,7 +152,8 @@ class Jobs:
         with self.lock:
             limit = int(self.m.cfg.get("jobs_parallel", 2))
             free = limit - len(self.running())
-            waiting = sorted((j for j in self.jobs.values() if j.status == "queued"), key=lambda j: j.created)
+            waiting = sorted((j for j in self.jobs.values() if j.status == "queued"
+                              and (getattr(j, "not_before", None) or 0) <= _now()), key=lambda j: j.created)
             for j in waiting[:max(0, free)]:
                 j.status, j.started, j.activity = "running", _now(), "Starting"
                 j.save()
@@ -163,6 +167,19 @@ class Jobs:
         if ok is None and j.status == "running":        # Claude unavailable: try Codex
             ok = self._run_codex(j, prompt)
         if j.status == "cancelled":
+            return
+        if ok is None and j.status == "running" and (getattr(j, "retries", 0) or 0) < 8:
+            # Both brains are out of quota: wait for the window to reset instead of failing.
+            j.retries = (getattr(j, "retries", 0) or 0) + 1
+            j.not_before = _now() + 1800
+            j.status, j.pid = "queued", None
+            j.activity = "Waiting for quota, retrying at " + datetime.fromtimestamp(j.not_before).strftime("%H:%M")
+            j.save()
+            self.m.log({"event": "job-waiting", "id": j.id, "retries": j.retries})
+            if j.retries == 1:
+                self.m.notice("job", j.title, "WAITING FOR QUOTA", sub=j.activity, ttl=8)
+            _later(1805, self._pump)
+            self._push(force=True)
             return
         if result.exists():
             try:
@@ -251,7 +268,7 @@ class Jobs:
             p = subprocess.Popen([codex, "exec", "-C", str(j.dir), "-s", "workspace-write",
                                   "-c", "sandbox_workspace_write.network_access=true",
                                   "--skip-git-repo-check", "-o", str(out), "--json", prompt],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=open(j.dir / "codex.err", "w"),
                                  text=True, bufsize=1, start_new_session=True)
         except OSError:
             return False
@@ -270,6 +287,10 @@ class Jobs:
         p.wait()
         self.procs.pop(j.id, None)
         final = out.read_text() if out.exists() else ""
+        err = (j.dir / "codex.err").read_text(errors="replace") if (j.dir / "codex.err").exists() else ""
+        if p.returncode and re.search(r"usage limit|rate limit|quota|try again (in|at)", err + final, re.I):
+            self._trace(j, "note", "Codex unavailable: usage limit")
+            return None
         j.summary = spoken(final)
         return p.returncode == 0 and bool(final.strip())
 
@@ -327,10 +348,16 @@ class Jobs:
         parts = []
         for j in run:
             if j.status == "queued":
-                parts.append(f"{j.title}, waiting to start")
+                parts.append(f"{j.title}, " + (j.activity.lower() if getattr(j, "not_before", None) else "waiting to start"))
             else:
                 parts.append(f"{j.title}, {dur(_now() - j.started)} in" + (f": {j.activity.lower()}" if j.activity else ""))
         return ("I'm working on " if len(parts) == 1 else f"{len(parts)} things: ") + "; ".join(parts) + "."
+
+
+def _later(secs: float, fn):
+    t = threading.Timer(secs, fn)
+    t.daemon = True                    # never hold up MARTIN's shutdown
+    t.start()
 
 
 def dur(s: float) -> str:
