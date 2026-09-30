@@ -4,6 +4,7 @@
   martin persona list|new|use|edit       separate personas with their own voice
   martin restart [--all] [--now]   restart once MARTIN is idle (never mid-answer)
   martin transcript [-f]   the brain's step-by-step work (-f = follow live)
+  martin undo [--list]     put back the files MARTIN changed in his last turn
   martin day [refresh]     your day (calendar, emails that need you, files) from your connectors
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
@@ -195,6 +196,38 @@ async def gate_hook():
     return 0
 
 
+def checkpoint_hook():
+    """Claude Code PreToolUse hook: save what a tool is about to change (checkpoints.py).
+    Never blocks and never decides: it only prints nothing and exits 0."""
+    try:
+        from martin import checkpoints as C
+        ev = json.loads(sys.stdin.read() or "{}")
+        paths = C.paths_for_tool(ev.get("tool_name", ""), ev.get("tool_input") or {})
+        if paths:
+            C.save(paths, ev.get("tool_name", ""))
+    except Exception as e:                       # a broken checkpoint must never stop the work
+        print(f"checkpoint: {e!r}", file=sys.stderr)
+    return 0
+
+
+def undo_cmd(rest):
+    """martin undo [--list | TURN]   put back what MARTIN changed in his last turn"""
+    import datetime as dt
+    from martin import checkpoints as C
+    if rest[:1] == ["--list"]:
+        for d in C.turns()[-12:]:
+            es = C.entries(d)
+            state = "undone" if (d / "UNDONE").exists() else "      "
+            when = dt.datetime.fromtimestamp(d.stat().st_mtime).strftime("%d %b %H:%M")
+            print(f"{when}  {state}  {d.name}  {len(es)} file(s): " + ", ".join(Path(e['path']).name for e in es[:4]))
+        return 0
+    r = C.undo(rest[0] if rest else None)
+    print(C.describe(r))
+    for p in r.get("skipped", []):
+        print("  not restored:", p)
+    return 0 if r.get("ok") else 1
+
+
 def day_cmd(rest):
     """martin day [refresh]   your day from the mail/calendar/files connectors"""
     from datetime import datetime
@@ -323,6 +356,10 @@ async def main(argv):
         return await artifact_cmd(rest)
     if cmd == "day":
         return day_cmd(rest)
+    if cmd == "checkpoint-hook":
+        return checkpoint_hook()
+    if cmd == "undo":
+        return undo_cmd(rest)
     if cmd == "gate-hook":
         return await gate_hook()
     if cmd == "restart":

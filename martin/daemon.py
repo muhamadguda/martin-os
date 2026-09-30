@@ -1438,6 +1438,21 @@ class Martin:
         log({"event": "notice", "kind": kind, "title": title})
         self.push(n)
 
+    UNDO = re.compile(r"^(please )?(undo|revert|reverse|roll back|put back)( that| it| this| what you (just )?(did|changed)"
+                      r"| (the |your )?(last|latest) (change|edit|thing)s?)?( please)?$")
+
+    def undo_intent(self, text: str):
+        """"Undo that": put back the files the brain changed in its last turn (checkpoints.py)."""
+        t = re.sub(r"^(hey |ok |okay )?\w+[,:]?\s+(?=(please )?(undo|revert|reverse|roll back|put back)\b)", "",
+                   text.lower().strip(" .!?"))
+        if not self.UNDO.match(t):
+            return None
+        from martin import checkpoints as C
+        r = C.undo()
+        log({"event": "undo", "ok": r.get("ok"), "turn": r.get("turn"), "restored": len(r.get("restored", [])),
+             "removed": len(r.get("removed", []))})
+        return C.describe(r)
+
     def open_for_user(self, target: str):
         self.handle_request({"cmd": "open", "target": target})
 
@@ -1683,13 +1698,15 @@ class Martin:
                 self.locked_request(text)
             return
         with self.busy:
+            from martin import checkpoints
+            checkpoints.set_turn(f"{datetime.now():%Y%m%d-%H%M%S}-{self.exchange}")   # undo groups by turn
             self.set_state("thinking", heard=shown or text, partial="", activity="")
             t0 = time.monotonic()
             self._pending_choice = None
             switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
                 text = self._pending_choice
-            local = None if (switched or shown) else local_intent(text)
+            local = None if (switched or shown) else (self.undo_intent(text) or local_intent(text))
             label = None if (switched or local or shown) else fast_path(text)
             clip = None if (switched or local or label or shown) else self.clip.about(text)
             said = shown or text
@@ -2612,6 +2629,10 @@ class Martin:
             await asyncio.to_thread(self.due_reminders)
             await asyncio.to_thread(self.ambient.heads_up)
             self.day.tick()
+            if time.monotonic() - getattr(self, "_pruned", -1e9) > 3600:
+                self._pruned = time.monotonic()
+                from martin import checkpoints
+                await asyncio.to_thread(checkpoints.prune)
 
     async def main(self):
         self.loop = asyncio.get_running_loop()
