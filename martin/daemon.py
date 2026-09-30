@@ -1338,7 +1338,7 @@ class Martin:
 
     # ---- broadcasting (thread-safe) ----
     def snapshot(self):
-        return {"type": "state", "state": self.state, "level": round(self.level, 3), "heard": self.heard,
+        return {"type": "state", "remoteSafe": True, "remoteLocked": self.locked(), "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
                 "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"),
@@ -1707,13 +1707,15 @@ class Martin:
             print("asr error:", repr(e), flush=True)
             return ""
 
-    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown"):
+    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown", remote=False):
         """shown: what captions, logs and memory say instead of `text` (a clipboard action's
         prompt carries what you copied; that stays out of the logs)."""
         self.turn_spoken = speak
         if self.ears.capturing and self.state == "listening":
             self.ears.abort()                  # a typed/CLI request supersedes an open ear
         if self.locked():
+            if remote:
+                return  # A paired phone must never answer the voice-unlock challenge.
             with self.busy:
                 self.locked_request(text)
             return
@@ -2486,7 +2488,8 @@ class Martin:
                     self.cancel()
                 elif c == "ask" and cmd.get("text"):
                     threading.Thread(target=self.handle_text, args=(cmd["text"],),
-                                     kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False), "source": "typed"},
+                                     kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False),
+                                             "source": "phone" if cmd.get("remote") else "typed", "remote": bool(cmd.get("remote"))},
                                      daemon=True).start()
                 elif c == "set" and cmd.get("key") == "presence" and cmd.get("value") in ("adaptive", "island", "stage"):
                     self.cfg["presence"] = cmd["value"]

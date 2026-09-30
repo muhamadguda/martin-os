@@ -14,6 +14,7 @@
   martin remind <ISO time> <text>   MARTIN speaks up at that time
   martin artifact show <file.json|-> | open <id> | last | close | pin | list
   martin calibrate [--replay]   tune MARTIN's ears to your room, voice and claps
+  martin remote start|stop|status|pair|devices|revoke   paired phone companion
   martin listen            start listening (again = done talking)
   martin ask "text"        ask by text; spoken reply (add --quiet for notification only)
   martin brain claude|codex   switch MARTIN's brain (same memory and tools)
@@ -388,6 +389,9 @@ async def main(argv):
         return usage_cmd(rest)
     if cmd in {"recall", "find"}:
         return recall_cmd(rest, "files" if cmd == "find" else "memory")
+    if cmd == "remote":
+        from martin.remote import cli
+        return await asyncio.to_thread(cli, rest)
     if cmd == "persona":
         return persona_cmd(rest)
     if cmd == "name":

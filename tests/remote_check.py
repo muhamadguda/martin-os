@@ -1,0 +1,183 @@
+"""Run with the MARTIN venv: python tests/remote_check.py. No live daemon calls."""
+import concurrent.futures
+import asyncio
+import ast
+from types import SimpleNamespace
+from websockets.sync.server import serve
+import http.client
+import json
+from pathlib import Path
+import ssl
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from martin import remote
+
+
+def run():
+    with tempfile.TemporaryDirectory() as tmp:
+        server = remote.make_server('127.0.0.1', 0, tmp)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        context = ssl._create_unverified_context()
+
+        def request(path, payload=None, token=None, headers=None):
+            conn = http.client.HTTPSConnection('127.0.0.1', server.server_port, context=context, timeout=5)
+            h = dict(headers or {})
+            if token:
+                h['Cookie'] = token
+            if payload is not None:
+                h['Content-Type'] = 'application/json'
+            conn.request('POST' if payload is not None else 'GET', path,
+                         json.dumps(payload) if payload is not None else None, h)
+            response = conn.getresponse()
+            result = response.status, response.read(), response.getheader('Set-Cookie')
+            conn.close()
+            return result
+
+        try:
+            assert request('/')[0] == 200
+            assert request('/api/status')[0] == 401
+            code = server.store.pair_code()
+            status, _, cookie = request('/api/pair', {'code': code, 'name': 'Test phone'})
+            assert status == 200 and 'HttpOnly' in cookie and 'Secure' in cookie
+            cookie = cookie.split(';')[0]
+            assert request('/api/pair', {'code': code, 'name': 'Replay'})[0] == 401
+            assert request('/api/capabilities', token=cookie)[0] == 200
+            assert request('/api/command', {'cmd':'say', 'text':'no'}, cookie)[0] == 400
+            assert request('/api/command', {'cmd':'confirm_answer', 'ok':True}, cookie)[0] == 400
+            assert request('/api/command', {'cmd':'status'}, cookie, {'Origin':'https://evil.invalid'})[0] == 403
+            assert request('/api/image?path=../../secret.png', token=cookie)[0] == 404
+            assert request('/api/audio', {'audio':'fake'}, cookie)[0] == 501
+            assert request('/api/command', {'cmd':'listen'}, cookie)[0] == 200
+            assert request('/api/command', [], cookie)[0] == 400
+            state = json.loads(server.store.path.read_text())
+            assert code not in json.dumps(state) and cookie.split('=',1)[1] not in json.dumps(state)
+            assert server.store.path.stat().st_mode & 0o777 == 0o600
+            with server.store.transaction() as data:
+                del data['devices']['Test phone']
+            assert request('/api/capabilities', token=cookie)[0] == 401
+            code = server.store.pair_code()
+            def redeem(i):
+                try: return server.store.redeem(code, 'Concurrent ' + str(i))
+                except PermissionError: return None
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                assert sum(bool(x) for x in pool.map(redeem, range(4))) == 1
+            expired = server.store.pair_code()
+            with server.store.transaction() as data:
+                data['pairs'][remote.digest(expired)] = time.time() - 1
+            assert request('/api/pair', {'code':expired,'name':'Expired'})[0] == 401
+            for _ in range(12):
+                last = request('/api/status')[0]
+            assert last == 429
+            print('PASS: HTTPS shell, authentication, one-use/concurrent/expired pairing, cookie flags, hash-only storage, permissions, revocation, rate limiting, origin checks, command whitelist, image traversal, audio fallback')
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+    assert remote.command({'cmd':'ask','text':' hello ','speak':True,'remote':False}) == {'cmd':'ask','text':'hello','speak':False,'notify':False,'remote':True}
+    for bad in ('say', 'confirm_answer', 'unlock', 'listen_now', 'set', 'open', 'choose'):
+        try: remote.command({'cmd':bad})
+        except ValueError: pass
+        else: raise AssertionError(bad)
+    event = remote.public_event({'type':'state','state':'idle','remoteSafe':True,'voiceUnlock':{'secret':'x'},'lockLines':['secret'],'choice':3})
+    assert event == {'type':'state','state':'idle'}
+    assert remote.public_event({'type':'confirm','desc':'secret'}) is None
+    assert remote.public_artifact({'title':'x','blocks':[{'type':'image','src':'file:///etc/passwd'}]})['blocks'][0]['type'] == 'text'
+    print('PASS: sanitized asks, forbidden commands, unlock/confirmation fields excluded, local image confinement')
+
+
+def protocol_checks():
+    received = []
+    guarded = [True]
+    locked = [False]
+    def handler(ws):
+        ws.send(json.dumps({'type':'state', 'state':'idle', 'remoteSafe':guarded[0], 'remoteLocked':locked[0]}))
+        for raw in ws:
+            payload = json.loads(raw)
+            received.append(payload)
+            if payload['cmd'] == 'status':
+                ws.send(json.dumps({'type':'state', 'state':'thinking', 'remoteSafe':True, 'reply':'Safe reply', 'lockLines':['secret']}))
+    original = remote.DAEMON
+    with serve(handler, '127.0.0.1', 0) as daemon:
+        thread = threading.Thread(target=daemon.serve_forever, daemon=True)
+        thread.start()
+        remote.DAEMON = 'ws://127.0.0.1:' + str(daemon.socket.getsockname()[1])
+        try:
+            state = asyncio.run(remote.daemon_command({'cmd':'status'}))
+            assert state['state'] == 'thinking' and 'lockLines' not in state
+            asyncio.run(remote.daemon_command({'cmd':'ask','text':'test','speak':True}))
+            # Wait for the fake daemon to process the already-sent message.
+            for _ in range(100):
+                if len(received) >= 2: break
+                time.sleep(.01)
+            assert received[-1] == {'cmd':'ask','text':'test','speak':False,'notify':False,'remote':True}
+            for safe, lock in ((False, False), (True, True)):
+                guarded[0], locked[0] = safe, lock
+                try: asyncio.run(remote.daemon_command({'cmd':'ask','text':'never send'}))
+                except ValueError: pass
+                else: raise AssertionError('ask did not fail closed')
+            assert len(received) == 2
+            guarded[0], locked[0] = True, False
+            with tempfile.TemporaryDirectory() as tmp:
+                pcm_lengths = []
+                asr = SimpleNamespace(transcribe=lambda pcm: pcm_lengths.append(len(pcm)) or 'decoded test')
+                server = remote.make_server('127.0.0.1', 0, tmp, asr=asr)
+                worker = threading.Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                token = server.store.redeem(server.store.pair_code(), 'Stream phone')
+                headers = {'Authorization':'Bearer ' + token}
+                ctx = ssl._create_unverified_context()
+                try:
+                    conn = http.client.HTTPSConnection('127.0.0.1', server.server_port, context=ctx, timeout=5)
+                    conn.request('GET', '/api/events', headers=headers)
+                    response = conn.getresponse()
+                    assert response.status == 200
+                    assert json.loads(response.readline())['type'] == 'state'
+                    with server.store.transaction() as data:
+                        del data['devices']['Stream phone']
+                    assert response.read() == b''
+                    conn.close()
+                    token = server.store.redeem(server.store.pair_code(), 'Audio phone')
+                    if shutil.which('ffmpeg'):
+                        audio = subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=0.2',
+                                                '-c:a','libopus','-f','webm','pipe:1'],capture_output=True,check=True).stdout
+                        conn = http.client.HTTPSConnection('127.0.0.1', server.server_port, context=ctx, timeout=5)
+                        conn.request('POST','/api/audio',audio,{'Authorization':'Bearer '+token,'Content-Type':'audio/webm'})
+                        response = conn.getresponse()
+                        assert response.status == 200 and json.loads(response.read())['text'] == 'decoded test'
+                        assert 6000 <= pcm_lengths[0] <= 7000
+                        conn.close()
+                        print('PASS: real WebM/Opus decode to PCM16 with injected ASR and fake daemon')
+                    print('PASS: authenticated event stream closes after device revocation')
+                finally:
+                    server.shutdown(); server.server_close(); worker.join()
+        finally:
+            remote.DAEMON = original
+            daemon.shutdown()
+            thread.join()
+    # Exercise the real daemon method without importing/starting its heavy runtime.
+    tree = ast.parse((Path(__file__).resolve().parents[1] / 'martin/daemon.py').read_text())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'Martin')
+    fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'handle_text')
+    module = ast.Module(body=[fn], type_ignores=[])
+    namespace = {}
+    exec(compile(module, '<daemon handle_text>', 'exec'), namespace)
+    calls = []
+    fake = SimpleNamespace(ears=SimpleNamespace(capturing=False), locked=lambda:True,
+                           busy=threading.Lock(), locked_request=lambda text:calls.append(text))
+    namespace['handle_text'](fake, 'secret', remote=True)
+    assert not calls
+    namespace['handle_text'](fake, 'local challenge response')
+    assert calls == ['local challenge response']
+    hidden = remote.public_event({'type':'state','state':'idle','remoteSafe':True,'remoteLocked':True,
+                                 'heard':'secret','reply':'challenge','artifact':{'title':'private'}})
+    assert hidden['heard'] == hidden['reply'] == '' and hidden['artifact'] is None
+    print('PASS: daemon status round-trip, forced remote ask fields, old/locked daemon fails closed, actual locked-screen handler guard')
+
+
+if __name__ == '__main__':
+    run()
+    protocol_checks()
