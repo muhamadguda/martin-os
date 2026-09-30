@@ -246,15 +246,28 @@ Window {
             var w = win.wave.slice(-(win.bars - 1)); w.push(win.smooth); win.wave = w
         }
     }
-    Text {
+    // Quiet job marker. Over a conversation it is a small tab straddling the capsule's top
+    // edge (part of the frame, not floating above it); on stage it sits by the orb.
+    Item {
         objectName: "jobIndicator"
         visible: link.online && win.liveJobs.length > 0 && (win.showExchange || win.stageTaken)
-        x: win.stageTaken ? win.orbX + 24 : capsule.x + capsule.width - width - 22
-        y: win.stageTaken ? win.orbTop - 16 : capsule.y - 17
-        text: "\u{F06A9} " + win.liveJobs.length
-        color: "#22d3ee"
-        font.family: win.mono; font.pixelSize: 9; font.letterSpacing: 1
-        opacity: 0.7
+        width: jobTag.implicitWidth + (win.stageTaken ? 0 : 12); height: 14
+        x: win.stageTaken ? win.orbX + 24 : capsule.x + capsule.width - width - 34
+        y: win.stageTaken ? win.orbTop - 16 : capsule.y - height / 2
+        Rectangle {
+            anchors.fill: parent
+            visible: !win.stageTaken
+            color: "#0d1220"
+            border.color: Qt.alpha("#22d3ee", 0.45); border.width: 1
+        }
+        Text {
+            id: jobTag
+            anchors.centerIn: parent
+            text: "\u{F06A9} " + win.liveJobs.length
+            color: "#22d3ee"
+            font.family: win.mono; font.pixelSize: 9; font.letterSpacing: 1
+            opacity: win.stageTaken ? 0.7 : 0.9
+        }
     }
     // ======================================================================================
     Item {
