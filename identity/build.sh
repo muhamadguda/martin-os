@@ -44,6 +44,7 @@ python3 tools/make_konsole.py
 python3 tools/make_aurorae.py
 python3 tools/make_kvantum.py
 python3 tools/make_cursors.py
+python3 tools/make_icons.py
 [ -x "$HOME/.local/share/martin/venv/bin/python" ] && "$HOME/.local/share/martin/venv/bin/python" tools/make_sounds.py
 # Interaction sounds ride along with the deck and command center.
 for d in plasmoid-horizon/contents/ui plasmoid-launcher/contents/ui; do

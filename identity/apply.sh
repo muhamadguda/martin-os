@@ -21,6 +21,7 @@ link "$ID/lookandfeel/org.martin.os.desktop"      "$D/plasma/look-and-feel/org.m
 link "$ID/shell/org.martin.os"                    "$D/plasma/shells/org.martin.os"
 link "$ID/wallpaper/MartinOS"                     "$D/wallpapers/MartinOS"
 link "$ID/cursors/MartinOS"                       "$D/icons/MartinOS"
+link "$ID/icons/MartinOS-Icons"                   "$D/icons/MartinOS-Icons"
 link "$ID/sounds/MartinOS"                        "$D/sounds/MartinOS"
 link "$ID/konsole/MartinOS.colorscheme"           "$D/konsole/MartinOS.colorscheme"
 cp -f "$ID/konsole/MartinOS.profile"              "$D/konsole/MartinOS.profile"   # Konsole rewrites profiles
@@ -60,7 +61,8 @@ if [ -e /usr/lib/qt6/plugins/styles/libkvantum.so ] || pacman -Q kvantum >/dev/n
 else
     kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle Breeze
 fi
-kwriteconfig6 --file kdeglobals --group Icons --key Theme breeze-dark
+kwriteconfig6 --file kdeglobals --group Icons --key Theme MartinOS-Icons   # folders, places, deck apps; rest is breeze-dark
+[ -x /usr/lib/plasma-changeicons ] && /usr/lib/plasma-changeicons MartinOS-Icons >/dev/null 2>&1 || true
 kwriteconfig6 --file ksplashrc --group KSplash --key Theme org.martin.os.desktop
 kwriteconfig6 --file ksplashrc --group KSplash --key Engine KSplashQML
 kwriteconfig6 --file kdeglobals --group Sounds --key Theme MartinOS

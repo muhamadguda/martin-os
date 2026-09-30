@@ -1,10 +1,11 @@
 #!/bin/bash
-# Undo ./apply.sh: restore the latest backup of the previous look and remove the
-# lock/logout switch. The installed packages stay available in System Settings.
+# Undo ./apply.sh: restore the look from before MARTIN OS (the oldest full backup; later
+# applies and the partial panel/dock backups beside it would bring MARTIN back) and remove
+# the lock/logout switch. The installed packages stay available in System Settings.
 #   ./revert.sh [backup-dir]
 set -e
 C=${XDG_CONFIG_HOME:-$HOME/.config}
-B=${1:-$(ls -d "$C"/martin-os-backup/*/ 2>/dev/null | sort | tail -1)}
+B=${1:-$(ls -d "$C"/martin-os-backup/[0-9]*/ 2>/dev/null | sort | head -1)}
 [ -d "$B" ] || { echo "no backup found in $C/martin-os-backup"; exit 1; }
 echo "restoring $B"
 
