@@ -9,9 +9,13 @@
 // Between exchanges it is MARTIN's peripheral vision (ambient mode): the day's briefing,
 // "welcome back", battery, a reminder coming up (ambient.py, via the daemon), what's
 // playing (MPRIS, read here), and a live countdown for a reminder/timer due within 30 min.
+// Live jobs share the notice shell; answer feedback uses the same click-through chip strip.
+// Ambient priority: notice, track flash, final-minute countdown, jobs, longer countdown.
+// bin/martin-island forwards MARTIN_WS for isolated previews; the default daemon is unchanged.
 //
 // Click-through, no keyboard focus: it never gets in the way of what you're doing.
 // A layer-shell surface on the bottom edge; the capsule hangs on a tether over the orb.
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Shapes
@@ -37,7 +41,7 @@ Window {
     readonly property string display: "Inter Variable"
     readonly property string mono: "JetBrainsMono Nerd Font"
 
-    MartinLink { id: link; role: "island"; demo: Qt.application.arguments.indexOf("--demo") >= 0 }
+    MartinLink { id: link; objectName: "islandLink"; role: "island"; demo: Qt.application.arguments.indexOf("--demo") >= 0 }
 
     // ---- when to show --------------------------------------------------------------------
     // The stage holds the screen: a promoted exchange (presence only counts while active),
@@ -46,20 +50,72 @@ Window {
     readonly property bool exchange: link.online && link.active && !stageTaken
     property bool showExchange: false     // the exchange view (stays up a moment after the last word)
     onExchangeChanged: {
-        if (exchange) { linger.stop(); if (!showExchange) { wave = []; started = Date.now() } showExchange = true }
-        else linger.restart()
+        if (exchange) { linger.stop(); if (!showExchange) { wave = []; started = Date.now(); elapsed = 0 } showExchange = true }
+        else if (!feedbackVisible) linger.restart()
     }
     // After the last word, keep the answer up a moment, then fold away (or turn into the
     // ambient card if one is waiting). Promoted to the stage: fold at once.
     Timer { id: linger; interval: win.stageTaken ? 0 : 2600; onTriggered: win.showExchange = false }
 
     readonly property string ambientKind: !link.online || link.active || win.stageTaken || win.showExchange ? ""
-        : win.notice ? "notice" : win.mediaFlash ? "media" : win.countdown ? "countdown" : ""
-    readonly property bool wanted: showExchange || ambientKind !== ""
+        : win.notice ? "notice" : win.mediaFlash ? "media"
+        : win.countdown && win.left <= 60 ? "countdown" : win.displayJob ? "job" : win.countdown ? "countdown" : ""
+    readonly property bool stageJobs: link.online && stageTaken && liveJobs.length > 0
+    readonly property bool wanted: showExchange || ambientKind !== "" || stageJobs
     property real open: 0                 // 0 folded into the orb … 1 fully grown
     Behavior on open { NumberAnimation { duration: win.open < 0.5 ? 520 : 380; easing.type: win.wanted ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: 0.9 } }
     onWantedChanged: { if (wanted) { visible = true; open = 1 } else open = 0 }
     onOpenChanged: if (open <= 0.001 && !wanted) visible = false
+
+    // A stable newest-job target avoids rotating the Cancel control under the pointer.
+    readonly property var liveJobs: link.jobs.filter(j => j.status === "queued" || j.status === "running")
+        .slice().sort((a, b) => b.created - a.created || String(a.id).localeCompare(String(b.id)))
+    readonly property var currentJob: liveJobs.length ? liveJobs[0] : null
+    property var displayJob: null
+    property string cancelRef: ""
+    property string cancellingRef: ""
+    onCurrentJobChanged: {
+        if (currentJob) { jobGrace.stop(); displayJob = currentJob }
+        else jobGrace.restart()
+        if (!currentJob || currentJob.id !== cancelRef) cancelRef = ""
+        if (!liveJobs.some(j => j.id === cancellingRef)) cancellingRef = ""
+    }
+    // Jobs and DONE notices arrive separately. Keep the shell open across that small gap.
+    Timer { id: jobGrace; interval: 900; onTriggered: win.displayJob = null }
+    Timer { id: cancelClock; interval: 3000; onTriggered: win.cancelRef = "" }
+
+    property bool answerPending: false
+    property bool feedbackVisible: false
+    property string feedbackAck: ""
+    Connections {
+        target: link
+        function onStateReceived() {
+            if (link.active) {
+                win.answerPending = true
+                win.feedbackVisible = false
+                win.feedbackAck = ""
+                feedbackClock.stop(); ackClock.stop()
+            } else if (win.answerPending && link.state === "idle") {
+                win.answerPending = false
+                if (link.reply && win.showExchange && !win.stageTaken) {
+                    linger.stop()
+                    win.feedbackVisible = true
+                    feedbackClock.restart()
+                }
+            } else if (!link.online || link.state === "offline") win.endFeedback()
+        }
+    }
+    function endFeedback() {
+        feedbackVisible = false; feedbackAck = ""; feedbackClock.stop(); ackClock.stop()
+        if (!exchange) linger.restart()
+    }
+    Connections { target: link; function onOnlineChanged() { if (!link.online) { win.answerPending = false; win.endFeedback() } } }
+    onStageTakenChanged: if (stageTaken) { endFeedback(); showExchange = false }
+    Timer {
+        id: feedbackClock; interval: 8000
+        onTriggered: { if (win.chipHover >= 0) restart(); else win.endFeedback() }
+    }
+    Timer { id: ackClock; interval: 550; onTriggered: win.endFeedback() }
 
     // ---- ambient: notices from the daemon, one at a time --------------------------------
     property var notice: null
@@ -105,13 +161,20 @@ Window {
 
     // ---- ambient: countdown to the next reminder/timer within 30 minutes ----------------
     property double nowS: Date.now() / 1000
-    Timer { interval: 1000; repeat: true; running: true; onTriggered: win.nowS = Date.now() / 1000 }
+    Timer {
+        interval: 1000; repeat: true; triggeredOnStart: true; running: win.visible || !!link.upcoming
+        onTriggered: { win.nowS = Date.now() / 1000; win.elapsed = Math.floor(win.nowS - win.started / 1000) }
+    }
     readonly property real left: link.upcoming ? link.upcoming.at - nowS : -1
     readonly property bool countdown: left > 0 && left <= 1800
     // Compact after a few seconds (just the ring and the time); full again in the last minute.
     property bool settledCountdown: false
     readonly property bool compact: ambientKind === "countdown" && settledCountdown && left > 60
-    onAmbientKindChanged: { settledCountdown = false; if (ambientKind === "countdown") compactTimer.restart() }
+    onAmbientKindChanged: {
+        settledCountdown = false
+        if (ambientKind === "countdown") compactTimer.restart()
+        if (ambientKind !== "job") { cancelRef = ""; cancelClock.stop() }
+    }
     Timer { id: compactTimer; interval: 8000; onTriggered: win.settledCountdown = true }
     function mmss(t) { t = Math.max(0, Math.round(t)); var m = Math.floor(t / 60), s2 = t % 60; return (m < 10 ? "0" : "") + m + ":" + (s2 < 10 ? "0" : "") + s2 }
 
@@ -123,7 +186,6 @@ Window {
     Behavior on edge { ColorAnimation { duration: 400 } }
     property double started: 0
     property int elapsed: 0
-    Timer { interval: 250; repeat: true; running: win.visible; onTriggered: win.elapsed = Math.floor((Date.now() - win.started) / 1000) }
 
     // ---- palette: the orb's, so orb, deck and Island agree -------------------------------
     readonly property var tint: ({
@@ -184,12 +246,23 @@ Window {
             var w = win.wave.slice(-(win.bars - 1)); w.push(win.smooth); win.wave = w
         }
     }
+    Text {
+        objectName: "jobIndicator"
+        visible: link.online && win.liveJobs.length > 0 && (win.showExchange || win.stageTaken)
+        x: win.stageTaken ? win.orbX + 24 : capsule.x + capsule.width - width - 22
+        y: win.stageTaken ? win.orbTop - 16 : capsule.y - 17
+        text: "\u{F06A9} " + win.liveJobs.length
+        color: "#22d3ee"
+        font.family: win.mono; font.pixelSize: 9; font.letterSpacing: 1
+        opacity: 0.7
+    }
     // ======================================================================================
     Item {
         id: capsule
         // Grown size, then scaled by `open` out of the orb (width first, then height).
         property real fullW: win.showExchange ? 560 : win.compact ? 150 : 460
         readonly property real fullH: (win.showExchange ? content.implicitHeight : amb.implicitHeight) + 30
+            + (chipRow.visible ? chipRow.height + 8 : 0)
         Behavior on fullW { enabled: win.open >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         readonly property real grow: Math.max(0, Math.min(1, win.open))
         width: win.orbW + (fullW - win.orbW) * Math.min(1, grow * 1.25)
@@ -198,7 +271,7 @@ Window {
         x: Math.max(12, Math.min(win.width - width - 12, win.orbX - width / 2))
         y: win.orbTop - win.tether - height
         opacity: Math.min(1, grow * 2)
-        visible: grow > 0.001
+        visible: grow > 0.001 && !win.stageTaken
         readonly property real ch: 14         // chamfer: the deck's language
 
         // glass body
@@ -248,6 +321,14 @@ Window {
                 GradientStop { position: 0.5; color: Qt.alpha(win.showExchange ? win.t3 : win.edge, Math.min(1, 0.55 + win.smooth * 1.2)) }
                 GradientStop { position: 1; color: Qt.alpha(win.edge, 0.0) }
             }
+        }
+        Rectangle {
+            visible: win.ambientKind === "job"
+            x: capsule.ch + (capsule.width - 2 * capsule.ch - width) * ((Math.floor(win.nowS) % 5) / 4)
+            y: capsule.height - 1
+            width: 48; height: 1
+            color: Qt.alpha(win.edge, 0.45)
+            Behavior on x { enabled: win.ambientKind === "job"; NumberAnimation { duration: 350; easing.type: Easing.InOutSine } }
         }
         // tether: a thread of light down to the orb's socket
         Rectangle {
@@ -445,7 +526,7 @@ Window {
             width: capsule.fullW - 40
             implicitHeight: win.compact ? 44 : Math.max(44, textCol.implicitHeight)
             visible: !win.showExchange
-            opacity: Math.max(0, (win.open - 0.55) / 0.45)
+            opacity: reveal * Math.max(0, (win.open - 0.55) / 0.45)
             readonly property color tint: win.edge
             // What to show (kept while folding away, so the card doesn't go blank mid-fold).
             property var n: null
@@ -455,21 +536,29 @@ Window {
                 function onAmbientKindChanged() { if (win.ambientKind) amb.refresh() }
                 function onNoticeChanged() { if (win.ambientKind === "notice") amb.refresh() }
             }
-            function refresh() { kind = win.ambientKind; n = win.notice }
+            property real reveal: 1
+            NumberAnimation { id: ambientReveal; target: amb; property: "reveal"; from: 0.55; to: 1; duration: 260 }
+            function refresh() {
+                if (kind !== win.ambientKind) ambientReveal.restart()
+                kind = win.ambientKind; n = win.notice
+            }
 
-            readonly property string tag: kind === "media" ? "NOW PLAYING"
+            readonly property string tag: kind === "job" ? "BACKGROUND · " + Math.max(1, win.liveJobs.length) + (win.liveJobs.length > 1 ? " JOBS" : " JOB")
+                : kind === "media" ? "NOW PLAYING"
                 : kind === "countdown" ? "COMING UP"
                 : !n ? "" : n.kind === "clip" ? "COPIED · " + (n.tag || "")
                 : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER", job: "BACKGROUND JOB",
                               battery: "POWER", power: "POWER" })[n.kind] || "NOTICE"
-            readonly property string title: kind === "media" ? (win.player ? win.player.track : "")
+            readonly property string title: kind === "job" ? (win.displayJob ? win.displayJob.title : "")
+                : kind === "media" ? (win.player ? win.player.track : "")
                 : kind === "countdown" ? (link.upcoming ? link.upcoming.text : "") : n ? n.title : ""
-            readonly property string body: kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
+            readonly property string body: kind === "job" ? (win.displayJob ? win.displayJob.activity || (win.displayJob.status === "queued" ? "Queued" : "Working") : "")
+                : kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
                 : kind === "countdown" ? "" : n ? (n.sub || "") : ""
             readonly property string meta: kind === "notice" && n ? (n.body || "") : ""
             readonly property string swatch: kind === "notice" && n && n.swatch ? n.swatch : ""
             readonly property var actions: kind === "notice" && n && n.actions ? n.actions : []
-            readonly property string glyph: kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
+            readonly property string glyph: kind === "job" ? "\u{F06A9}" : kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
                 : n.kind === "clip" ? (n.glyph || "\u{F014C}")
                 : ({ brief: "\u{F0599}", welcome: "\u{F0004}", soon: "\u{F0020}", battery: "\u{F008E}", job: "\u{F06A9}",
                      power: "\u{F0084}" })[n.kind] || "\u{F02FC}"
@@ -555,46 +644,7 @@ Window {
                     color: "#8b95ad"
                     text: amb.body
                 }
-                // clipboard card: what MARTIN can do with it (clicks land on `chipHit`)
-                Item { width: 1; height: 6; visible: chipRow.visible }
-                Row {
-                    id: chipRow
-                    visible: amb.actions.length > 0
-                    spacing: 6
-                    Repeater {
-                        id: chipRep
-                        model: amb.actions.concat([{ id: "", label: "\u2715" }])   // last one dismisses
-                        Item {
-                            required property var modelData
-                            required property int index
-                            readonly property bool hot: win.chipHover === index
-                            width: chipText.implicitWidth + 22; height: 24
-                            Shape {     // a chamfered chip, like the deck's controls
-                                anchors.fill: parent
-                                preferredRendererType: Shape.CurveRenderer
-                                ShapePath {
-                                    strokeWidth: 1
-                                    strokeColor: Qt.alpha(amb.tint, hot ? 0.95 : 0.4)
-                                    fillColor: Qt.alpha(amb.tint, hot ? 0.22 : 0.06)
-                                    startX: 6; startY: 0
-                                    PathLine { x: width; y: 0 }
-                                    PathLine { x: width; y: height - 6 }
-                                    PathLine { x: width - 6; y: height }
-                                    PathLine { x: 0; y: height }
-                                    PathLine { x: 0; y: 6 }
-                                    PathLine { x: 6; y: 0 }
-                                }
-                            }
-                            Text {
-                                id: chipText
-                                anchors.centerIn: parent
-                                font.family: win.mono; font.pixelSize: 9; font.letterSpacing: 1.5
-                                color: hot ? "#ffffff" : Qt.alpha(amb.tint, 0.95)
-                                text: modelData.id ? modelData.label.toUpperCase() : modelData.label
-                            }
-                        }
-                    }
-                }
+
             }
 
             // right side: countdown readout, media progress, battery level
@@ -602,14 +652,14 @@ Window {
                 id: side
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: amb.kind === "countdown" ? 64 : amb.kind === "media" || (amb.n && amb.n.value !== null && amb.n.value !== undefined) ? 56 : 0
+                width: amb.kind === "job" ? 48 : amb.kind === "countdown" ? 64 : amb.kind === "media" || (amb.n && amb.n.value !== null && amb.n.value !== undefined) ? 56 : 0
                 height: 30
                 Text {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    visible: amb.kind === "countdown"
-                    font.family: win.mono; font.pixelSize: 18; font.weight: Font.Medium
+                    visible: amb.kind === "countdown" || amb.kind === "job"
+                    font.family: win.mono; font.pixelSize: amb.kind === "job" ? 10 : 18; font.weight: Font.Medium
                     color: amb.tint
-                    text: win.mmss(win.left)
+                    text: amb.kind === "job" ? win.mmss(win.nowS - (win.displayJob ? win.displayJob.started || win.displayJob.created : win.nowS)) : win.mmss(win.left)
                 }
                 Row {       // segmented bar: media position or battery level
                     id: bar
@@ -630,14 +680,83 @@ Window {
                 }
             }
         }
+            Row {
+            id: chipRow
+            objectName: "chipRow"
+            x: win.showExchange ? (capsule.width - width) / 2 : 78
+            y: (win.showExchange ? content.implicitHeight : amb.implicitHeight) + 23
+            opacity: win.feedbackAck ? 0.6 : Math.max(0, (win.open - 0.55) / 0.45)
+            scale: win.feedbackAck ? 0.94 : 1
+            Behavior on scale { NumberAnimation { duration: 180 } }
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            visible: win.chipActions.length > 0
+            spacing: 6
+            Repeater {
+                id: chipRep
+                model: win.chipActions
+                Item {
+                    id: chip
+                    required property var modelData
+                    required property int index
+                    readonly property bool hot: win.chipHover === index
+                    width: chipText.implicitWidth + 22; height: 24
+                    Shape {     // a chamfered chip, like the deck's controls
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            strokeWidth: 1
+                            strokeColor: Qt.alpha(win.edge, chip.hot ? 0.95 : 0.4)
+                            fillColor: Qt.alpha(win.edge, chip.hot ? 0.22 : 0.06)
+                            startX: 6; startY: 0
+                            PathLine { x: chip.width; y: 0 }
+                            PathLine { x: chip.width; y: chip.height - 6 }
+                            PathLine { x: chip.width - 6; y: chip.height }
+                            PathLine { x: 0; y: chip.height }
+                            PathLine { x: 0; y: 6 }
+                            PathLine { x: 6; y: 0 }
+                        }
+                    }
+                    Text {
+                        id: chipText
+                        anchors.centerIn: parent
+                        font.family: win.mono; font.pixelSize: win.feedbackVisible && !win.feedbackAck ? 11 : 9; font.letterSpacing: 1.5
+                        color: chip.hot ? "#ffffff" : Qt.alpha(win.edge, 0.95)
+                        text: chip.modelData.id ? chip.modelData.label.toUpperCase() : chip.modelData.label
+                    }
+                }
+            }
+        }
     }
 
-    // ---- clickable strip over the clipboard card's chips --------------------------------
-    // The Island itself is click-through; this small layer surface covers only the chips,
-    // and only while a clipboard card is fully open.
+    // One visual strip and one input surface serve notices, jobs and answer feedback.
     property int chipHover: -1
-    readonly property bool chipsLive: ambientKind === "notice" && !!notice && (notice.kind === "clip" || notice.kind === "job")
-                                      && open >= 1 && amb.actions.length > 0
+    readonly property var chipActions: showExchange && feedbackVisible && !link.active && !stageTaken
+        ? feedbackAck ? [{ id: "ack", label: "\u2713 THANK YOU" }]
+                      : [{ id: "positive", label: "\u{F0513}" }, { id: "negative", label: "\u{F0511}" }]
+        : ambientKind === "job" && currentJob
+          ? [{ id: "cancel", label: cancellingRef === currentJob.id ? "Cancelling…" : cancelRef === currentJob.id ? "Cancel?" : "Cancel" }]
+        : ambientKind === "notice" && notice && (notice.kind === "clip" || notice.kind === "job") && amb.actions.length
+          ? amb.actions.concat([{ id: "", label: "\u2715" }]) : []
+    readonly property bool chipsLive: link.online && open >= 1 && chipActions.length > 0 && !feedbackAck
+        && !(ambientKind === "job" && currentJob && cancellingRef === currentJob.id)
+    function activateChip(i) {
+        if (!chipsLive || i < 0 || i >= chipActions.length) return
+        var a = chipActions[i]
+        if (showExchange && feedbackVisible) {
+            link.send({ cmd: "feedback", kind: a.id })
+            feedbackAck = a.id; feedbackClock.stop(); ackClock.restart()
+        } else if (ambientKind === "job" && currentJob) {
+            if (cancelRef === currentJob.id && cancelClock.running) {
+                link.send({ cmd: "job", action: "cancel", ref: cancelRef })
+                cancellingRef = cancelRef
+                cancelRef = ""; cancelClock.stop()
+            } else { cancelRef = currentJob.id; cancelClock.restart() }
+        } else if (ambientKind === "notice" && notice) {
+            if (a.id) link.send(notice.kind === "clip" ? { cmd: "clip", action: a.id }
+                : { cmd: "chip", kind: notice.kind, action: a.id })
+            dismissNotice()
+        }
+    }
     function chipAt(x) {
         for (var i = 0; i < chipRep.count; i++) {
             var c = chipRep.itemAt(i)
@@ -647,9 +766,14 @@ Window {
     }
     Window {
         id: chipHit
+        objectName: "chipHit"
+        // A layer surface owns its visibility; parent hide/show must not suppress its input.
+        transientParent: null
         color: "transparent"
         flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
-        visible: win.chipsLive && width > 1
+        // chipsLive already requires a nonempty model. Row width settles on the next polish;
+        // gating visibility on that transient width can strand the input window hidden.
+        visible: win.chipsLive
         width: Math.max(1, chipRow.width); height: Math.max(1, chipRow.height)
         property real mx: 0
         property real mb: 0
@@ -659,27 +783,26 @@ Window {
         LS.Window.exclusionZone: -1
         LS.Window.scope: "martin-island-chips"
         LS.Window.activateOnShow: false
-        LS.Window.margins: Qt.rect(mx, 0, 0, mb)      // -> QMargins(left, 0, left, bottom)
+        // qmllint disable incompatible-type
+        LS.Window.margins: Qt.rect(mx, 0, 0, mb)      // LayerShellQt accepts QRectF as QMargins.
+        // qmllint enable incompatible-type
         function place() {
             var p = chipRow.mapToItem(null, 0, 0)
             mx = Math.round(p.x); mb = Math.round(win.height - p.y - chipRow.height)
         }
-        Timer { interval: 200; repeat: true; triggeredOnStart: true; running: win.chipsLive; onTriggered: chipHit.place() }
-        onVisibleChanged: if (!visible) win.chipHover = -1
+        // Reposition after content/width transitions, then only once a second while live.
+        // The body animates independently; no geometry callback runs JS every frame.
+        Timer { interval: 1000; repeat: true; running: win.chipsLive; onTriggered: chipHit.place() }
+        Timer { id: chipPlace; interval: 400; onTriggered: chipHit.place() }
+        Connections { target: win; function onChipActionsChanged() { Qt.callLater(chipHit.place); chipPlace.restart() } }
+        onVisibleChanged: { if (!visible) win.chipHover = -1; else Qt.callLater(place) }
         MouseArea {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: win.chipHover >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
             onPositionChanged: (m) => win.chipHover = win.chipAt(m.x)
             onExited: win.chipHover = -1
-            onClicked: (m) => {
-                var i = win.chipAt(m.x)
-                if (i < 0) return
-                var a = chipRep.itemAt(i).modelData
-                if (a.id) link.send(win.notice.kind === "clip" ? { cmd: "clip", action: a.id }
-                                                               : { cmd: "chip", kind: win.notice.kind, action: a.id })
-                win.dismissNotice()
-            }
+            onClicked: (m) => win.activateChip(win.chipAt(m.x))
         }
     }
 }

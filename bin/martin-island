@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep qml's environment override explicit (QML itself has no getenv API).
+exec /usr/lib/qt6/bin/qml "$(dirname "$(readlink -f "$0")")/../qml/Island.qml" -- "--martin-ws=${MARTIN_WS:-ws://127.0.0.1:47800}" "$@"
