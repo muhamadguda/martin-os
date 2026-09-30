@@ -2041,8 +2041,15 @@ class Martin:
             return False
 
     def _confirm_by_voice(self, desc):
-        short = desc.split(" (")[0]
-        question = f"Before I {short}, should I go ahead?"
+        short = desc.split(" (")[0]                 # never read the raw command aloud
+        warn = ""
+        if short.startswith("Careful:"):
+            warn, _, short = short.partition(". ")
+            warn += ". "
+        if short.startswith("A background job wants to"):
+            question = f"{warn}{short}. Should I let it?"
+        else:
+            question = f"{warn}Before I {short}, should I go ahead?"
         ev = threading.Event()
         self.confirm_pending = {"event": ev, "ok": False, "desc": desc}
         self.reply = question

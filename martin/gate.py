@@ -27,7 +27,7 @@ RISKY_SHELL = [
     (r"\bcurl\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|\s--data\b|\s-d\s|\s-F\s|--upload-file|-T\s)"
      r"|\bwget\b[^|;&]*--post", "send data to a website"),
     (r"\b(ssh|scp|rsync|sftp)\b[^|;&]*\w+@|\brsync\b[^|;&]*::", "connect to or copy to another machine"),
-    (r"\b(sendmail|mailx?|msmtp|mutt)\b", "send an email"),
+    (r"(^|[;&|]\s*|\b(sudo|xargs|env|nohup|exec)\s+)(sendmail|mailx?|msmtp|mutt)\b", "send an email"),
     (r"\bsudo\b", "run a command with administrator rights"),
     (r"(^|[;&|]\s*)>\s*/dev/sd|\b(mv|cp)\b[^|;&]*\s/(etc|usr|boot)/", "change system files"),
 ]
@@ -39,8 +39,34 @@ RISKY_TOOL = re.compile(r"(send|reply|forward|delete|remove|trash|share|post|pub
 SAFE_DELETE_ROOTS = ("/tmp/", "~/Martin/artifacts/", "~/Martin/outputs/")
 
 
+HEREDOC = re.compile(r"(\S+)?[^\n]*?<<-?\s*(['\"]?)(\w+)\2[^\n]*\n")
+SHELLS = re.compile(r"(^|[;&|(]\s*|\s)(ba|z|da|k)?sh(\s|$)|\bssh\b")
+
+
+def strip_heredocs(cmd: str) -> str:
+    """Drop heredoc bodies fed to anything but a shell: `python3 - <<EOF` code and
+    `cat > file <<EOF` contents are data for another program, not shell commands, and
+    matching words inside them ("mail", "rm") made false alarms. A body fed to bash/sh/ssh
+    is shell, so it stays."""
+    out, pos = [], 0
+    while True:
+        m = HEREDOC.search(cmd, pos)
+        if not m:
+            out.append(cmd[pos:])
+            return "".join(out)
+        line_start = cmd.rfind("\n", 0, m.start()) + 1
+        head = cmd[line_start:m.end()]
+        end = re.compile(r"^\t*" + re.escape(m.group(3)) + r"\s*$", re.M).search(cmd, m.end())
+        body_end = end.start() if end else len(cmd)
+        out.append(cmd[pos:m.end()])
+        if SHELLS.search(head.split("<<")[0]):
+            out.append(cmd[m.end():body_end])
+        pos = body_end
+
+
 def classify_shell(cmd: str) -> str | None:
     """Return a spoken description if the shell command needs confirmation, else None."""
+    cmd = strip_heredocs(cmd)
     # Normalise wrappers so they can't hide a command: bash -lc '…', "…", `…`, $(…),
     # and absolute paths like /usr/bin/rm.
     c = re.sub(r"[\"'`()$]", " ", cmd)
