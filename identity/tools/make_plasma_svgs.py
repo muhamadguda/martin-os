@@ -243,6 +243,43 @@ def only_margins(doc, prefix, margins):
     doc.y += 40
 
 
+def slider(doc):
+    """widgets/slider: hairline groove, cyan fill up to the handle, and the diamond handle of
+    MARTIN's Kvantum sliders (the Island's tether). Filled shapes only, no strokes, so nothing
+    bleeds past an element's box when Plasma scales it."""
+    b, S, c = 2, 18, 9
+    oy = doc.y + 10
+
+    def el(name, body, x, y, w, h):
+        doc.add(f'<g id="{name}" transform="translate({x},{y})">{box(name, 0, 0, w, h)}{body}</g>')
+
+    # nine-slice grooves: every piece is a plain filled square, so thickness = 2 * b = 4 px
+    for n, (prefix, fill) in enumerate([("groove", (TEXT, 0.16)), ("groove-highlight", (ACC, 0.95))]):
+        x0 = 10 + n * 40
+        cells = {"topleft": (0, 0), "top": (b, 0), "topright": (2 * b, 0), "left": (0, b), "center": (b, b),
+                 "right": (2 * b, b), "bottomleft": (0, 2 * b), "bottom": (b, 2 * b), "bottomright": (2 * b, 2 * b)}
+        for part, (x, y) in cells.items():
+            el(f"{prefix}-{part}", f'<rect width="{b}" height="{b}" {paint(*fill)}/>', x0 + x, oy + y, b, b)
+    for n, (pre, (ring, rop), (face, fop), halo) in enumerate([
+            ("handle", (ACC, 1.0), (BG, 1.0), None),
+            ("hover", (ACC, 1.0), (ACC, 0.22), None),
+            ("focus", (ACC, 1.0), (BG, 1.0), (ACC, 0.30)),
+            ("shadow", (None, 0), (None, 0), None)]):
+        body = ""
+        if halo:          # a faint outer diamond for keyboard focus
+            body += f'<path d="M{c},-2 L{S + 2},{c} L{c},{S + 2} L-2,{c} Z" {paint(*halo)}/>'
+        if ring:
+            body += (f'<path d="M{c},1 L{S - 1},{c} L{c},{S - 1} L1,{c} Z" {paint(ring, rop)}/>'
+                     f'<path d="M{c},3.2 L{S - 3.2},{c} L{c},{S - 3.2} L3.2,{c} Z" {paint(BG, 1.0)}/>')
+            if fop:
+                body += f'<path d="M{c},3.2 L{S - 3.2},{c} L{c},{S - 3.2} L3.2,{c} Z" {paint(face, fop)}/>'
+            body += f'<path d="M{c},{c - 2.2} L{c + 2.2},{c} L{c},{c + 2.2} L{c - 2.2},{c} Z" {paint(ACC, 1.0)}/>'
+        for k, orient in enumerate(("horizontal", "vertical")):
+            el(f"{orient}-slider-{pre}", body, 120 + n * 50, oy + k * 26, S, S)
+    el("hint-handle-size", "", 340, oy, S, S)
+    doc.y += 70
+
+
 def build():
     BR = lambda op, ln=10, w=1.5: ((ACC, op), ln, w)
     for flavour, alpha in [("", 0.93), ("translucent/", 0.90), ("opaque/", 1.0), ("solid/", 1.0)]:
@@ -312,6 +349,10 @@ def build():
     frame(d, "focus", r=2, b=7, fill=(None, 0), rim=(ACC, 0.85), top=(ACC, 0.85), margins=(8, 5, 8, 5),
           mask=False, brackets=((ACC, 1.0), 5, 1.3))
     d.write("widgets/lineedit.svg")
+
+    d = Doc()   # sliders (volume, brightness, ...)
+    slider(d)
+    d.write("widgets/slider.svg")
 
     print("plasma style svgs ok ->", OUT)
 
