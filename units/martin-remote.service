@@ -1,0 +1,22 @@
+[Unit]
+Description=MARTIN paired phone companion (HTTPS)
+After=network.target martin.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/src/martin
+Environment=PYTHONPATH=%h/src/martin
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/.local/share/martin/venv/bin/python -m martin.remote serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.config/martin
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=default.target
