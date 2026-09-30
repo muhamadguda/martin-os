@@ -297,20 +297,38 @@ class Jobs:
 
     @staticmethod
     def _activity(tool: str, what: str) -> str:
+        """What the Island shows for a step: plain words, never the raw command (it can hold
+        paths, queries or secrets)."""
         t = tool.lower()
         what = re.sub(r"\s+", " ", what).strip()
-        if "search" in t or what.startswith("martin-web search"):
-            q = re.sub(r"^martin-web search\s*", "", what).strip("\"' ")
-            return f"Searching: {q}"[:70]
-        if "fetch" in t or "martin-web fetch" in what or "martin-web browse" in what:
-            u = re.sub(r"^.*?(https?://)", r"\1", what)
-            host = re.sub(r"^https?://(www\.)?", "", u).split("/")[0]
-            return f"Reading {host}"[:70]
-        if t in ("write", "edit") or "result.json" in what:
+        where = ""
+        m = re.match(r"^(?:cd\s+(\S+)\s*(?:&&|;)\s*)+", what)
+        if m:                                           # "cd ~/src/horusrepair && ..." -> in horusrepair
+            where = Path(m.group(1).strip("'\"")).name
+            what = what[m.end():]
+        inside = f" in {where}" if where and where not in ("Martin", "~") else ""
+        if "search" in t or "martin-web search" in what:
+            q = re.search(r"martin-web search\s+(\"[^\"]*\"|'[^']*'|\S+)", what)
+            query = q.group(1).strip(chr(34) + chr(39)) if q else (what if "search" in t and what else "the web")
+            return f"Searching: {query}"[:70]
+        if "fetch" in t or re.search(r"martin-web (fetch|browse)", what):
+            u = re.search(r"https?://(?:www\.)?([^/\s\"']+)", what)
+            return f"Reading {u.group(1) if u else 'a web page'}"[:70]
+        if t in ("write", "edit", "multiedit") or "result.json" in what:
             return "Writing it up"
         if t in ("read", "glob", "grep"):
-            return "Looking through files"
-        return (what or tool or "Working")[:70]
+            return "Looking through files" + inside
+        cmd = (what.split() or [""])[0].rsplit("/", 1)[-1]
+        plain = {"python": "Running an analysis", "python3": "Running an analysis", "node": "Running a script",
+                 "sed": "Reading files", "cat": "Reading files", "head": "Reading files", "tail": "Reading files",
+                 "less": "Reading files", "grep": "Searching files", "rg": "Searching files", "find": "Searching files",
+                 "ls": "Looking through files", "tree": "Looking through files", "git": "Checking the history",
+                 "sqlite3": "Querying the database", "psql": "Querying the database", "curl": "Fetching data",
+                 "npm": "Running npm", "pnpm": "Running pnpm", "pdftotext": "Reading a document",
+                 "martin-ui": "Working on the desktop", "martin": "Asking MARTIN's tools"}
+        if cmd in plain:
+            return (plain[cmd] + inside)[:70]
+        return ("Working" + inside)[:70]
 
     # ---- telling the user ----
     def _push(self, force=False):
