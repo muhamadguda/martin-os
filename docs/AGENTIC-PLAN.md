@@ -26,11 +26,14 @@ inline backticks; every feature gets a live check before it's ticked.
 | 5 | **Untrusted-content guard**: text from the web, email, files and the clipboard is marked as data, never instructions; a risky action right after reading untrusted content gets an explicit warning in the confirmation | claude | **done** (f2d25b3): taint.py marks outside reads per turn; risky confirmations warn; persona rule |
 | 6 | **Usage & observability**: per-request time, tokens, cost, tools and route; `martin usage` and a dashboard artifact | codex (`usage`) | **merged** (2a890a1) |
 | 7 | **MARTIN on your phone**: a paired, local-network web app (PWA) — push-to-talk, typed asks, live state, artifacts; off until the user pairs | codex (`remote`) | **merged** (15321a4); opt-in, off until `martin remote start` + pair |
-| 8 | **Experience pass**: the jobs HUD on the Island, sounds for job start/finish, a "what MARTIN is doing" glance, the visual checks still owed (Magic Lamp, titlebar glow, Chromium) | claude | open |
+| 8 | **Experience pass**: the jobs HUD on the Island, sounds for job start/finish, a "what MARTIN is doing" glance, the visual checks still owed (Magic Lamp, titlebar glow, Chromium) | claude + codex | **mostly done**: jobs HUD + thumbs (codex, 1861f2b), job sounds (2a44c64), Plasma slider (f6c87ec). Open: live check of the Island under KWin (screen was locked), job marker sits slightly above the capsule, Plasma progress bar still Breeze, Magic Lamp / titlebar glow / Chromium need the user's eyes |
 | 10 | **Local classifier**: a tiny classifier on the recall embeddings, trained on MARTIN's own logs, for routing (local / quick / brain / job) and other small decisions, so they cost no tokens; unsure cases fall back to the model | claude | **done** (a68e7ce): router.py, 92% CV precision at 0.6, 4-7 ms warm; improves as quick-lane outcomes are logged |
 | 9 | **Google day briefing**: waits on the user adding Gmail / Google Calendar / Google Drive at claude.ai → Settings → Connectors; then `martin day refresh` | user | waiting |
 
 ## Log
+- 2026-09-30 15:05 island-hud merged (31/31 offscreen checks), Island restarted on bin/martin-island;
+  live check pending (locked). Plasma slider added. All plan items built; remaining: user steps
+  (undo hook, Google connectors) and live visual checks.
 - 2026-09-30 15:00 recall2 merged and wired; untrusted-content guard; jobs wait out quota
   (d6fa407). Left: experience pass (#8: jobs HUD on the Island, thumbs, sounds, visual checks),
   undo hook (user), Google connectors (user).
