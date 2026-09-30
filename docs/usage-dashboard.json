@@ -1,0 +1,197 @@
+{
+  "title": "MARTIN usage",
+  "subtitle": "2026-09-24 → 2026-09-30",
+  "blocks": [
+    {
+      "type": "text",
+      "text": "216 requests · voice 0 · typed 0 · internal 0 · unknown 216\nRecorded brain failures unknown · interrupted unknown · request timeouts unknown (0/216 observed)"
+    },
+    {
+      "type": "chart",
+      "kind": "bar",
+      "title": "Requests per day",
+      "unit": "requests",
+      "labels": [
+        "2026-09-24",
+        "2026-09-25",
+        "2026-09-26",
+        "2026-09-27",
+        "2026-09-28",
+        "2026-09-29",
+        "2026-09-30"
+      ],
+      "series": [
+        {
+          "name": "Requests",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            160,
+            22,
+            34
+          ]
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Routes"
+    },
+    {
+      "type": "table",
+      "columns": [
+        "Route",
+        "Requests",
+        "Median",
+        "P90",
+        "Timed"
+      ],
+      "rows": [
+        [
+          "brain",
+          "196",
+          "9.27s",
+          "54.45s",
+          "196"
+        ],
+        [
+          "quick",
+          "8",
+          "1.94s",
+          "2.57s",
+          "8"
+        ],
+        [
+          "brain-switch",
+          "6",
+          "0.00s",
+          "0.00s",
+          "6"
+        ],
+        [
+          "local",
+          "5",
+          "0.00s",
+          "0.01s",
+          "5"
+        ],
+        [
+          "fast",
+          "1",
+          "0.06s",
+          "0.06s",
+          "1"
+        ]
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Brain turns"
+    },
+    {
+      "type": "table",
+      "columns": [
+        "Brain",
+        "Turns",
+        "Input",
+        "Output",
+        "Cache read",
+        "Cache write",
+        "USD",
+        "Tokens known",
+        "Cost known"
+      ],
+      "rows": []
+    },
+    {
+      "type": "text",
+      "text": "Top tools (transcript calls)"
+    },
+    {
+      "type": "table",
+      "columns": [
+        "Tool",
+        "Calls"
+      ],
+      "rows": [
+        [
+          "Shell",
+          "197"
+        ],
+        [
+          "Bash",
+          "51"
+        ],
+        [
+          "webSearch",
+          "14"
+        ],
+        [
+          "fileChange",
+          "6"
+        ],
+        [
+          "Write",
+          "5"
+        ],
+        [
+          "mcpToolCall",
+          "5"
+        ],
+        [
+          "ToolSearch",
+          "2"
+        ],
+        [
+          "WebSearch",
+          "1"
+        ]
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Slowest requests"
+    },
+    {
+      "type": "table",
+      "columns": [
+        "Time",
+        "Route",
+        "Latency"
+      ],
+      "rows": [
+        [
+          "2026-09-28T04:07:37",
+          "brain",
+          "443.91s"
+        ],
+        [
+          "2026-09-28T23:09:10",
+          "brain",
+          "360.06s"
+        ],
+        [
+          "2026-09-29T16:54:00",
+          "brain",
+          "349.30s"
+        ],
+        [
+          "2026-09-28T04:14:00",
+          "brain",
+          "263.89s"
+        ],
+        [
+          "2026-09-28T22:16:40",
+          "brain",
+          "197.37s"
+        ]
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Missing telemetry is unknown, not zero. Historical failures/source cannot be inferred.\nUSD = reported cost, not a bill; quick-lane tokens are not captured.\nCache reads are separate Claude input, but included in Codex input. P90: nearest rank."
+    }
+  ]
+}

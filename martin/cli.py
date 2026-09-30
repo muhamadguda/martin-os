@@ -3,6 +3,7 @@
   martin name <Name>       rename the assistant (wake words follow the name)
   martin persona list|new|use|edit       separate personas with their own voice
   martin restart [--all] [--now]   restart once MARTIN is idle (never mid-answer)
+  martin usage [today|week|month] [--show]   local usage; --show writes dashboard JSON
   martin transcript [-f]   the brain's step-by-step work (-f = follow live)
   martin undo [--list]     put back the files MARTIN changed in his last turn
   martin day [refresh]     your day (calendar, emails that need you, files) from your connectors
@@ -348,6 +349,9 @@ async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd == "usage":
+        from martin.usage import main as usage_cmd
+        return usage_cmd(rest)
     if cmd == "persona":
         return persona_cmd(rest)
     if cmd == "name":

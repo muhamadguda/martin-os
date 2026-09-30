@@ -23,6 +23,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -31,6 +32,7 @@ import wave
 from datetime import datetime
 
 from martin import phrases
+from martin.usage import TurnCapture  # Usage capture: numeric metadata only.
 from pathlib import Path
 
 import numpy as np
@@ -515,6 +517,7 @@ class ClaudeBrain:
 
     def _spawn(self):
         self.fresh = True
+        self._usage_totals = {}  # Usage counters reset with the Claude process.
         claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
         cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages",
@@ -556,6 +559,7 @@ class ClaudeBrain:
             self.busy = True
             self.last_event = time.monotonic()
             self._drain()
+            usage = TurnCapture("claude", self.cfg["model"], getattr(self, "_usage_totals", {}))
             try:
                 msg = {"type": "user", "message": {"role": "user", "content": text}}
                 self.proc.stdin.write(json.dumps(msg) + "\n")
@@ -575,6 +579,7 @@ class ClaudeBrain:
                             self.on_delta(None)
                         continue
                     if m.get("type") == "assistant":
+                        usage.event["model"] = m.get("message", {}).get("model") or usage.event["model"]
                         for block in m.get("message", {}).get("content", []):
                             if block.get("type") == "text":
                                 texts.append(block["text"])
@@ -582,6 +587,7 @@ class ClaudeBrain:
                             elif block.get("type") == "thinking" and block.get("thinking"):
                                 self.on_thought("reasoning", block["thinking"])
                             elif block.get("type") == "tool_use":
+                                usage.event["tool_count"] += 1
                                 inp = block.get("input") or {}
                                 what = inp.get("description") or inp.get("command") or inp.get("file_path") or inp.get("url") or ""
                                 self.on_activity(f"{block.get('name', 'Tool')}: {str(what)[:80]}")
@@ -600,6 +606,7 @@ class ClaudeBrain:
                                         self.on_thought("gate", "Claude's safety checker is down: handing this to the other brain")
                                         self.interrupt()
                     elif m.get("type") == "result":
+                        usage.claude(m)  # Usage capture before error/interrupt handling.
                         self.last_used = time.monotonic()
                         if self.classifier_errors >= 2:
                             raise BrainError("Claude's safety checker is down")
@@ -616,6 +623,8 @@ class ClaudeBrain:
                     raise Interrupted("stopped")
                 raise BrainError("Claude stopped responding")
             finally:
+                self._usage_totals = usage.total
+                usage.finish(log, sys.exc_info()[1])
                 self.busy = False
 
 
@@ -728,7 +737,10 @@ class CodexBrain:
                       "sandbox": "danger-full-access", "developerInstructions": VOICE_RULES}
         if self.cfg.get("codex_model"):
             params["model"] = self.cfg["codex_model"]
-        self.thread_id = self._wait(self._send("thread/start", params))["thread"]["id"]
+        started = self._wait(self._send("thread/start", params))
+        self.thread_id = started["thread"]["id"]
+        self._usage_model = started.get("model") or self.cfg.get("codex_model")
+        self._usage_totals = {}  # Usage counters belong to this thread.
 
     def warm(self):
         with self.lock:
@@ -762,9 +774,12 @@ class CodexBrain:
             self.interrupted = False
             self.busy = True
             self.last_event = time.monotonic()
+            self._usage = TurnCapture("codex", getattr(self, "_usage_model", None), getattr(self, "_usage_totals", {}))
             try:
                 return self._turn(text)
             finally:
+                self._usage_totals = self._usage.total
+                self._usage.finish(log, sys.exc_info()[1])
                 self.busy = False
 
     def _turn(self, text):
@@ -782,8 +797,13 @@ class CodexBrain:
                 params = m.get("params") or {}
                 if "id" in m and meth:
                     self._handle_server_request(m)
+                elif meth == "thread/tokenUsage/updated":
+                    if params.get("threadId") == self.thread_id:
+                        self._usage.codex(params)  # Usage capture: cumulative totals, not last sample.
                 elif meth == "item/started":
                     item = params.get("item") or {}
+                    if item.get("type") in ("commandExecution", "fileChange", "mcpToolCall", "webSearch"):
+                        self._usage.event["tool_count"] += 1
                     if item.get("type") == "commandExecution":
                         self.on_activity(f"Shell: {str(item.get('command', ''))[:80]}")
                         self.on_thought("tool", f"$ {item.get('command', '')}")
@@ -1678,7 +1698,7 @@ class Martin:
             self.speak(line)
             self.set_state("idle")
             return
-        self.handle_text(text, speak=True)
+        self.handle_text(text, speak=True, source="voice")
 
     def transcribe(self, audio: bytes) -> str:
         try:
@@ -1687,7 +1707,7 @@ class Martin:
             print("asr error:", repr(e), flush=True)
             return ""
 
-    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None):
+    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown"):
         """shown: what captions, logs and memory say instead of `text` (a clipboard action's
         prompt carries what you copied; that stays out of the logs)."""
         self.turn_spoken = speak
@@ -1702,6 +1722,7 @@ class Martin:
             checkpoints.set_turn(f"{datetime.now():%Y%m%d-%H%M%S}-{self.exchange}")   # undo groups by turn
             self.set_state("thinking", heard=shown or text, partial="", activity="")
             t0 = time.monotonic()
+            self.timed_out = False
             self._pending_choice = None
             switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
@@ -1732,6 +1753,7 @@ class Martin:
             self.last_talk = time.time()
             self._save_memory_state()
             log({"heard": said, "reply": reply, "route": route,
+                 "source": source, "timed_out": self.timed_out,
                  "brain": "fast" if route == "quick" else self.brain_name,
                  "secs": round(time.monotonic() - t0, 2)})
             if reply.strip() and route != "brain-switch":
@@ -2464,7 +2486,7 @@ class Martin:
                     self.cancel()
                 elif c == "ask" and cmd.get("text"):
                     threading.Thread(target=self.handle_text, args=(cmd["text"],),
-                                     kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False)},
+                                     kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False), "source": "typed"},
                                      daemon=True).start()
                 elif c == "set" and cmd.get("key") == "presence" and cmd.get("value") in ("adaptive", "island", "stage"):
                     self.cfg["presence"] = cmd["value"]
