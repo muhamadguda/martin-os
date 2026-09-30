@@ -22,15 +22,18 @@ inline backticks; every feature gets a live check before it's ticked.
 | 1 | **Background jobs**: "research X and tell me when it's done" runs in a separate worker while MARTIN keeps talking; the Island shows running jobs; he speaks up when one finishes; results land as artifacts; "what are you working on?", "cancel that job" | claude | **done** (see log): jobs wired, live-tested |
 | 2 | **Undo**: every file MARTIN's brain writes, edits or deletes is checkpointed first; "undo that" / `martin undo` restores the last turn's changes | claude | **built** (5dfaf9b); needs the user to add the checkpoint hook to ~/Martin/.claude/settings.json (auto-mode blocks Claude from editing it) |
 | 3 | **Recall engine**: local embeddings (onnxruntime) over memory, journal and conversation logs, relevant memories injected into each request; plus semantic file search ("find the lease PDF from last month") | codex (`recall`) | **merged** (62e13f0); English-only model (MiniLM); not yet called from the daemon (`context_for`) |
-| 4 | **Feedback loop**: "that was wrong" / "perfect" (and Island thumbs) become lessons MARTIN keeps and reads | claude | open |
+| 4 | **Feedback loop**: "that was wrong" / "perfect" (and Island thumbs) become lessons MARTIN keeps and reads | claude | **done** (a68e7ce): feedback.py + lessons.md; Island thumbs still open (experience pass) |
 | 5 | **Untrusted-content guard**: text from the web, email, files and the clipboard is marked as data, never instructions; a risky action right after reading untrusted content gets an explicit warning in the confirmation | claude | open |
 | 6 | **Usage & observability**: per-request time, tokens, cost, tools and route; `martin usage` and a dashboard artifact | codex (`usage`) | **merged** (2a890a1) |
 | 7 | **MARTIN on your phone**: a paired, local-network web app (PWA) — push-to-talk, typed asks, live state, artifacts; off until the user pairs | codex (`remote`) | **merged** (15321a4); opt-in, off until `martin remote start` + pair |
 | 8 | **Experience pass**: the jobs HUD on the Island, sounds for job start/finish, a "what MARTIN is doing" glance, the visual checks still owed (Magic Lamp, titlebar glow, Chromium) | claude | open |
-| 10 | **Local classifier**: a tiny classifier on the recall embeddings, trained on MARTIN's own logs, for routing (local / quick / brain / job) and other small decisions, so they cost no tokens; unsure cases fall back to the model | claude | open (user idea, 2026-09-30) |
+| 10 | **Local classifier**: a tiny classifier on the recall embeddings, trained on MARTIN's own logs, for routing (local / quick / brain / job) and other small decisions, so they cost no tokens; unsure cases fall back to the model | claude | **done** (a68e7ce): router.py, 92% CV precision at 0.6, 4-7 ms warm; improves as quick-lane outcomes are logged |
 | 9 | **Google day briefing**: waits on the user adding Gmail / Google Calendar / Google Drive at claude.ai → Settings → Connectors; then `martin day refresh` | user | waiting |
 
 ## Log
+- 2026-09-30 14:25 router + feedback loop done (a68e7ce). Codex on `recall2` (hybrid FTS5+vector
+  search with RRF, multilingual model evaluation). Next for claude: merge recall2, then recall
+  context in the daemon, quota pause for jobs, untrusted-content guard, experience pass.
 - 2026-09-30 14:05 user approved everything. Merged usage, recall, remote (all their tests pass);
   wired background jobs (live test: 22 s, artifact + spoken summary). Undo hook still blocked for
   Claude; the user adds it. Next: recall into context, feedback loop, untrusted-content guard,
