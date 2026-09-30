@@ -1489,19 +1489,34 @@ class Martin:
         threading.Thread(target=distil, daemon=True).start()
 
     def _router_upkeep(self):
-        """Warm the local router (so the first request isn't slow) and retrain it daily."""
-        from martin import router
+        """Keep the local models fresh, niced: recall's index (memory and logs every 10 min,
+        your files in bounded passes), the router retrained daily or when the model changes."""
+        from martin import router, recall
         os.nice(10)
+        last_train = files_done = 0.0
         while True:
+            try:
+                if self.cfg.get("recall", True):
+                    recall.index("memory", budget_s=60)
+                    if time.time() - files_done > 6 * 3600:          # your files: bounded passes
+                        if recall.index("files", budget_s=90).get("complete"):
+                            files_done = time.time()
+            except Exception as e:
+                print("recall index:", repr(e), flush=True)
+            if time.time() - last_train < 6 * 3600:
+                time.sleep(600)
+                continue
+            last_train = time.time()
             try:
                 if self.cfg.get("router", True):
                     if router.stale(24):
                         s = router.train()
                         log({"event": "router-trained", **{k: s[k] for k in ("history", "threshold", "cv_precision", "cv_coverage")}})
                     router.needs_brain("warm up")
+                recall.memories_for("warm up")
             except Exception as e:
                 print("router:", repr(e), flush=True)
-            time.sleep(6 * 3600)
+            time.sleep(600)
 
     def say_line(self, text: str):
         """One unprompted spoken line (a finished job), only if nothing else is going on."""
@@ -2311,7 +2326,7 @@ class Martin:
     def ask_fast(self, text: str):
         """The quick lane's answer, "" if it was stopped, or None to use the full brain."""
         from martin.fast import FastError
-        prefix = self.situation() + "\n" + self._missed_for("fast")
+        prefix = self.situation() + "\n" + self._recalled(text) + self._missed_for("fast")
         try:
             return self.fast.ask(prefix + text)
         except FastError as e:
@@ -2450,7 +2465,25 @@ class Martin:
         if self.carry and self.brain.fresh:
             carry = f"(Summary of our conversation before it was compacted: {self.carry})\n"
             self.carry = ""
-        return facts + "\n" + carry + self._with_history(text)
+        return facts + "\n" + self._recalled(text) + carry + self._with_history(text)
+
+    def _recalled(self, text: str) -> str:
+        """Older conversations and notes relevant to this request (recall.memories_for,
+        ~10 ms, local), or "". Cached so both lanes share one lookup."""
+        if not self.cfg.get("recall", True):
+            return ""
+        hit = getattr(self, "_recall_cache", None)
+        if hit and hit[0] == text:
+            return hit[1]
+        try:
+            from martin import recall
+            block = recall.memories_for(text)
+        except Exception as e:
+            print("recall:", repr(e), flush=True)
+            block = ""
+        block = block + "\n" if block else ""
+        self._recall_cache = (text, block)
+        return block
 
     def _with_history(self, text: str) -> str:
         """A fresh brain session gets a *timeline*: recent exchanges verbatim, earlier

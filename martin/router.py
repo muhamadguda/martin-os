@@ -146,8 +146,8 @@ def history() -> list[tuple[str, str, float]]:
 # ---- the model ---------------------------------------------------------------------------
 def _encoder():
     from martin import recall
-    enc = recall.default().encoder
-    return enc, getattr(recall, "MODEL", "?")
+    r = recall.default()
+    return r.encoder, r.model
 
 
 def _words(texts, dims=4096):
@@ -262,7 +262,14 @@ def needs_brain(text: str) -> tuple[bool, float]:
 
 def stale(hours=24) -> bool:
     s = stats()
-    return not s or time.time() - s.get("trained", 0) > hours * 3600
+    if not s:
+        return True
+    try:
+        if s.get("model") != _encoder()[1]:
+            return True                        # recall switched embedding models
+    except Exception:
+        pass
+    return time.time() - s.get("trained", 0) > hours * 3600
 
 
 def cli(argv) -> int:
