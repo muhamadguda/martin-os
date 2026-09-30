@@ -1,5 +1,8 @@
 # Local recall integration
 
+> Superseded API/model/migration details: see [Hybrid recall and Arabic](recall2.md).
+> The measurements below describe the original English-only implementation.
+
 `martin/recall.py` is independent of the daemon. It uses the existing numpy,
 onnxruntime and tokenizers packages and optional `pdftotext`; no installation or
 service changes are required. The 90,387,606-byte ONNX model is

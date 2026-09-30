@@ -376,7 +376,7 @@ def recall_cmd(rest, kind="memory"):
         elif args.query:
             hits = recall.search(" ".join(args.query), kind=kind, k=args.k, since=args.since)
             for hit in hits:
-                print(f"{hit['score']:.3f}  {hit['path']}  {hit['when']}")
+                print(f"{hit['score']:.4f}  [{hit['match']}]  {hit['path']}  {hit['when']}")
                 print(f"  {hit['preview']}")
             if not hits:
                 print("No indexed matches. Run martin recall --index first.")
