@@ -6,7 +6,16 @@ import QtWebSockets
 Item {
     id: link
 
-    property string state: "offline"
+    // The launcher forwards MARTIN_WS as an argument; standalone QML keeps the live default.
+    property url serverUrl: {
+        var prefix = "--martin-ws="
+        for (var i = 0; i < Qt.application.arguments.length; i++)
+            if (Qt.application.arguments[i].startsWith(prefix)) return Qt.application.arguments[i].slice(prefix.length)
+        return "ws://127.0.0.1:47800"
+    }
+    property var jobs: []
+    signal stateReceived()               // emitted after the whole snapshot is applied
+    state: "offline"
     property real level: 0
     property string heard: ""
     property string partial: ""
@@ -50,7 +59,7 @@ Item {
 
     WebSocket {
         id: sock
-        url: "ws://127.0.0.1:47800"
+        url: link.serverUrl
         active: !link.demo
         onStatusChanged: function() {
             if (link.demo) return
@@ -68,6 +77,7 @@ Item {
         onTextMessageReceived: message => {
             var m
             try { m = JSON.parse(message) } catch (e) { return }
+            if (m.type === "jobs") { link.jobs = m.jobs || []; return }
             if (m.type === "level") { link.level = m.level; return }
             if (m.type === "partial") { link.partial = m.partial; return }
             if (m.type === "spoken") { link.spoken = m.chars; return }
@@ -110,6 +120,8 @@ Item {
                 link.docks = m.anchors || {}
                 link.docked = m.docked !== false
                 link.morphKind = m.morphKind || ""
+                link.jobs = m.jobs || []
+                link.stateReceived()
             }
         }
     }

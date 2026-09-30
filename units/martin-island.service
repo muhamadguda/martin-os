@@ -4,7 +4,7 @@ After=martin.service graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/usr/lib/qt6/bin/qml %h/src/martin/qml/Island.qml
+ExecStart=%h/src/martin/bin/martin-island
 Restart=on-failure
 RestartSec=3
 
