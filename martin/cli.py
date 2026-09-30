@@ -182,10 +182,15 @@ async def gate_hook():
         return 0
     desc = classify_tool(tool, inp)
     if not desc:
+        m = re.match(r"mcp__claude_ai_(\w+?)__", tool)
+        if m and re.search(r"gmail|mail|outlook|calendar|drive|slack|notion|docs", m.group(1), re.I):
+            from martin import taint                # outside text in this turn (taint.py)
+            taint.mark("your " + m.group(1).replace("_", " "))
         return 0                                   # not risky: normal flow
     full = describe(str(inp.get("command", tool)), desc)
     if os.environ.get("MARTIN_JOB"):
-        full = "A background job wants to " + full[0].lower() + full[1:]
+        from martin import taint
+        full = taint.warning() + "A background job wants to " + full[0].lower() + full[1:]
     ok, reason = False, "Declined: no answer from the user."
     try:
         async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:

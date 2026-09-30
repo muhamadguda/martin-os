@@ -1790,7 +1790,8 @@ class Martin:
             print("asr error:", repr(e), flush=True)
             return ""
 
-    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown", remote=False):
+    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown", remote=False,
+                    untrusted=None):
         """shown: what captions, logs and memory say instead of `text` (a clipboard action's
         prompt carries what you copied; that stays out of the logs)."""
         self.turn_spoken = speak
@@ -1817,6 +1818,9 @@ class Martin:
             local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or local_intent(text))
             label = None if (switched or local or shown) else fast_path(text)
             clip = None if (switched or local or label or shown) else self.clip.about(text)
+            if untrusted or (clip and clip.get("ask")):
+                from martin import taint
+                taint.mark(untrusted or "what you copied")
             said = shown or text
             if switched:
                 reply, route = switched, "brain-switch"
@@ -1987,6 +1991,9 @@ class Martin:
 
     # ---- the confirmation gate (see gate.py; called by the brains' tool hooks) ----
     def confirm(self, desc: str) -> bool:
+        if not desc.startswith(("A background job", "Careful:")):
+            from martin import taint               # risky action right after reading outside text
+            desc = taint.warning() + desc
         log({"event": "confirm-asked", "what": desc})
         if not self.turn_spoken:
             ok = self._confirm_by_notification(desc)
