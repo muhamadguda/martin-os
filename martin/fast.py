@@ -63,13 +63,13 @@ class FastError(Exception):
 
 def _memory() -> str:
     parts = []
-    for name in ("user.md", "preferences.md"):
+    for name in ("user.md", "preferences.md", "lessons.md"):
         try:
             parts.append((WORK / "memory" / name).read_text().strip())
         except OSError:
             pass
     text = "\n".join(p for p in parts if p)
-    return text[-2500:] or "(nothing recorded yet)"
+    return text[-4000:] or "(nothing recorded yet)"
 
 
 class FastLane:

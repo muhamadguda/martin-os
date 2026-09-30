@@ -12,6 +12,7 @@
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin router train | test "text" | stats   the local classifier that skips the quick lane
   martin job start "<title>" "<instructions>" | list | cancel [what] | log <id>   background jobs
   martin artifact show <file.json|-> | open <id> | last | close | pin | list
   martin calibrate [--replay]   tune MARTIN's ears to your room, voice and claps
@@ -459,6 +460,9 @@ async def main(argv):
         await deliver({"cmd": "open", "target": target}); return 0
     if cmd == "launch" and rest:
         await deliver({"cmd": "launch", "argv": rest}); return 0
+    if cmd == "router":
+        from martin.router import cli as router_cli
+        return await asyncio.to_thread(router_cli, rest)
     if cmd == "job":
         return await job_cmd(rest)
     if cmd == "remind" and len(rest) >= 2:

@@ -1341,6 +1341,7 @@ class Martin:
         self.day = DayWatch(self)
         from martin.jobs import Jobs
         self.jobs = Jobs(self)
+        threading.Thread(target=self._router_upkeep, daemon=True).start()
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1470,6 +1471,37 @@ class Martin:
 
     def log(self, event: dict):
         log(event)
+
+    def _feedback(self, text: str):
+        """"That was wrong" / "perfect": save the verdict on the last exchange (feedback.py);
+        the message itself still goes on to the brain."""
+        from martin import feedback
+        kind = feedback.verdict(text)
+        if not kind or not feedback.record(kind, text, getattr(self, "last_exchange", None)):
+            return
+        log({"event": "feedback", "kind": kind})
+
+        def distil():
+            if feedback.maybe_distil(self.name, self.cfg.get("fast_model", "sonnet")):
+                log({"event": "lessons-updated"})
+                if self.fast and self.state == "idle":
+                    self.fast.reset()          # the quick lane rereads lessons.md on its next start
+        threading.Thread(target=distil, daemon=True).start()
+
+    def _router_upkeep(self):
+        """Warm the local router (so the first request isn't slow) and retrain it daily."""
+        from martin import router
+        os.nice(10)
+        while True:
+            try:
+                if self.cfg.get("router", True):
+                    if router.stale(24):
+                        s = router.train()
+                        log({"event": "router-trained", **{k: s[k] for k in ("history", "threshold", "cv_precision", "cv_coverage")}})
+                    router.needs_brain("warm up")
+            except Exception as e:
+                print("router:", repr(e), flush=True)
+            time.sleep(6 * 3600)
 
     def say_line(self, text: str):
         """One unprompted spoken line (a finished job), only if nothing else is going on."""
@@ -1770,6 +1802,8 @@ class Martin:
             with self.busy:
                 self.locked_request(text)
             return
+        if not shown:
+            self._feedback(text)
         with self.busy:
             from martin import checkpoints
             checkpoints.set_turn(f"{datetime.now():%Y%m%d-%H%M%S}-{self.exchange}")   # undo groups by turn
@@ -1807,10 +1841,12 @@ class Martin:
             self._save_memory_state()
             log({"heard": said, "reply": reply, "route": route,
                  "source": source, "timed_out": self.timed_out,
+                 "quick": getattr(self, "quick_mark", None) if route in ("brain", "quick") else None,
                  "brain": "fast" if route == "quick" else self.brain_name,
                  "secs": round(time.monotonic() - t0, 2)})
             if reply.strip() and route != "brain-switch":
                 self._remember_exchange(route, said, reply)
+                self.last_exchange = {"heard": said, "reply": reply, "route": route, "ts": time.time()}
             if not reply:                       # interrupted: the new request takes over
                 if self.state == "thinking":
                     self.set_state("idle", activity="")
@@ -1917,6 +1953,7 @@ class Martin:
                     q.put((phrases.hold(), 0))
             threading.Timer(1.5, ack).start()
         raw = None
+        self.quick_mark = None
         quick = self._quick_ok(text)           # looks at the previous turn's route
         self.route = "brain"
         try:
@@ -1924,6 +1961,7 @@ class Martin:
                 self.fast.on_delta = on_delta
                 raw = self.ask_fast(text)
                 self.fast.on_delta = lambda d: None
+                self.quick_mark = "answered" if raw is not None else "escalated"
                 if raw is not None:
                     self.route = "quick"
             if raw is None:
@@ -2249,11 +2287,18 @@ class Martin:
         if not self.fast or self._pending_choice or self.artifact or self.drive:
             return False
         if self.QUICK_SKIP.search(text):
+            self.quick_mark = "skipped"
             return False
         # The full brain just asked something: the answer belongs to it.
         if self.route == "brain" and (self.reply or "").rstrip().endswith("?") and \
                 time.time() - self.last_talk < 180:
             return False
+        if self.cfg.get("router", True):
+            from martin import router
+            skip, p = router.needs_brain(text)     # local classifier, ~10 ms, no tokens
+            if skip:
+                self.quick_mark = "routed"
+                return False
         return reachable(BRAIN_HOSTS["claude"])
 
     def ask_fast(self, text: str):
