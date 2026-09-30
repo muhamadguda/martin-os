@@ -138,15 +138,18 @@ class Ambient:
             return False
         self._save(briefed=now.strftime("%Y-%m-%d"))
         from martin import phrases as P
+        from martin import briefing as B
         todays = self._today_reminders()
-        lines = [now.strftime("%A %d %B").upper()]
+        day = B.load()
+        lines = [now.strftime("%A %d %B").upper()] + B.headline(day)
         if todays:
             lines.append(f"{len(todays)} reminder{'s' if len(todays) != 1 else ''} today")
         cap, status = battery()
         if cap is not None:
             lines.append(f"battery {cap}%" + (" charging" if status == "charging" else ""))
         self.m.notice("brief", P.salutation(self.m.who(), first_today=True), "  ·  ".join(lines),
-                      sub=self._next_line() or f"Say “{self.m.name}, brief me” for the full rundown", ttl=12)
+                      sub=self._next_line() or B.next_line(day) or f"Say “{self.m.name}, brief me” for the full rundown",
+                      ttl=12)
         return True
 
     def welcome_back(self, away):
@@ -191,3 +194,10 @@ class Ambient:
                 self.announced.add(r["at"])
                 self.m.notice("soon", r["text"], f"IN {max(1, round((r['at'] - now) / 60))} MIN",
                               sub=f"at {datetime.fromtimestamp(r['at']):%H:%M}", ttl=8)
+        from martin import briefing as B
+        for e in B.upcoming_events(B.load(), 600):       # meetings: ten minutes ahead
+            if e["at"] not in self.announced:
+                self.announced.add(e["at"])
+                self.m.notice("soon", e["title"], f"IN {max(1, round((e['at'] - now) / 60))} MIN",
+                              sub=" · ".join(x for x in (f"at {datetime.fromtimestamp(e['at']):%H:%M}", e.get("where", "")) if x),
+                              ttl=10)

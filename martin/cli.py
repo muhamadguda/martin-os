@@ -4,6 +4,7 @@
   martin persona list|new|use|edit       separate personas with their own voice
   martin restart [--all] [--now]   restart once MARTIN is idle (never mid-answer)
   martin transcript [-f]   the brain's step-by-step work (-f = follow live)
+  martin day [refresh]     your day (calendar, emails that need you, files) from your connectors
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
@@ -21,7 +22,7 @@
   martin unlock setup|status|off|on|check   voice unlock: a passphrase or your own
                            questions unlock the screen by voice (password still works)
 """
-import asyncio, json, os, sys, time
+import asyncio, json, os, re, sys, time
 from pathlib import Path
 import websockets
 
@@ -159,6 +160,19 @@ async def gate_hook():
     except ValueError:
         return 0
     tool, inp = ev.get("tool_name", ""), ev.get("tool_input") or {}
+    if "--readonly" in sys.argv:
+        # Background jobs (briefing.py): only reading verbs, and nobody to ask.
+        words = set(re.split(r"[_\-]+|(?<=[a-z])(?=[A-Z])", tool.rsplit("__", 1)[-1].lower()))
+        ok = bool(words & {"get", "list", "search", "read", "fetch", "query", "find", "lookup", "describe"}) \
+            and not words & {"send", "reply", "forward", "draft", "create", "update", "delete", "remove", "trash",
+                             "label", "unlabel", "mark", "archive", "move", "modify", "add", "set", "accept",
+                             "decline", "respond", "upload", "copy", "rename", "share", "post", "write", "edit"} \
+            and not classify_tool(tool, inp)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                 "permissionDecision": "allow" if ok else "deny",
+                                                 "permissionDecisionReason": "" if ok else
+                                                 "Read-only job: this tool can change things, so it's blocked."}}))
+        return 0
     desc = classify_tool(tool, inp)
     if not desc:
         return 0                                   # not risky: normal flow
@@ -178,6 +192,39 @@ async def gate_hook():
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "allow" if ok else "deny",
                                              "permissionDecisionReason": reason}}))
+    return 0
+
+
+def day_cmd(rest):
+    """martin day [refresh]   your day from the mail/calendar/files connectors"""
+    from datetime import datetime
+    from martin import briefing as B
+    if rest[:1] == ["refresh"]:
+        print("Fetching (read-only)…", flush=True)
+        B.connected_servers(refresh=True)
+        d = B.fetch()
+        if d.get("error") == "no-connectors":
+            print("No mail/calendar connectors are connected. Add Gmail, Google Calendar and Google Drive\n"
+                  "at claude.ai → Settings → Connectors, then run `martin day refresh` again.")
+            return 1
+        if d.get("error"):
+            print("Failed:", d["error"]); return 1
+    servers = B.connected_servers()
+    print("Connected:", ", ".join(s.removeprefix("claude.ai ") for s in servers) or
+          "nothing yet (claude.ai → Settings → Connectors: Gmail, Google Calendar, Google Drive)")
+    d = B.load()
+    if not d:
+        print("No briefing fetched today."); return 0
+    print(f"Fetched {datetime.fromtimestamp(d['fetched']):%H:%M} in {d.get('secs')} s from {', '.join(d.get('sources') or []) or '—'}")
+    print("\n" + (d.get("summary") or ""))
+    for e in d.get("events") or []:
+        t = B.event_time(e)
+        print(f"  {datetime.fromtimestamp(t):%H:%M}" if t else "  all day", "·", e.get("title", ""),
+              f"({e['where']})" if e.get("where") else "")
+    for m in d.get("emails") or []:
+        print(f"  ✉ {m.get('from', '')}: {m.get('subject', '')} — {m.get('why', '')}")
+    for f in d.get("files") or []:
+        print(f"  ▤ {f.get('name', '')} ({f.get('what', '')} by {f.get('by', '')})")
     return 0
 
 
@@ -274,6 +321,8 @@ async def main(argv):
         return rename_cmd(rest)
     if cmd == "artifact":
         return await artifact_cmd(rest)
+    if cmd == "day":
+        return day_cmd(rest)
     if cmd == "gate-hook":
         return await gate_hook()
     if cmd == "restart":

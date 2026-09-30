@@ -68,6 +68,9 @@ DEFAULTS = {
     "clip_watch": True,
     # The window you're in (app and title) goes with each request as context (screen.py).
     "screen_context": True,
+    # Your day from the mail/calendar/files connectors, read-only in the background (briefing.py).
+    "day_fetch": True,
+    "day_model": "sonnet",
     "voice": "en_GB-alan-medium",
     "speech_rate": 1.0,
     "brain": "claude",
@@ -1309,6 +1312,8 @@ class Martin:
         from martin.screen import Focus
         self.clip = ClipWatch(self)
         self.focus = Focus() if self.cfg.get("screen_context", True) else None
+        from martin.briefing import DayWatch
+        self.day = DayWatch(self)
         self.ears = Ears(self)
 
     # ---- broadcasting (thread-safe) ----
@@ -1438,8 +1443,10 @@ class Martin:
 
     def upcoming(self):
         """The next reminder if it's due within 30 minutes: the Island counts it down."""
+        from martin import briefing as B
         now = time.time()
         soon = [r for r in self._reminders() if 0 < r["at"] - now <= 1800]
+        soon += [{"text": e["title"], "at": e["at"]} for e in B.upcoming_events(B.load(), 1800)]
         if not soon:
             return None
         r = min(soon, key=lambda r: r["at"])
@@ -2286,9 +2293,10 @@ class Martin:
 
     def situation(self) -> str:
         """live_facts plus the window you're in (screen.py)."""
+        from martin import briefing as B
+        extra = [x for x in ((self.focus.describe() if self.focus else ""), B.context_line(B.load())) if x]
         facts = self.live_facts()
-        w = self.focus.describe() if self.focus else ""
-        return facts[:-1] + f"; {w}]" if w else facts
+        return facts[:-1] + "; " + "; ".join(extra) + "]" if extra else facts
 
     def with_context(self, text: str) -> str:
         facts = self.situation()
@@ -2603,6 +2611,7 @@ class Martin:
                 self.fast.expire_if_idle()
             await asyncio.to_thread(self.due_reminders)
             await asyncio.to_thread(self.ambient.heads_up)
+            self.day.tick()
 
     async def main(self):
         self.loop = asyncio.get_running_loop()
