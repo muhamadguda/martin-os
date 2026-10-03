@@ -565,7 +565,7 @@ Window {
             readonly property string title: kind === "job" ? (win.displayJob ? win.displayJob.title : "")
                 : kind === "media" ? (win.player ? win.player.track : "")
                 : kind === "countdown" ? (link.upcoming ? link.upcoming.text : "") : n ? n.title : ""
-            readonly property string body: kind === "job" ? (win.displayJob ? win.displayJob.activity || (win.displayJob.status === "queued" ? "Queued" : "Working") : "")
+            readonly property string body: kind === "job" ? (win.displayJob ? (win.displayJob.pending && win.displayJob.pending.length ? win.displayJob.pending[0].text : win.displayJob.activity) || (win.displayJob.status === "queued" ? "Queued" : "Working") : "")
                 : kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
                 : kind === "countdown" ? "" : n ? (n.sub || "") : ""
             readonly property string meta: kind === "notice" && n ? (n.body || "") : ""
@@ -741,14 +741,27 @@ Window {
         }
     }
 
+    function jobActions(j) {
+        var actions = [{ id: "cancel", label: cancellingRef === j.id ? "Cancelling…" : cancelRef === j.id ? "Cancel?" : "Cancel" },
+                       { id: "show", label: "Details" }]
+        var pending = j.pending || []
+        if (pending.length) {
+            var p = pending[0]
+            if (p.kind === "approval") {
+                actions.push({ id: "approve", label: "Approve", item: p.id })
+                actions.push({ id: "deny", label: "Deny", item: p.id })
+            } else actions.push({ id: "answer", label: "Answer", item: p.id })
+        }
+        return actions
+    }
     // One visual strip and one input surface serve notices, jobs and answer feedback.
     property int chipHover: -1
     readonly property var chipActions: showExchange && feedbackVisible && !link.active && !stageTaken
         ? feedbackAck ? [{ id: "ack", label: "\u2713 THANK YOU" }]
                       : [{ id: "positive", label: "\u{F0513}" }, { id: "negative", label: "\u{F0511}" }]
         : ambientKind === "job" && currentJob
-          ? [{ id: "cancel", label: cancellingRef === currentJob.id ? "Cancelling…" : cancelRef === currentJob.id ? "Cancel?" : "Cancel" }]
-        : ambientKind === "notice" && notice && (notice.kind === "clip" || notice.kind === "job") && amb.actions.length
+          ? jobActions(currentJob)
+        : ambientKind === "notice" && notice && (notice.kind === "clip" || notice.kind === "job" || notice.kind === "job-ask") && amb.actions.length
           ? amb.actions.concat([{ id: "", label: "\u2715" }]) : []
     readonly property bool chipsLive: link.online && open >= 1 && chipActions.length > 0 && !feedbackAck
         && !(ambientKind === "job" && currentJob && cancellingRef === currentJob.id)
@@ -759,6 +772,10 @@ Window {
             link.send({ cmd: "feedback", kind: a.id })
             feedbackAck = a.id; feedbackClock.stop(); ackClock.restart()
         } else if (ambientKind === "job" && currentJob) {
+            if (a.id !== "cancel") {
+                link.send({ cmd: "job", action: a.id, ref: currentJob.id, item: a.item || "" })
+                return
+            }
             if (cancelRef === currentJob.id && cancelClock.running) {
                 link.send({ cmd: "job", action: "cancel", ref: cancelRef })
                 cancellingRef = cancelRef
@@ -776,6 +793,36 @@ Window {
             if (c && x >= c.x && x < c.x + c.width) return i
         }
         return -1
+    }
+    // The visual shell stays click-through; only the visible job card accepts taps.
+    Window {
+        id: jobHit
+        objectName: "jobHit"
+        transientParent: null
+        color: "transparent"
+        flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+        visible: link.online && win.open >= 1 && win.ambientKind === "job" && !!win.currentJob
+        width: Math.max(1, amb.width); height: Math.max(1, amb.implicitHeight)
+        property real mx: 0
+        property real mb: 0
+        LS.Window.layer: LS.Window.LayerTop
+        LS.Window.anchors: LS.Window.AnchorBottom | LS.Window.AnchorLeft
+        LS.Window.keyboardInteractivity: LS.Window.KeyboardInteractivityNone
+        LS.Window.exclusionZone: -1
+        LS.Window.scope: "martin-island-job"
+        LS.Window.activateOnShow: false
+        LS.Window.margins: Qt.rect(mx, 0, 0, mb)
+        function place() {
+            var p = amb.mapToItem(null, 0, 0)
+            mx = Math.round(p.x); mb = Math.round(win.height - p.y - height)
+        }
+        onVisibleChanged: if (visible) Qt.callLater(place)
+        Timer { interval: 1000; repeat: true; running: jobHit.visible; onTriggered: jobHit.place() }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: if (win.currentJob) link.send({ cmd: "job", action: "show", ref: win.currentJob.id })
+        }
     }
     Window {
         id: chipHit

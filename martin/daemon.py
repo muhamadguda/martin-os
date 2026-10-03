@@ -122,6 +122,11 @@ Spoken-reply rules:
   "tell me when it's done", run `martin job start "<short title>" "<full instructions, with
   every detail and preference they gave>"` and reply in one line ("On it, I'll tell you when
   the espresso research is done."). A separate worker does it and MARTIN announces the result.
+- Talk to a job with `martin job tell <id> "<guidance or answer>"`; it joins the live
+  worker conversation (an executing tool is not interrupted). `martin job show <id>` opens its details.
+  `martin job waiting` lists questions and approvals. Only when the user explicitly
+  approves/denies an action, use `martin job approve|deny <id> [<item-id>]`.
+  Never treat an answer to a product question as approval for a risky tool call.
 - Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
   Use them directly; don't run commands to look those up.
 - After your reply, on its own final line, write `TOPIC: <2-5 word noun phrase for what
@@ -1550,6 +1555,9 @@ class Martin:
     def jobs_intent(self, text: str):
         """Background jobs by voice without a brain round-trip: status, cancel, show."""
         t = re.sub(r"^(hey |ok |okay )?\w+[,:]\s+", "", text.lower().strip(" .!?"))
+        talk = self.jobs.talk_intent(text)
+        if talk is not None:
+            return talk
         if self.JOBS_ASK.search(t):
             return self.jobs.describe()
         m = self.JOBS_CANCEL.match(t)
@@ -1564,8 +1572,9 @@ class Martin:
             self.jobs.cancel(j.id)
             return f"Cancelled {j.title}."
         m = self.JOBS_SHOW.match(t)
-        if m and any(j.artifact for j in self.jobs.jobs.values()):
-            return "Here it is." if self.jobs.show(m.group(5).strip()) else None
+        if m:
+            show = self.jobs.show_result if m.group(4) in ("result", "results") else self.jobs.show
+            return "Here it is." if show(m.group(5).strip()) else None
         return None
 
     UNDO = re.compile(r"^(please )?(undo|revert|reverse|roll back|put back)( that| it| this| what you (just )?(did|changed)"
@@ -2484,7 +2493,7 @@ class Martin:
         if self.carry and self.brain.fresh:
             carry = f"(Summary of our conversation before it was compacted: {self.carry})\n"
             self.carry = ""
-        return facts + "\n" + self._recalled(text) + carry + self._with_history(text)
+        return facts + "\n" + self.jobs.context(text) + self._recalled(text) + carry + self._with_history(text)
 
     def _recalled(self, text: str) -> str:
         """Older conversations and notes relevant to this request (recall.memories_for,
@@ -2684,6 +2693,14 @@ class Martin:
                         await ws.send(json.dumps({"type": "ok", "id": art["id"] if art else None}))
                     except Exception as e:
                         await ws.send(json.dumps({"type": "error", "error": str(e)}))
+                elif c == "job" and cmd.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "waiting"):
+                    result = await asyncio.to_thread(self.jobs.request, cmd)
+                    await ws.send(json.dumps(result))
+                elif c == "chip" and cmd.get("kind") == "job-ask":
+                    parts = str(cmd.get("action", "")).split(":", 2)
+                    if len(parts) == 3 and parts[0] in ("answer", "approve", "deny"):
+                        result = await asyncio.to_thread(self.jobs.request, dict(action=parts[0], ref=parts[1], item=parts[2]))
+                        await ws.send(json.dumps(result))
                 elif c in ("open", "launch", "remind", "job"):
                     await asyncio.to_thread(self.handle_request, cmd)
                 elif c == "feedback" and cmd.get("kind") in ("positive", "negative"):
@@ -2692,7 +2709,7 @@ class Martin:
                 elif c == "jobs":
                     await ws.send(json.dumps({"type": "jobs", "jobs": self.jobs.list(), "text": self.jobs.describe()}))
                 elif c == "chip" and cmd.get("kind") == "job" and str(cmd.get("action", "")).startswith("show:"):
-                    await asyncio.to_thread(self.jobs.show, str(cmd["action"])[5:])
+                    await asyncio.to_thread(self.jobs.show_result, str(cmd["action"])[5:])
                 elif c == "artifact_close":
                     self.close_artifact()
                 elif c == "pin":
@@ -2775,6 +2792,8 @@ class Martin:
             self.add_reminder(req.get("at", ""), req.get("text", ""))
         elif c == "job" and req.get("action") == "start" and str(req.get("instructions", "")).strip():
             self.jobs.start(str(req.get("title", "")), str(req["instructions"]))
+        elif c == "job" and req.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "waiting"):
+            return self.jobs.request(req)
         elif c == "job" and req.get("action") == "cancel":
             self.jobs.cancel(str(req.get("ref", "")))
         elif c == "ui" and isinstance(req.get("argv"), list) and req.get("reply"):

@@ -3,7 +3,8 @@
 Independent of the brain. Claude reaches it through a PreToolUse hook
 (`martin gate-hook`, configured in ~/Martin/.claude/settings.json); Codex through
 app-server approval requests. Risky -> MARTIN asks by voice (or a notification in
-quiet mode); no reachable MARTIN or no answer -> denied.
+quiet mode); no reachable MARTIN or no answer -> denied. Background jobs use
+job_talk: deny now, persist a pending decision, then allow one exact approved retry.
 """
 
 import re

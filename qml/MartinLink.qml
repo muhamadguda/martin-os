@@ -77,6 +77,10 @@ Item {
         onTextMessageReceived: message => {
             var m
             try { m = JSON.parse(message) } catch (e) { return }
+            if (m.type === "job_result") {
+                if (!m.ok) link.noticed({ kind: "job-ask", title: "Job action", body: "Not applied", sub: m.text || m.reason || "Please try again.", ttl: 10 })
+                return
+            }
             if (m.type === "jobs") { link.jobs = m.jobs || []; return }
             if (m.type === "level") { link.level = m.level; return }
             if (m.type === "partial") { link.partial = m.partial; return }
