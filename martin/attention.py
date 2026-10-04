@@ -113,7 +113,7 @@ class Attention:
             self.set_mode("auto")
             return "Back to normal. I'll speak up when it matters."
         if QUIET.search(t):
-            minutes = 60.0
+            minutes = 60.0 if re.search(r"disturb|focus|meeting|hold", t) else 20.0     # "be quiet" is shorter than "do not disturb"
             m = FOR.search(t)
             if m:
                 raw = m.group(1).lower()

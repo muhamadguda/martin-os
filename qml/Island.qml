@@ -9,8 +9,9 @@
 // Between exchanges it is MARTIN's peripheral vision (ambient mode): the day's briefing,
 // "welcome back", battery, a reminder coming up (ambient.py, via the daemon), what's
 // playing (MPRIS, read here), and a live countdown for a reminder/timer due within 30 min.
-// Live jobs share the notice shell; answer feedback uses the same click-through chip strip.
-// Ambient priority: notice, track flash, final-minute countdown, jobs, longer countdown.
+// Every task gets an Island of its own in the task bay (TaskBay.qml): background jobs, the
+// heartbeat's alerts, quiet/engaged mode. Answer feedback uses the click-through chip strip.
+// Ambient priority: notice, track flash, final-minute countdown, longer countdown.
 // bin/martin-island forwards MARTIN_WS for isolated previews; the default daemon is unchanged.
 //
 // Click-through, no keyboard focus: it never gets in the way of what you're doing.
@@ -25,7 +26,7 @@ import org.kde.plasma.private.mpris as Mpris
 Window {
     id: win
     width: Screen.width
-    height: 420
+    height: 560
     color: "transparent"
     title: "martin-island"
     flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
@@ -59,30 +60,20 @@ Window {
 
     readonly property string ambientKind: !link.online || link.active || win.stageTaken || win.showExchange ? ""
         : win.notice ? "notice" : win.mediaFlash ? "media"
-        : win.countdown && win.left <= 60 ? "countdown" : win.displayJob ? "job" : win.countdown ? "countdown" : ""
+        : win.countdown && win.left <= 60 ? "countdown" : win.countdown ? "countdown" : ""
     readonly property bool stageJobs: link.online && stageTaken && liveJobs.length > 0
-    readonly property bool wanted: showExchange || ambientKind !== "" || stageJobs
+    readonly property bool wanted: link.online && (showExchange || ambientKind !== "" || stageJobs)
     property real open: 0                 // 0 folded into the orb … 1 fully grown
     Behavior on open { NumberAnimation { duration: win.open < 0.5 ? 520 : 380; easing.type: win.wanted ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: 0.9 } }
     onWantedChanged: { if (wanted) { visible = true; open = 1 } else open = 0 }
-    onOpenChanged: if (open <= 0.001 && !wanted) visible = false
-
-    // A stable newest-job target avoids rotating the Cancel control under the pointer.
-    readonly property var liveJobs: link.jobs.filter(j => j.status === "queued" || j.status === "running")
-        .slice().sort((a, b) => b.created - a.created || String(a.id).localeCompare(String(b.id)))
-    readonly property var currentJob: liveJobs.length ? liveJobs[0] : null
-    property var displayJob: null
-    property string cancelRef: ""
-    property string cancellingRef: ""
-    onCurrentJobChanged: {
-        if (currentJob) { jobGrace.stop(); displayJob = currentJob }
-        else jobGrace.restart()
-        if (!currentJob || currentJob.id !== cancelRef) cancelRef = ""
-        if (!liveJobs.some(j => j.id === cancellingRef)) cancellingRef = ""
+    onOpenChanged: if (open <= 0.001 && !wanted && !bay.live) visible = false
+    Connections {       // the task bay keeps the window up while any task has an Island
+        target: bay
+        function onLiveChanged() { if (bay.live) win.visible = true; else if (win.open <= 0.001 && !win.wanted) win.visible = false }
     }
-    // Jobs and DONE notices arrive separately. Keep the shell open across that small gap.
-    Timer { id: jobGrace; interval: 900; onTriggered: win.displayJob = null }
-    Timer { id: cancelClock; interval: 3000; onTriggered: win.cancelRef = "" }
+
+    // Live jobs (for the quiet marker on stage; off stage each one has its own Island in the bay).
+    readonly property var liveJobs: link.jobs.filter(j => (j.status === "queued" || j.status === "running") && (j.kind || "job") === "job")
 
     property bool answerPending: false
     property bool feedbackVisible: false
@@ -173,7 +164,6 @@ Window {
     onAmbientKindChanged: {
         settledCountdown = false
         if (ambientKind === "countdown") compactTimer.restart()
-        if (ambientKind !== "job") { cancelRef = ""; cancelClock.stop() }
     }
     Timer { id: compactTimer; interval: 8000; onTriggered: win.settledCountdown = true }
     function mmss(t) { t = Math.max(0, Math.round(t)); var m = Math.floor(t / 60), s2 = t % 60; return (m < 10 ? "0" : "") + m + ":" + (s2 < 10 ? "0" : "") + s2 }
@@ -250,7 +240,7 @@ Window {
     // edge (part of the frame, not floating above it); on stage it sits by the orb.
     Item {
         objectName: "jobIndicator"
-        visible: link.online && win.liveJobs.length > 0 && (win.showExchange || win.stageTaken)
+        visible: link.online && win.liveJobs.length > 0 && win.stageTaken
         width: jobTag.implicitWidth + (win.stageTaken ? 0 : 12); height: 14
         x: win.stageTaken ? win.orbX + 24 : capsule.x + capsule.width - width - 34
         y: win.stageTaken ? win.orbTop - 16 : capsule.y - height / 2
@@ -334,14 +324,6 @@ Window {
                 GradientStop { position: 0.5; color: Qt.alpha(win.showExchange ? win.t3 : win.edge, Math.min(1, 0.55 + win.smooth * 1.2)) }
                 GradientStop { position: 1; color: Qt.alpha(win.edge, 0.0) }
             }
-        }
-        Rectangle {
-            visible: win.ambientKind === "job"
-            x: capsule.ch + (capsule.width - 2 * capsule.ch - width) * ((Math.floor(win.nowS) % 5) / 4)
-            y: capsule.height - 1
-            width: 48; height: 1
-            color: Qt.alpha(win.edge, 0.45)
-            Behavior on x { enabled: win.ambientKind === "job"; NumberAnimation { duration: 350; easing.type: Easing.InOutSine } }
         }
         // tether: a thread of light down to the orb's socket
         Rectangle {
@@ -556,22 +538,19 @@ Window {
                 kind = win.ambientKind; n = win.notice
             }
 
-            readonly property string tag: kind === "job" ? "BACKGROUND · " + Math.max(1, win.liveJobs.length) + (win.liveJobs.length > 1 ? " JOBS" : " JOB")
-                : kind === "media" ? "NOW PLAYING"
+            readonly property string tag: kind === "media" ? "NOW PLAYING"
                 : kind === "countdown" ? "COMING UP"
                 : !n ? "" : n.kind === "clip" ? "COPIED · " + (n.tag || "")
                 : ({ brief: "BRIEFING", welcome: "WELCOME BACK", soon: "REMINDER", job: "BACKGROUND JOB",
                               battery: "POWER", power: "POWER" })[n.kind] || "NOTICE"
-            readonly property string title: kind === "job" ? (win.displayJob ? win.displayJob.title : "")
-                : kind === "media" ? (win.player ? win.player.track : "")
+            readonly property string title: kind === "media" ? (win.player ? win.player.track : "")
                 : kind === "countdown" ? (link.upcoming ? link.upcoming.text : "") : n ? n.title : ""
-            readonly property string body: kind === "job" ? (win.displayJob ? (win.displayJob.pending && win.displayJob.pending.length ? win.displayJob.pending[0].text : win.displayJob.activity) || (win.displayJob.status === "queued" ? "Queued" : "Working") : "")
-                : kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
+            readonly property string body: kind === "media" ? (win.player ? (win.player.artist || win.player.identity || "") : "")
                 : kind === "countdown" ? "" : n ? (n.sub || "") : ""
             readonly property string meta: kind === "notice" && n ? (n.body || "") : ""
             readonly property string swatch: kind === "notice" && n && n.swatch ? n.swatch : ""
             readonly property var actions: kind === "notice" && n && n.actions ? n.actions : []
-            readonly property string glyph: kind === "job" ? "\u{F06A9}" : kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
+            readonly property string glyph: kind === "countdown" ? "\u{F13AB}" : !n ? "\u{F0387}"
                 : n.kind === "clip" ? (n.glyph || "\u{F014C}")
                 : ({ brief: "\u{F0599}", welcome: "\u{F0004}", soon: "\u{F0020}", battery: "\u{F008E}", job: "\u{F06A9}",
                      power: "\u{F0084}" })[n.kind] || "\u{F02FC}"
@@ -665,14 +644,14 @@ Window {
                 id: side
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: amb.kind === "job" ? 48 : amb.kind === "countdown" ? 64 : amb.kind === "media" || (amb.n && amb.n.value !== null && amb.n.value !== undefined) ? 56 : 0
+                width: amb.kind === "countdown" ? 64 : amb.kind === "media" || (amb.n && amb.n.value !== null && amb.n.value !== undefined) ? 56 : 0
                 height: 30
                 Text {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    visible: amb.kind === "countdown" || amb.kind === "job"
-                    font.family: win.mono; font.pixelSize: amb.kind === "job" ? 10 : 18; font.weight: Font.Medium
+                    visible: amb.kind === "countdown"
+                    font.family: win.mono; font.pixelSize: 18; font.weight: Font.Medium
                     color: amb.tint
-                    text: amb.kind === "job" ? win.mmss(win.nowS - (win.displayJob ? win.displayJob.started || win.displayJob.created : win.nowS)) : win.mmss(win.left)
+                    text: win.mmss(win.left)
                 }
                 Row {       // segmented bar: media position or battery level
                     id: bar
@@ -741,46 +720,41 @@ Window {
         }
     }
 
-    function jobActions(j) {
-        var actions = [{ id: "cancel", label: cancellingRef === j.id ? "Cancelling…" : cancelRef === j.id ? "Cancel?" : "Cancel" },
-                       { id: "show", label: "Details" }]
-        var pending = j.pending || []
-        if (pending.length) {
-            var p = pending[0]
-            if (p.kind === "approval") {
-                actions.push({ id: "approve", label: "Approve", item: p.id })
-                actions.push({ id: "deny", label: "Deny", item: p.id })
-            } else actions.push({ id: "answer", label: "Answer", item: p.id })
-        }
-        return actions
+    // ---- the task bay: an Island for every task, above the conversation capsule (or the orb) ----
+    TaskBay {
+        id: bay
+        link: link
+        host: win
+        orbX: win.orbX
+        bottomY: capsule.visible ? capsule.y - 12 : win.orbTop - win.tether
+        maxW: Math.min(win.width - 48, 1100)
+        allowed: !win.stageTaken
     }
-    // One visual strip and one input surface serve notices, jobs and answer feedback.
+    // With no capsule open, the bay hangs on a thread of light from the orb, like the capsule does.
+    Rectangle {
+        visible: bay.live && !capsule.visible && bay.count > 0
+        x: win.orbX - 1; y: win.orbTop - win.tether
+        width: 2; height: win.tether
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.alpha("#22d3ee", 0.7) }
+            GradientStop { position: 1; color: Qt.alpha("#22d3ee", 0.0) }
+        }
+    }
+
+    // One visual strip and one input surface serve notices and answer feedback.
     property int chipHover: -1
     readonly property var chipActions: showExchange && feedbackVisible && !link.active && !stageTaken
         ? feedbackAck ? [{ id: "ack", label: "\u2713 THANK YOU" }]
                       : [{ id: "positive", label: "\u{F0513}" }, { id: "negative", label: "\u{F0511}" }]
-        : ambientKind === "job" && currentJob
-          ? jobActions(currentJob)
         : ambientKind === "notice" && notice && (notice.kind === "clip" || notice.kind === "job" || notice.kind === "job-ask") && amb.actions.length
           ? amb.actions.concat([{ id: "", label: "\u2715" }]) : []
     readonly property bool chipsLive: link.online && open >= 1 && chipActions.length > 0 && !feedbackAck
-        && !(ambientKind === "job" && currentJob && cancellingRef === currentJob.id)
     function activateChip(i) {
         if (!chipsLive || i < 0 || i >= chipActions.length) return
         var a = chipActions[i]
         if (showExchange && feedbackVisible) {
             link.send({ cmd: "feedback", kind: a.id })
             feedbackAck = a.id; feedbackClock.stop(); ackClock.restart()
-        } else if (ambientKind === "job" && currentJob) {
-            if (a.id !== "cancel") {
-                link.send({ cmd: "job", action: a.id, ref: currentJob.id, item: a.item || "" })
-                return
-            }
-            if (cancelRef === currentJob.id && cancelClock.running) {
-                link.send({ cmd: "job", action: "cancel", ref: cancelRef })
-                cancellingRef = cancelRef
-                cancelRef = ""; cancelClock.stop()
-            } else { cancelRef = currentJob.id; cancelClock.restart() }
         } else if (ambientKind === "notice" && notice) {
             if (a.id) link.send(notice.kind === "clip" ? { cmd: "clip", action: a.id }
                 : { cmd: "chip", kind: notice.kind, action: a.id })
@@ -793,36 +767,6 @@ Window {
             if (c && x >= c.x && x < c.x + c.width) return i
         }
         return -1
-    }
-    // The visual shell stays click-through; only the visible job card accepts taps.
-    Window {
-        id: jobHit
-        objectName: "jobHit"
-        transientParent: null
-        color: "transparent"
-        flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
-        visible: link.online && win.open >= 1 && win.ambientKind === "job" && !!win.currentJob
-        width: Math.max(1, amb.width); height: Math.max(1, amb.implicitHeight)
-        property real mx: 0
-        property real mb: 0
-        LS.Window.layer: LS.Window.LayerTop
-        LS.Window.anchors: LS.Window.AnchorBottom | LS.Window.AnchorLeft
-        LS.Window.keyboardInteractivity: LS.Window.KeyboardInteractivityNone
-        LS.Window.exclusionZone: -1
-        LS.Window.scope: "martin-island-job"
-        LS.Window.activateOnShow: false
-        LS.Window.margins: Qt.rect(mx, 0, 0, mb)
-        function place() {
-            var p = amb.mapToItem(null, 0, 0)
-            mx = Math.round(p.x); mb = Math.round(win.height - p.y - height)
-        }
-        onVisibleChanged: if (visible) Qt.callLater(place)
-        Timer { interval: 1000; repeat: true; running: jobHit.visible; onTriggered: jobHit.place() }
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: if (win.currentJob) link.send({ cmd: "job", action: "show", ref: win.currentJob.id })
-        }
     }
     Window {
         id: chipHit

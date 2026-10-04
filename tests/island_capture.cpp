@@ -47,10 +47,18 @@ int main(int argc, char **argv) {
             int x = eval(QString("chipRep.itemAt(%1).x + chipRep.itemAt(%1).width / 2").arg(i)).toInt();
             if (op == "click") QTest::mouseClick(hit, Qt::LeftButton, Qt::NoModifier, QPoint(x, 12));
             else QTest::mouseMove(hit, QPoint(x, 12));
-        } else if (op == "job-click") {
-            auto *hit = window->findChild<QQuickWindow *>("jobHit");
+        } else if (op == "bay-click" || op == "bay-hover") {
+            // A tap on one island of the task bay: index, part = body | cancel | chip (+ chip number).
+            auto *hit = window->findChild<QQuickWindow *>("bayHit");
             ok = hit && hit->isVisible();
-            if (ok) QTest::mouseClick(hit, Qt::LeftButton, Qt::NoModifier, QPoint(hit->width()/2, hit->height()/2));
+            if (ok) {
+                QVariantMap p = eval(QString("bay.probe(%1, '%2', %3)").arg(command["index"].toInt())
+                                     .arg(command["part"].toString("body")).arg(command["chip"].toInt())).toMap();
+                QPoint pt(p["x"].toInt(), p["y"].toInt());
+                ok = p["ok"].toBool();
+                if (ok && op == "bay-click") QTest::mouseClick(hit, Qt::LeftButton, Qt::NoModifier, pt);
+                else if (ok) QTest::mouseMove(hit, pt);
+            }
         } else if (op == "capture") {
             // grabWindow captures only this offscreen surface, never the desktop.
             QImage frame = window->grabWindow();
@@ -61,7 +69,7 @@ int main(int argc, char **argv) {
                      {"expr", command["expr"]},
                      {"ambient", window->property("ambientKind").toString()},
                      {"chipsLive", window->property("chipsLive").toBool()},
-                     {"cancelRef", window->property("cancelRef").toString()}}).toJson(QJsonDocument::Compact).constData() << std::endl;
+                     {"bay", eval("bay.count").toInt()}}).toJson(QJsonDocument::Compact).constData() << std::endl;
     });
     return app.exec();
 }

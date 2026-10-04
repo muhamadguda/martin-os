@@ -14,6 +14,8 @@ Item {
         return "ws://127.0.0.1:47800"
     }
     property var jobs: []
+    property var tasks: []               // heartbeat alerts, one Island each (heartbeat.py)
+    property var attention: ({ mode: "auto" })   // listening mode: auto | engaged | quiet (attention.py)
     signal stateReceived()               // emitted after the whole snapshot is applied
     state: "offline"
     property real level: 0
@@ -82,6 +84,7 @@ Item {
                 return
             }
             if (m.type === "jobs") { link.jobs = m.jobs || []; return }
+            if (m.type === "tasks") { link.tasks = m.tasks || []; return }
             if (m.type === "level") { link.level = m.level; return }
             if (m.type === "partial") { link.partial = m.partial; return }
             if (m.type === "spoken") { link.spoken = m.chars; return }
@@ -125,6 +128,8 @@ Item {
                 link.docked = m.docked !== false
                 link.morphKind = m.morphKind || ""
                 link.jobs = m.jobs || []
+                link.tasks = m.tasks || []
+                link.attention = m.attention || { mode: "auto" }
                 link.stateReceived()
             }
         }

@@ -148,3 +148,19 @@ The PNGs have transparent backgrounds; the idle frame is intentionally empty.
 | [08-answer-thumbs.png](08-answer-thumbs.png) | Idle answer with both rating chips |
 | [09-feedback-thanks.png](09-feedback-thanks.png) | Local acknowledgement after rating |
 | [10-quota-wait.png](10-quota-wait.png) | Queued job waiting for quota |
+
+## The task bay (one Island per task)
+
+Jobs no longer share one card: each task has its own Island in a row above the orb (above the
+conversation capsule while it is open). Frames from the same offscreen test:
+
+| Frame | Scenario |
+| --- | --- |
+| [01-one-job.png](01-one-job.png), [03-two-jobs.png](03-two-jobs.png) | Running jobs: pulsing dots, elapsed, ✕ (tap twice to cancel) |
+| [05-conversation-job.png](05-conversation-job.png) | The bay lifts above an open conversation |
+| [07-done-island.png](07-done-island.png), [07b-failed-island.png](07b-failed-island.png) | A finished job's own DONE / FAILED card, with Show or Details |
+| [11-job-approval.png](11-job-approval.png), [12-job-question.png](12-job-question.png) | A job waiting on you: amber, Approve / Deny / Answer on its card |
+| [13-alert.png](13-alert.png) | A heartbeat alert, with the request it offers |
+| [14-quiet-mode.png](14-quiet-mode.png) | "Quiet until…" is an Island too; tap to end it |
+| [15-silent-check.png](15-silent-check.png) | A silent check, only drawn once it runs longer than a few seconds |
+| [16-crowded-bay.png](16-crowded-bay.png), [17-crowded-idle.png](17-crowded-idle.png) | A crowd: what needs you is kept when the width runs out |

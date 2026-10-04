@@ -32,8 +32,7 @@ def state(name='idle', jobs=(), **extra):
 
 def job(ref, title, age=40, **extra):
     now = int(time.time())
-    return dict(id=ref, title=title, status='running', created=now-age,
-                started=now-age, activity=extra.pop('activity', 'Searching: espresso machines'), **extra)
+    return dict(id=ref, title=title, status='running', created=now-age, started=now-age, activity=extra.pop('activity', 'Searching: espresso machines'), **extra)
 
 
 async def preview(ws):
@@ -110,39 +109,64 @@ async def test():
                 await call('check', expr='String(link.serverUrl) === '+json.dumps(url))
                 await call('check', expr='!wanted && !feedbackVisible && liveJobs.length === 0')
                 # A hidden idle surface cannot grabWindow; document it after rendering once below.
+                now = int(time.time())
                 a = job('espresso', 'Find the best espresso machine')
                 b = job('train', 'Plan a quiet weekend by train', age=10, activity='Checking routes and journey times')
-                await send(dict(type='jobs', jobs=[a]))
-                await call('check', expr='ambientKind === "job" && currentJob.id === "espresso" && chipsLive')
+                await call('check', expr='bay.count === 0 && !bay.live')
+                # ---- one Island per task ----
+                await send(dict(type='jobs', jobs=[a]), wait=1.3)
+                await call('check', expr='bay.count === 1 && bay.live && ambientKind === "" && !chipsLive && bay.entry(0).tone === "run"')
                 await shot('01-one-job')
                 await send(dict(type='jobs', jobs=[dict(a, activity='Reading manufacturer specifications')]))
-                await call('check', expr='amb.body === "Reading manufacturer specifications"')
+                await call('check', expr='bay.entry(0).line === "Reading manufacturer specifications"')
                 await shot('02-live-activity')
-                await send(dict(type='jobs', jobs=[a, b]))
-                await call('check', expr='liveJobs.length === 2 && currentJob.id === "train" && amb.tag === "BACKGROUND · 2 JOBS"')
+                await send(dict(type='jobs', jobs=[a, b]), wait=1.3)
+                await call('check', expr='bay.count === 2 && liveJobs.length === 2 && bay.entry(1).ref === "train"')
                 await shot('03-two-jobs')
-                await call('click', index=0)
-                await call('check', expr='cancelRef === "train"')
+                await call('bay-hover', index=1, part='cancel')
+                await call('check', expr='bay.hover === 1 && bay.hoverPart.t === "cancel"')
+                await call('bay-click', index=1, part='cancel')
+                await call('check', expr='bay.cancelRef === "train"')
                 await shot('04-cancel-confirm')
                 assert not any(c.get('action') == 'cancel' for c in commands)
                 await asyncio.sleep(3.15)
-                await call('check', expr='cancelRef === ""')
-                await call('click', index=0)
+                await call('check', expr='bay.cancelRef === ""')
+                await call('bay-click', index=1, part='cancel')
                 await asyncio.sleep(.1)
-                await call('click', index=0)
+                await call('bay-click', index=1, part='cancel')
                 await asyncio.sleep(.1)
                 assert [c for c in commands if c.get('action') == 'cancel'] == [dict(cmd='job', action='cancel', ref='train')]
-                await call('check', expr='!chipsLive && cancellingRef === "train"')
-                await send(state('thinking', [a], heard='What are you working on?', activity='Checking my notes'))
-                await call('check', expr='showExchange && ambientKind === "" && !feedbackVisible && liveJobs.length === 1')
+                await call('check', expr='bay.cancellingRef === "train"')
+                await send(dict(type='jobs', jobs=[a]), wait=.8)
+                await call('check', expr='bay.count === 1 && bay.cancellingRef === ""')
+                await send(state('thinking', [a], heard='What are you working on?', activity='Checking my notes'), wait=1.3)
+                await call('check', expr='showExchange && ambientKind === "" && !feedbackVisible && liveJobs.length === 1 && bay.count === 1')
+                await call('check', expr='bay.bottomY <= capsule.y - 12 + 1 && bay.live')
                 await shot('05-conversation-job')
                 await send(dict(state('thinking', [a], activity='Looking into it'), presence='stage'))
-                await call('check', expr='stageJobs && !capsule.visible && !chipsLive')
+                await call('check', expr='stageJobs && !capsule.visible && !chipsLive && !bay.live')
                 await shot('06-stage-indicator')
                 await send(state('idle', [a]))
                 await asyncio.sleep(2.7)
-                await send(dict(type='jobs', jobs=[dict(a, status='done')]), wait=.15)
-                await call('check', expr='ambientKind === "job" && !chipsLive && open >= 1')
+                # a finished job keeps its Island a while, with the way to its result
+                done = dict(a, status='done', finished=now, summary='Three options compared, with sources.', artifact='art-espresso')
+                await send(dict(type='jobs', jobs=[done]), wait=1.3)
+                await call('check', expr='bay.count === 1 && bay.entry(0).tone === "done" && JSON.parse(bay.entry(0).chips)[0].id === "result"')
+                await shot('07-done-island')
+                await call('bay-click', index=0, part='chip', chip=0)
+                await asyncio.sleep(.2)
+                assert dict(cmd='chip', kind='job', action='show:espresso') in commands
+                await call('bay-click', index=0, part='chip', chip=1)
+                await asyncio.sleep(.5)
+                await call('check', expr='bay.count === 0')
+                await send(dict(type='jobs', jobs=[dict(done, finished=now - 120)]), wait=.8)
+                await call('check', expr='bay.count === 0')
+                bad = dict(b, status='failed', finished=int(time.time()), error='The worker stopped without an answer')
+                await send(dict(type='jobs', jobs=[bad]), wait=1.3)
+                await call('check', expr='bay.count === 1 && bay.entry(0).tone === "fail" && JSON.parse(bay.entry(0).chips)[0].id === "details"')
+                await shot('07b-failed-island')
+                await send(dict(type='jobs', jobs=[]), wait=.8)
+                await call('check', expr='bay.count === 0')
                 await send(dict(type='notice', kind='job', title=a['title'], body='DONE',
                     sub='Three options compared, with sources.', ttl=8,
                     actions=[dict(id='show:espresso', label='Show')]))
@@ -150,7 +174,7 @@ async def test():
                 await shot('07-done-notice')
                 await call('click', index=0)
                 await asyncio.sleep(.2)
-                assert dict(cmd='chip', kind='job', action='show:espresso') in commands
+                assert commands.count(dict(cmd='chip', kind='job', action='show:espresso')) == 2
                 answer = 'I found three strong options. The compact Bambino suits your kitchen best.'
                 await send(state('speaking', reply=answer, heard='What did you find?'))
                 await call('check', expr='!feedbackVisible && !chipsLive')
@@ -190,45 +214,41 @@ async def test():
                 await call('eval', expr='visible = true')
                 await asyncio.sleep(.1)
                 await shot('00-idle')
-                # Ambient priorities and target stability while confirmation is armed.
-                await send(state(jobs=[a], upcoming=dict(at=time.time()+600, text='Take a break')))
-                await call('check', expr='ambientKind === "job"')
+                # Ambient priorities: the countdown is the ambient card; the job keeps its own Island.
+                await send(state(jobs=[a], upcoming=dict(at=time.time()+600, text='Take a break')), wait=1.3)
+                await call('check', expr='ambientKind === "countdown" && bay.count === 1')
                 await call('eval', expr='mediaFlash = true')
                 await call('check', expr='ambientKind === "media"')
                 await call('eval', expr='mediaFlash = false')
                 await send(state(jobs=[a], upcoming=dict(at=time.time()+30, text='Tea is ready')))
                 await call('check', expr='ambientKind === "countdown"')
-                await send(state(jobs=[a]))
-                await call('click', index=0)
-                await send(dict(type='jobs', jobs=[a, b]))
-                await call('check', expr='cancelRef === "" && currentJob.id === "train"')
-                await send(state(jobs=[dict(a, status='queued', activity='Waiting for quota, retrying at 15:30', started=0)]))
-                await call('check', expr='ambientKind === "job" && liveJobs.length === 1')
+                await send(state(jobs=[dict(a, status='queued', activity='Waiting for quota, retrying at 15:30', started=0)]), wait=1.3)
+                await call('check', expr='ambientKind === "" && bay.count === 1 && bay.entry(0).label === "QUEUED" && liveJobs.length === 1')
                 await shot('10-quota-wait')
                 await send(dict(type='notice', kind='job', title='Earlier research', body='DONE',
                     sub='Ready to review.', ttl=6, actions=[dict(id='show:earlier', label='Show')]))
-                await call('check', expr='ambientKind === "notice" && liveJobs.length === 1')
+                await call('check', expr='ambientKind === "notice" && liveJobs.length === 1 && bay.count === 1')
                 await call('click', index=1)
                 await asyncio.sleep(.6)
-                await call('check', expr='ambientKind === "job"')
-                # Job decisions reuse the strip and bind actions to exact item IDs.
+                await call('check', expr='ambientKind === "" && bay.count === 1')
+                # Job decisions are chips on the job's own Island, bound to exact item IDs.
                 approval = dict(id='push-1', kind='approval', text='The Horus job wants to push a branch', state='pending')
-                await send(state(jobs=[dict(a, pending=[approval])]))
-                await call('check', expr='chipActions.length === 4 && chipActions[2].id === "approve"')
+                await send(state(jobs=[dict(a, pending=[approval])]), wait=1.0)
+                await call('check', expr='JSON.parse(bay.entry(0).chips).length === 2 && JSON.parse(bay.entry(0).chips)[0].id === "approve" && bay.entry(0).tone === "wait"')
                 await shot('11-job-approval')
-                await call('job-click')
+                await call('bay-click', index=0, part='body')
                 await asyncio.sleep(.1)
                 assert dict(cmd='job', action='show', ref='espresso') in commands
-                await call('click', index=2)
-                await call('click', index=3)
+                await call('bay-click', index=0, part='chip', chip=0)
+                await call('bay-click', index=0, part='chip', chip=1)
                 await asyncio.sleep(.1)
                 assert dict(cmd='job', action='approve', ref='espresso', item='push-1') in commands
                 assert dict(cmd='job', action='deny', ref='espresso', item='push-1') in commands
                 question = dict(id='currency-1', kind='question', text='Which currency?', state='pending')
-                await send(dict(type='jobs', jobs=[dict(a, pending=[question])]))
+                await send(dict(type='jobs', jobs=[dict(a, pending=[question])]), wait=1.0)
                 await shot('12-job-question')
-                await call('check', expr='chipActions.length === 3 && chipActions[2].id === "answer" && amb.body === "Which currency?"')
-                await call('click', index=2)
+                await call('check', expr='JSON.parse(bay.entry(0).chips).length === 1 && JSON.parse(bay.entry(0).chips)[0].id === "answer" && bay.entry(0).line === "Which currency?"')
+                await call('bay-click', index=0, part='chip', chip=0)
                 await asyncio.sleep(.1)
                 assert dict(cmd='job', action='answer', ref='espresso', item='currency-1') in commands
                 await send(dict(type='notice', kind='job-ask', title=a['title'], body='Which currency?', ttl=10,
@@ -237,14 +257,51 @@ async def test():
                 await call('click', index=0)
                 await asyncio.sleep(.1)
                 assert dict(cmd='chip', kind='job-ask', action='answer:espresso:currency-1') in commands
+                # ---- the heartbeat's alerts, silent checks and listening mode ----
+                alert = dict(id='watch:build:1', kind='alert', title='Build', body='The build on main is red.', tone='urgent',
+                             created=now - 150, actions=[dict(id='a0', label='Look into it')])
+                await send(state(tasks=[alert]), wait=1.3)
+                await call('check', expr='bay.count === 1 && bay.entry(0).kind === "alert" && bay.entry(0).tone === "urgent"')
+                await shot('13-alert')
+                await call('bay-click', index=0, part='chip', chip=0)
+                await call('bay-click', index=0, part='chip', chip=1)
+                await asyncio.sleep(.1)
+                assert dict(cmd='task', id='watch:build:1', action='a0') in commands
+                assert dict(cmd='task', id='watch:build:1', action='dismiss') in commands
+                quiet = dict(mode='quiet', until=time.time() + 3600)
+                await send(state(tasks=[alert], attention=quiet), wait=1.3)
+                await call('check', expr='bay.count === 2 && bay.entry(1).kind === "mode" && bay.entry(1).title === "Quiet"')
+                await shot('14-quiet-mode')
+                await call('bay-click', index=1, part='body')
+                await asyncio.sleep(.1)
+                assert dict(cmd='attention', mode='auto') in commands
+                chk = job('rate', 'Check: dollar rate', age=3, kind='check', activity='Reading the page')
+                await send(state(attention=dict(mode='auto'), jobs=[chk]), wait=1.3)
+                await call('check', expr='bay.count === 0')
+                await send(state(jobs=[dict(chk, started=now - 20, created=now - 20)]), wait=1.3)
+                await call('check', expr='bay.count === 1 && bay.entry(0).kind === "check" && bay.entry(0).title === "dollar rate"')
+                await shot('15-silent-check')
+                # a crowd: three jobs (one waiting), two alerts, a mode: at most five Islands, newest last
+                crowd = [a, b, dict(job('hotel', 'Compare hotels in Lisbon', age=70), pending=[question])]
+                more = [alert, dict(alert, id='disk', title='Disk almost full', body='95% used, 12 GB free.', tone='warn', actions=[])]
+                await send(state('thinking', crowd, heard='Where are we with all this?', activity='Checking my notes',
+                                 tasks=more, attention=quiet), wait=1.5)
+                await call('check', expr='bay.count === Math.min(5, bay.maxCards) && bay.live')
+                # what needs you survives a narrow screen
+                await call('check', expr='bay.build().some(function (e) { return e.tone === "wait" }) && bay.build().some(function (e) { return e.tone === "urgent" })')
+                await shot('16-crowded-bay')
+                await send(state(), wait=1.0)
+                await send(state(jobs=crowd, tasks=more, attention=quiet), wait=1.5)
+                await shot('17-crowded-idle')
                 await ws.close()
                 await asyncio.sleep(.8)
-                await call('check', expr='!chipsLive && !wanted && !feedbackVisible')
+                await call('check', expr='!link.online')
+                await call('check', expr='!chipsLive && !wanted && !feedbackVisible && bay.count === 0 && !bay.live')
                 await call('quit')
                 await proc.wait()
                 stderr = (await proc.stderr.read()).decode()
                 assert not any(s in stderr for s in ('ReferenceError', 'TypeError', 'Binding loop', 'Unable to assign')), stderr
-                print(f'PASS: {checks} UI checks; cancel/show/approve/deny/answer/positive/negative commands verified; 13 PNGs saved.')
+                print(f'PASS: {checks} UI checks; cancel/show/approve/deny/answer/positive/negative/alert/mode commands verified; PNGs saved.')
                 if stderr.strip(): print('Qt diagnostics:\n'+stderr)
             finally:
                 if proc.returncode is None:

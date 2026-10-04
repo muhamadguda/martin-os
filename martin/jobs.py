@@ -463,12 +463,13 @@ class Jobs(JobTalk):
             return
         self.m.cue("job-done" if j.status == "done" else "job-failed")
         if j.status == "done":
-            self.m.notice("job", j.title, "DONE · " + dur(j.finished - (j.started or j.finished)),
-                          sub=(j.summary or "")[:140], ttl=20,
-                          actions=[{"id": "show:" + j.id, "label": "Show"}] if j.artifact else None)
+            if not self.m.islands:               # with an Island up, the job's own Island turns into its DONE card
+                self.m.notice("job", j.title, "DONE · " + dur(j.finished - (j.started or j.finished)),
+                              sub=(j.summary or "")[:140], ttl=20,
+                              actions=[{"id": "show:" + j.id, "label": "Show"}] if j.artifact else None)
             if self.m.state == "idle" and self.m.cfg.get("jobs_speak", True):
                 self.m.say_line(j.summary or f"{j.title} is done.")
-        elif j.status == "failed":
+        elif j.status == "failed" and not self.m.islands:
             self.m.notice("job", j.title, "FAILED", sub=(j.error or "")[:140], ttl=14)
 
     def show(self, ref: str) -> bool:

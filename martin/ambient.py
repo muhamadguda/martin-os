@@ -110,6 +110,7 @@ class Ambient:
         self.locked_since = None
         self.m.gate.reset()                  # any unlock (password or voice) re-arms voice unlock
         self.m.push()
+        threading.Thread(target=self.m.heartbeat._flush_held, daemon=True).start()   # what waited behind the lock
         time.sleep(1.2)                  # let the unlock animation finish
         if self.maybe_brief():
             return
