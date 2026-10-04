@@ -14,6 +14,10 @@
   martin remind <ISO time> <text>   MARTIN speaks up at that time
   martin router train | test "text" | stats   the local classifier that skips the quick lane
   martin job start "<title>" "<instructions>" | list | cancel [what] | log <id>   background jobs
+  martin watch add "<title>" "<what to check, and when to tell me>" [--every 1h|--daily 09:00|--at <ISO>] [--for 3d]
+               list | rm <what> | pause|resume <what> | run <what>   standing checks MARTIN does on his own
+  martin heartbeat [status|tick|think]   his self-invocation: senses, watches, check-ins
+  martin quiet [minutes] | engaged [minutes] | auto   when he may speak up and keep listening
   martin artifact show <file.json|-> | open <id> | last | close | pin | list
   martin calibrate [--replay]   tune MARTIN's ears to your room, voice and claps
   martin remote start|stop|status|pair|devices|revoke   paired phone companion
@@ -191,6 +195,16 @@ async def gate_hook():
                                                  "permissionDecision": "allow" if ok else "deny",
                                                  "permissionDecisionReason": "" if ok else
                                                  "Read-only job: this tool can change things, so it's blocked."}}))
+        return 0
+    if os.environ.get("MARTIN_CHECK"):
+        # A silent heartbeat check (heartbeat.py): read-only, and nobody to ask. Anything risky is
+        # refused outright; it may only write scratch files inside its own folder.
+        path = str(inp.get("file_path") or inp.get("notebook_path") or "")
+        bad = classify_tool(tool, inp) or (tool in ("Write", "Edit", "MultiEdit", "NotebookEdit")
+                                           and not path.startswith(os.environ["MARTIN_CHECK"]))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                         "permissionDecision": "deny" if bad else "allow",
+                         "permissionDecisionReason": "A silent check is read-only: this would change something, so it's blocked." if bad else ""}}))
         return 0
     desc = classify_tool(tool, inp)
     if not desc:
@@ -459,6 +473,68 @@ async def job_cmd(rest):
     print(job_cmd.__doc__); return 2
 
 
+async def rpc(msg, kind, timeout=10):
+    """One command to the daemon and its typed answer."""
+    async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
+        await asyncio.wait_for(ws.recv(), 3)
+        await ws.send(json.dumps(msg))
+        async with asyncio.timeout(timeout):
+            while True:
+                r = json.loads(await ws.recv())
+                if r.get("type") == kind:
+                    return r
+
+
+async def watch_cmd(rest):
+    """martin watch add "<title>" "<instructions>" [--every 1h | --daily 09:00 | --at <ISO>] [--for 3d]
+                        [--notify change|always] | list | rm|pause|resume|run <id or words>"""
+    from martin.heartbeat import parse_every
+    act = rest[0] if rest else "list"
+    if act == "list":
+        f = Path.home() / "Martin/memory/watches.json"
+        try:
+            ws = json.loads(f.read_text())
+        except (OSError, ValueError):
+            ws = []
+        for w in ws:
+            print(f"{w['id']}  {w['title']}  [{'paused' if not w['active'] else w.get('daily') or w.get('once_at') or str(round((w.get('every') or 0) / 60)) + ' min'}]  last: {w.get('last_said') or 'nothing yet'}")
+        if not ws:
+            print("No standing watches.")
+        return 0
+    if act == "add" and len(rest) >= 3:
+        flags, pos, it = {}, [], iter(rest[1:])
+        for a in it:
+            if a in ("--every", "--daily", "--at", "--for", "--notify"):
+                flags[a[2:]] = next(it, "")
+            else:
+                pos.append(a)
+        if len(pos) < 2:
+            print(watch_cmd.__doc__); return 2
+        msg = dict(cmd="watch", action="add", title=pos[0], instructions=" ".join(pos[1:]),
+                   every=parse_every(flags.get("every", "")), daily=flags.get("daily", ""), at=flags.get("at", ""),
+                   until=time.time() + parse_every(flags["for"]) if flags.get("for") else 0,
+                   notify=flags.get("notify", "change"))
+    elif act in ("rm", "pause", "resume", "run") and len(rest) >= 2:
+        msg = dict(cmd="watch", action=act, ref=" ".join(rest[1:]))
+    else:
+        print(watch_cmd.__doc__); return 2
+    try:
+        r = await rpc(msg, "watch_result")
+        print(r.get("text", "")); return 0 if r.get("ok") else 1
+    except Exception:
+        queue(msg)                                  # sandboxed brain: MARTIN picks it up
+        print("Queued; MARTIN will set it up."); return 0
+
+
+async def heartbeat_cmd(rest):
+    act = rest[0] if rest else "status"
+    try:
+        r = await rpc(dict(cmd="heartbeat", action=act), "heartbeat")
+    except Exception as e:
+        print(f"MARTIN isn't answering ({type(e).__name__})"); return 1
+    print(json.dumps({k: v for k, v in r.items() if k != "type"}, indent=1, default=str)); return 0
+
+
 async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
@@ -515,6 +591,18 @@ async def main(argv):
         return await asyncio.to_thread(router_cli, rest)
     if cmd == "job":
         return await job_cmd(rest)
+    if cmd == "watch":
+        return await watch_cmd(rest)
+    if cmd == "heartbeat":
+        return await heartbeat_cmd(rest)
+    if cmd in ("quiet", "engaged", "auto"):
+        mins = parse_mins(rest[0]) if rest else (60 if cmd == "quiet" else 10 if cmd == "engaged" else 0)
+        try:
+            r = await rpc(dict(cmd="attention", mode=cmd, minutes=mins), "attention")
+            print(f"{r['mode']}" + (f" until {time.strftime('%H:%M', time.localtime(r['until']))}" if r.get("until") else ""))
+            return 0
+        except Exception as e:
+            print(f"MARTIN isn't answering ({type(e).__name__})"); return 1
     if cmd == "remind" and len(rest) >= 2:
         await deliver({"cmd": "remind", "at": rest[0], "text": " ".join(rest[1:])}); return 0
     if cmd == "voice":
@@ -610,6 +698,11 @@ def unlock_cmd(rest):
           "Three wrong answers turn it off until you unlock with your password.\n"
           "Turn it off any time: martin unlock off")
     return 0
+
+
+def parse_mins(text):
+    from martin.heartbeat import parse_every
+    return parse_every(text) / 60
 
 
 def run():

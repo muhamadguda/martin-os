@@ -127,6 +127,11 @@ Spoken-reply rules:
   `martin job waiting` lists questions and approvals. Only when the user explicitly
   approves/denies an action, use `martin job approve|deny <id> [<item-id>]`.
   Never treat an answer to a product question as approval for a risky tool call.
+- Standing checks: when the user says "keep an eye on X", "check Y every hour", "let me know if Z
+  changes" or "every morning tell me ...", run `martin watch add "<short title>" "<exactly what to check
+  and when it is worth telling them>" --every 1h` (or `--daily 09:00`, `--at <ISO time>`, optionally
+  `--for 3d`) and reply in one line. `martin watch list` shows them, `martin watch rm <words>` stops one.
+  MARTIN runs each one silently on his own and speaks up only when something needs the user.
 - Each message starts with a `[Now: ...]` line of live facts (date, time, battery, network).
   Use them directly; don't run commands to look those up.
 - After your reply, on its own final line, write `TOPIC: <2-5 word noun phrase for what
@@ -1011,6 +1016,7 @@ class Ears:
         self.in_speech = False
         self.last_words = []
         self.followup_window = False
+        self.followup_secs = 8.0       # how long an open follow-up waits for you (attention.py)
         self.spec = None
         # utterance capture
         self.capturing = False
@@ -1191,10 +1197,12 @@ class Ears:
                 self.buf = []
                 self.m.greet_if_silent = False
                 threading.Thread(target=self.m.greet_and_listen, daemon=True).start()
-            elif not self.heard_speech and elapsed > (8 if self.followup_window else 7):
+            elif not self.heard_speech and elapsed > (self.followup_secs if self.followup_window else 7):
                 self._diag("conversation ended (silence)" if self.followup_window else "dropped: no speech in 7 s", elapsed)
                 self.capturing = False
                 self.buf = []
+                if self.followup_window:
+                    self.m.attention.followup_result(False)
                 self.m.utterance_done(None)
             return
 
@@ -1342,10 +1350,14 @@ class Martin:
         from martin.screen import Focus
         self.clip = ClipWatch(self)
         self.focus = Focus() if self.cfg.get("screen_context", True) else None
+        from martin.attention import Attention
+        self.attention = Attention(self)
         from martin.briefing import DayWatch
         self.day = DayWatch(self)
         from martin.jobs import Jobs
         self.jobs = Jobs(self)
+        from martin.heartbeat import Heartbeat
+        self.heartbeat = Heartbeat(self)
         threading.Thread(target=self._router_upkeep, daemon=True).start()
         self.ears = Ears(self)
 
@@ -1354,7 +1366,7 @@ class Martin:
         return {"type": "state", "remoteSafe": True, "remoteLocked": self.locked(), "state": self.state, "level": round(self.level, 3), "heard": self.heard,
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
-                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"), "jobs": self.jobs.list() if hasattr(self, "jobs") else [],
+                "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"), "attention": self.attention_state(), "tasks": self.task_list(), "jobs": self.jobs.list() if hasattr(self, "jobs") else [],
                 "user": self.cfg["user_name"], "anchors": self.anchors, "name": self.name,
                 "voice": self.voice.id,
                 "docked": self.docked, "morphKind": self.morph_kind,
@@ -1397,6 +1409,15 @@ class Martin:
             self.end_drive()
         if s == "idle" and not self.docked:
             threading.Timer(4.0, self._redock).start()
+
+    def attention_state(self):
+        if not hasattr(self, "attention"):
+            return {"mode": "auto"}
+        return {"mode": self.attention.current_mode(), "until": self.attention.until}
+
+    def task_list(self):
+        """Non-job things MARTIN is tracking, one Island each (heartbeat.py)."""
+        return self.heartbeat.tasks() if hasattr(self, "heartbeat") else []
 
     # ---- the screen lock: voice unlock, and nothing else while locked (unlock.py) ----
     def locked(self) -> bool:
@@ -1546,6 +1567,9 @@ class Martin:
                 self.set_state("idle")
         threading.Thread(target=run, daemon=True).start()
 
+    WATCH_ASK = re.compile(r"\b(what are you (watching|keeping an eye on|monitoring)|what('s| is) on your watch ?list|"
+                           r"what (checks|watches) do you have)\b")
+    CHECKUP = re.compile(r"^(please )?(do|run|give me) (a |an )?(check[- ]?up|check[- ]?in)( now)?$|^check in( now)?$")
     JOBS_ASK = re.compile(r"\b(what are you (working on|doing in the background|busy with)|what('s| is) running"
                           r"|(any|how are the|how's the|status of the) (background )?(jobs?|research|tasks?))\b")
     JOBS_CANCEL = re.compile(r"^(please )?(cancel|stop|kill|abort) (that|the|this|my)( background)? ((?:[\w'-]+ ){0,4}?)"
@@ -1558,6 +1582,11 @@ class Martin:
         talk = self.jobs.talk_intent(text)
         if talk is not None:
             return talk
+        if self.WATCH_ASK.search(t):
+            return self.heartbeat.speak_summary()
+        if self.CHECKUP.match(t):
+            threading.Thread(target=self.heartbeat.tick, args=(True,), daemon=True).start()
+            return "Checking in now. I'll only speak up if something needs you."
         if self.JOBS_ASK.search(t):
             return self.jobs.describe()
         m = self.JOBS_CANCEL.match(t)
@@ -1681,13 +1710,15 @@ class Martin:
             self.set_state("listening", heard="", partial="", reply="", activity="")
             self.ears.begin(preroll)
 
-    def followup(self):
+    def followup(self, secs: float = 8.0):
         """Listen again right away, keeping a little audio from just before so a
-        quick answer's first word isn't lost."""
+        quick answer's first word isn't lost. `secs` is how long to wait for you
+        (attention.py decides it from the reply and the context)."""
         self.state = "idle"
         self.after_speech = True
         pre = b"".join(list(self.ears.ring)[-int(0.35 * RATE / CHUNK):])
         self.ears.followup_window = True
+        self.ears.followup_secs = secs
         self.voice.stop()
         self.greet_if_silent = False
         self._in_followup = True
@@ -1806,12 +1837,22 @@ class Martin:
             print(f"ears: transcript rejected as noise: {text!r}", flush=True)
             self.set_state("idle", partial="")
             return
+        if self.attention.overheard(text, bool(self.ears.followup_window)):
+            print(f"ears: overheard, not addressed to me ({len(text.split())} words); folding away", flush=True)
+            log({"event": "overheard", "words": len(text.split())})
+            self.attention.followup_result(False)
+            self.set_state("idle", partial="")
+            return
+        if self.ears.followup_window:
+            self.attention.followup_result(True)
         asked = (self.reply or "").rstrip().endswith("?")
         if not asked and ACKNOWLEDGE.match(text):
             print(f"ears: acknowledgement {text!r}; conversation closed", flush=True)
+            self.attention.ended()
             self.set_state("idle", partial="")
             return
         if END_CONVERSATION.search(text) and len(text.split()) <= 6:
+            self.attention.ended()
             line = random.choice(["Anytime.", "Of course.", "I'll be here."])
             self.set_state("speaking", heard=text, reply=line)
             self.speak(line)
@@ -1851,7 +1892,7 @@ class Martin:
             switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
                 text = self._pending_choice
-            local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or local_intent(text))
+            local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text))
             label = None if (switched or local or shown) else fast_path(text)
             clip = None if (switched or local or label or shown) else self.clip.about(text)
             if untrusted or (clip and clip.get("ask")):
@@ -1878,6 +1919,8 @@ class Martin:
                     raw = raw[:m.start()] + raw[m.end():]
                 reply = spoken(raw)
             self.last_talk = time.time()
+            if reply.strip():
+                self.attention.note_exchange()
             self._save_memory_state()
             log({"heard": said, "reply": reply, "route": route,
                  "source": source, "timed_out": self.timed_out,
@@ -1908,7 +1951,11 @@ class Martin:
             # Conversation mode: after answering, keep listening for a follow-up (no
             # chime, no wake word needed). Silence for ~8 s ends the conversation.
             if speak and self.state == "speaking" and self.cfg.get("conversation", True):
-                self.followup()
+                secs = self.attention.followup_secs(said, reply, route, options=self._choice_pending())
+                if secs > 0:
+                    self.followup(secs)
+                else:
+                    self.set_state("idle")      # nothing more to say: fold into the orb, ears back to the wake word
             elif self.state == "speaking":
                 self.set_state("idle")
 
@@ -2072,6 +2119,7 @@ class Martin:
         self.set_state("listening", partial="", reply=question)
         self.after_speech = True
         self.ears.followup_window = True
+        self.ears.followup_secs = 14.0
         self.ears.begin(b"")
         ev.wait(25)
         ok = self.confirm_pending["ok"] if self.confirm_pending else False
@@ -2122,6 +2170,11 @@ class Martin:
         self.push()
         subprocess.Popen([str(Path.home() / ".local/bin/martin-ui"), "release", "--from-daemon"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def _choice_pending(self) -> bool:
+        """Options on screen that the user hasn't picked from yet: worth waiting for."""
+        a = self.artifact
+        return bool(a and self.choice == -1 and any(b.get("type") == "options" for b in a.get("blocks", [])))
 
     def show_artifact(self, art):
         if not art:
@@ -2608,7 +2661,7 @@ class Martin:
     def due_reminders(self):
         items, now = self._reminders(), time.time()
         due = [r for r in items if r["at"] <= now]
-        if not due:
+        if not due or self.locked():            # behind the lock screen they wait for you
             return
         self.REMINDERS.write_text(json.dumps([r for r in items if r["at"] > now], indent=1))
         self.push()
@@ -2618,9 +2671,12 @@ class Martin:
             notify(self.name, line, "appointment-soon")
             while self.state not in ("idle",):      # don't talk over an ongoing exchange
                 time.sleep(2)
+            if self.attention.delivery("urgent") != "speak":     # a meeting, quiet mode: the Island only
+                self.notice("soon", r["text"], "NOW", sub="reminder", ttl=20)
+                continue
             self.set_state("speaking", heard="", reply=line)
             self.speak(line)
-            self.followup()
+            self.followup(10.0)
 
     # ---- control socket ----
     async def handler(self, ws):
@@ -2708,6 +2764,21 @@ class Martin:
                     await asyncio.to_thread(self._feedback, thumb, cmd["kind"])
                 elif c == "jobs":
                     await ws.send(json.dumps({"type": "jobs", "jobs": self.jobs.list(), "text": self.jobs.describe()}))
+                elif c == "watch":
+                    await ws.send(json.dumps(await asyncio.to_thread(self.heartbeat.request, cmd)))
+                elif c == "heartbeat":
+                    if cmd.get("action") == "tick":
+                        await asyncio.to_thread(self.heartbeat.tick, True)
+                    elif cmd.get("action") == "think":
+                        await asyncio.to_thread(self.heartbeat.maybe_think, True)
+                    await ws.send(json.dumps({"type": "heartbeat", **self.heartbeat.status(),
+                                              "attention": self.attention.describe()}))
+                elif c == "attention":
+                    if cmd.get("mode") in ("auto", "engaged", "quiet"):
+                        self.attention.set_mode(cmd["mode"], float(cmd.get("minutes") or 0))
+                    await ws.send(json.dumps({"type": "attention", **self.attention.describe()}))
+                elif c == "task" and cmd.get("id"):          # a press on a heartbeat alert's Island
+                    await asyncio.to_thread(self.heartbeat.task_action, str(cmd["id"]), str(cmd.get("action", "dismiss")))
                 elif c == "chip" and cmd.get("kind") == "job" and str(cmd.get("action", "")).startswith("show:"):
                     await asyncio.to_thread(self.jobs.show_result, str(cmd["action"])[5:])
                 elif c == "artifact_close":
@@ -2796,6 +2867,8 @@ class Martin:
             return self.jobs.request(req)
         elif c == "job" and req.get("action") == "cancel":
             self.jobs.cancel(str(req.get("ref", "")))
+        elif c == "watch":
+            return self.heartbeat.request(req)
         elif c == "ui" and isinstance(req.get("argv"), list) and req.get("reply"):
             threading.Thread(target=self._relay_ui, args=(req, env), daemon=True).start()
 
@@ -2839,6 +2912,7 @@ class Martin:
             await asyncio.to_thread(self.due_reminders)
             await asyncio.to_thread(self.ambient.heads_up)
             self.day.tick()
+            self.attention.current_mode()               # lets "quiet for an hour" run out on its own
             if time.monotonic() - getattr(self, "_pruned", -1e9) > 3600:
                 self._pruned = time.monotonic()
                 from martin import checkpoints
@@ -2853,6 +2927,7 @@ class Martin:
         asyncio.create_task(self.housekeeping())
         self.ambient.start()
         self.clip.start()
+        self.heartbeat.start()
         asyncio.create_task(self.watch_requests())
         async with websockets.serve(self.handler, "127.0.0.1", PORT):
             await asyncio.Future()

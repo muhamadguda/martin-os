@@ -15,7 +15,13 @@ from the CLI, or by voice through the brain. Jobs live in ~/Martin/jobs/<id>/ (j
 result.json, trace.jsonl, pending.json). JobTalk supplies steering, questions, approvals
 and details (see docs/job-talk.md). At most `jobs_parallel` run at once; the rest wait.
 
-Config: jobs_parallel = 2, jobs_model = "sonnet", jobs_effort = "medium".
+A job of kind "check" is the heartbeat's silent errand (heartbeat.py): a cheap, read-only
+run that answers NOTHING or a line worth telling you. Checks have their own lane (one at a
+time, never taking a slot from a real job), don't show on the Island unless they run long,
+and are never announced here: heartbeat.check_done() decides whether you hear about it.
+
+Config: jobs_parallel = 2, jobs_model = "sonnet", jobs_effort = "medium",
+heartbeat_model = "haiku" (checks).
 """
 
 from __future__ import annotations
@@ -53,6 +59,19 @@ and can answer asynchronously. Make sensible assumptions where possible.
   (no markdown, no lists)."""
 
 
+CHECK_RULES = """You are running a SILENT CHECK for the user: a standing errand MARTIN does on his own.
+The user is not waiting and nothing here should reach them unless it truly needs them.
+- Read-only. Look, search, read, compare. Never change, send, delete, install or message anything.
+- Be quick: a handful of steps, not a research project.
+- Last time this check said: {last}
+- If there is nothing new that needs the user's attention, reply with exactly: NOTHING
+- Otherwise reply with one or two plain sentences MARTIN can say out loud (no markdown, no lists),
+  most important first. Then, each on its own line:
+    URGENCY: low|normal|urgent      (urgent = something is breaking or about to be missed)
+    ACTION: <short button label> | <the request MARTIN should carry out if the user says yes>
+  (at most two ACTION lines, only when there is a sensible next step)."""
+
+
 def _now():
     return time.time()
 
@@ -73,9 +92,9 @@ class Job:
 
     def public(self, full=False) -> dict:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
-                "summary", "brain", "error", "artifact", "not_before", "retries"]
+                "summary", "brain", "error", "artifact", "not_before", "retries", "kind"]
         if full:
-            keys += ["instructions", "pid", "cwd"]
+            keys += ["instructions", "pid", "cwd", "model", "effort", "watch"]
         return {k: getattr(self, k, None) for k in keys}
 
 
@@ -132,17 +151,20 @@ class Jobs(JobTalk):
         return hits[0] if len(hits) == 1 else None
 
     # ---- lifecycle ----
-    def start(self, title: str, instructions: str) -> dict:
+    def start(self, title: str, instructions: str, kind: str = "job", model: str | None = None,
+              effort: str | None = None, watch: str | None = None) -> dict:
         title = (title or "Background job").strip()[:80]
         j = Job({"id": slug(title), "title": title, "instructions": instructions.strip(), "status": "queued",
                  "created": _now(), "started": None, "finished": None, "activity": "Waiting to start",
-                 "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None})
+                 "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None,
+                 "kind": kind, "model": model, "effort": effort, "watch": watch})
         j.save()
         self.pending_cache[j.id] = []
         with self.lock:
             self.jobs[j.id] = j
-        self.m.log({"event": "job-start", "id": j.id, "title": title})
-        self.m.cue("job-start")
+        self.m.log({"event": "job-start", "id": j.id, "title": title, "kind": kind})
+        if kind == "job":
+            self.m.cue("job-start")
         self._pump()
         self._push(force=True)
         return j.public()
@@ -168,19 +190,26 @@ class Jobs(JobTalk):
 
     def _pump(self):
         with self.lock:
-            limit = int(self.m.cfg.get("jobs_parallel", 2))
-            free = limit - len(self.running())
-            waiting = sorted((j for j in self.jobs.values() if j.status == "queued"
-                              and (getattr(j, "not_before", None) or 0) <= _now()), key=lambda j: j.created)
-            for j in waiting[:max(0, free)]:
-                j.status, j.started, j.activity = "running", _now(), "Starting"
-                j.save()
-                threading.Thread(target=self._run, args=(j,), daemon=True).start()
+            lanes = {"job": int(self.m.cfg.get("jobs_parallel", 2)), "check": 1}
+            for kind, limit in lanes.items():
+                free = limit - sum(1 for j in self.running() if (getattr(j, "kind", None) or "job") == kind)
+                waiting = sorted((j for j in self.jobs.values() if j.status == "queued"
+                                  and (getattr(j, "kind", None) or "job") == kind
+                                  and (getattr(j, "not_before", None) or 0) <= _now()), key=lambda j: j.created)
+                for j in waiting[:max(0, free)]:
+                    j.status, j.started, j.activity = "running", _now(), "Starting"
+                    j.save()
+                    threading.Thread(target=self._run, args=(j,), daemon=True).start()
 
     def _run(self, j: Job):
         result = j.dir / "result.json"
-        prompt = (self.m.situation() + "\n\n" + RULES.format(result=result) +
-                  f"\n\nTHE JOB: {j.title}\n{j.instructions}")
+        if getattr(j, "kind", None) == "check":
+            last = self.m.heartbeat.last_said(getattr(j, "watch", None)) if hasattr(self.m, "heartbeat") else "nothing yet"
+            prompt = (self.m.situation() + "\n\n" + CHECK_RULES.format(last=last or "nothing yet") +
+                      f"\n\nTHE CHECK: {j.title}\n{j.instructions}")
+        else:
+            prompt = (self.m.situation() + "\n\n" + RULES.format(result=result) +
+                      f"\n\nTHE JOB: {j.title}\n{j.instructions}")
         ok = self._run_claude(j, prompt)
         if ok is None and j.status == "running" and not self.pending(j):  # Keep decisions on Claude
             ok = self._run_codex(j, prompt)
@@ -223,17 +252,33 @@ class Jobs(JobTalk):
             f.write(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), "kind": kind,
                                 "text": text[:600]}, ensure_ascii=False) + "\n")
 
+    def _model(self, j: Job) -> str:
+        if getattr(j, "model", None):
+            return j.model
+        return self.m.cfg.get("heartbeat_model", "haiku") if getattr(j, "kind", None) == "check" \
+            else self.m.cfg.get("jobs_model", "sonnet")
+
+    @staticmethod
+    def _save_final(j: Job, final: str):
+        """The worker's last message as written (spoken() flattens its lines; checks need them)."""
+        try:
+            (j.dir / "final.txt").write_text(final or "")
+        except OSError:
+            pass
+
     def _run_claude(self, j: Job, prompt: str):
         """True on success, False on failure, None if Claude isn't available at all."""
         claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
         if not Path(claude).exists():
             return None
         cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
-               "--model", self.m.cfg.get("jobs_model", "sonnet"), "--effort", self.m.cfg.get("jobs_effort", "medium"),
+               "--model", self._model(j), "--effort", getattr(j, "effort", None) or self.m.cfg.get("jobs_effort", "medium"),
                "--permission-mode", "auto"]
         if not self.m.cfg.get("connectors"):
             cmd.append("--strict-mcp-config")
         env = dict(os.environ, MARTIN_JOB=j.id)
+        if getattr(j, "kind", None) == "check":
+            env["MARTIN_CHECK"] = str(j.dir)
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
         j.brain = "claude"
         try:
@@ -323,6 +368,7 @@ class Jobs(JobTalk):
                 self.closing.discard(j.id)
             self._trace(j, "note", "Claude unavailable (quota or authentication)")
             return None
+        self._save_final(j, final)
         j.summary = spoken(final)
         return p.returncode == 0 and not is_error and bool(final.strip())
 
@@ -365,6 +411,7 @@ class Jobs(JobTalk):
         if p.returncode and re.search(r"usage limit|rate limit|quota|try again (in|at)", err + final, re.I):
             self._trace(j, "note", "Codex unavailable: usage limit")
             return None
+        self._save_final(j, final)
         j.summary = spoken(final)
         return p.returncode == 0 and bool(final.strip())
 
@@ -411,6 +458,9 @@ class Jobs(JobTalk):
         self.m.push({"type": "jobs", "jobs": self.list()})
 
     def _announce(self, j: Job):
+        if getattr(j, "kind", None) == "check":         # the heartbeat decides whether you hear of it
+            self.m.heartbeat.check_done(j)
+            return
         self.m.cue("job-done" if j.status == "done" else "job-failed")
         if j.status == "done":
             self.m.notice("job", j.title, "DONE · " + dur(j.finished - (j.started or j.finished)),
@@ -441,9 +491,10 @@ class Jobs(JobTalk):
 
     def describe(self) -> str:
         """For "what are you working on?"."""
-        run = [j for j in self.jobs.values() if j.status in ("running", "queued")]
+        run = [j for j in self.jobs.values() if j.status in ("running", "queued") and getattr(j, "kind", None) != "check"]
         if not run:
-            done = [j for j in self.jobs.values() if j.status == "done" and _now() - (j.finished or 0) < 3 * 3600]
+            done = [j for j in self.jobs.values() if j.status == "done" and _now() - (j.finished or 0) < 3 * 3600
+                    and getattr(j, "kind", None) != "check"]
             if done:
                 return "Nothing running. Recently finished: " + ", ".join(j.title for j in done[-3:]) + "."
             return "Nothing in the background right now."
