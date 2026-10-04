@@ -3,7 +3,7 @@
 "Research the best espresso machines under 15,000 EGP and tell me when you're done" becomes
 a job: a separate headless brain run (Claude; Codex if Claude is unavailable) in MARTIN's
 home, with his persona, skills and confirmation gate, but told it's working in the
-background — no speaking, nothing on screen, no questions. The conversation stays free.
+background — no speaking or windows, with asynchronous user decisions. The conversation stays free.
 
   running   the Island shows the job (title, what it's doing now, elapsed); `martin job list`
   done      a notice with Show / Dismiss; if MARTIN is idle he says it in one line
@@ -12,7 +12,8 @@ background — no speaking, nothing on screen, no questions. The conversation st
 
 Started by the brain (`martin job start "<title>" "<instructions>"`, see persona.py), by you
 from the CLI, or by voice through the brain. Jobs live in ~/Martin/jobs/<id>/ (job.json,
-result.json, trace.jsonl). At most `jobs_parallel` run at once; the rest wait.
+result.json, trace.jsonl, pending.json). JobTalk supplies steering, questions, approvals
+and details (see docs/job-talk.md). At most `jobs_parallel` run at once; the rest wait.
 
 Config: jobs_parallel = 2, jobs_model = "sonnet", jobs_effort = "medium".
 """
@@ -30,11 +31,17 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from martin.job_talk import JobTalk
+
 HOME = Path.home()
 ROOT = HOME / "Martin" / "jobs"
 
 RULES = """You are working on a BACKGROUND JOB for the user. They are not waiting in this conversation
-and can't answer questions: make sensible assumptions and state them in the result.
+and can answer asynchronously. Make sensible assumptions where possible.
+- If a product decision cannot be inferred, use `martin job ask "<question>"`.
+  Continue independent work meanwhile; MARTIN will deliver the answer in a later turn.
+- If the gate says approval is waiting, continue other work. Retry only the exact
+  action when MARTIN tells you the user approved it. Never approve your own actions.
 - Never speak, notify or put anything on screen: no `martin say`, no `martin artifact show`,
   no notify-send, no opening windows. MARTIN announces the result himself.
 - Do the work properly (research several good sources, check your numbers, write clearly).
@@ -68,7 +75,7 @@ class Job:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
                 "summary", "brain", "error", "artifact", "not_before", "retries"]
         if full:
-            keys += ["instructions", "pid"]
+            keys += ["instructions", "pid", "cwd"]
         return {k: getattr(self, k, None) for k in keys}
 
 
@@ -77,13 +84,14 @@ def slug(title: str) -> str:
     return f"{datetime.now():%Y%m%d-%H%M%S}-{s or 'job'}"
 
 
-class Jobs:
+class Jobs(JobTalk):
     def __init__(self, m):
         self.m = m                     # the daemon: cfg, push, notice, speak, state, show_artifact
         self.lock = threading.Lock()
         self.jobs: dict[str, Job] = {}
         self.procs: dict[str, subprocess.Popen] = {}
         self._last_push = 0.0
+        self._init_talk()
         self._load()
         for j in self.jobs.values():                    # queued before a restart: pick them up again
             if j.status == "queued":
@@ -101,22 +109,27 @@ class Jobs:
                 j.status, j.error, j.finished = "failed", "MARTIN restarted while this was running", _now()
                 j.save()
             self.jobs[j.id] = j
+            self.pending(j, True)
 
     def list(self, recent_hours=24) -> list[dict]:
         cut = _now() - recent_hours * 3600
         js = [j for j in self.jobs.values() if j.status in ("running", "queued") or (j.finished or 0) > cut]
-        return [j.public() for j in sorted(js, key=lambda j: j.created)]
+        return [dict(j.public(), pending=self.pending(j)) for j in sorted(js, key=lambda j: j.created)]
 
     def running(self) -> list[Job]:
         return [j for j in self.jobs.values() if j.status == "running"]
 
     def find(self, ref: str):
-        """By id, or the newest whose title contains the words."""
+        """By id or unambiguous title words, preferring live jobs."""
         if ref in self.jobs:
             return self.jobs[ref]
         words = [w for w in re.findall(r"\w+", ref.lower()) if len(w) > 2]
+        words = [w for w in words if w not in ("the", "that", "this", "job", "research", "task")]
         hits = [j for j in self.jobs.values() if all(w in j.title.lower() for w in words)]
-        return max(hits, key=lambda j: j.created) if hits else None
+        live = [j for j in hits if j.status in ("running", "queued")]
+        hits = live or hits
+        # Never silently steer or approve a different job when a reference is ambiguous.
+        return hits[0] if len(hits) == 1 else None
 
     # ---- lifecycle ----
     def start(self, title: str, instructions: str) -> dict:
@@ -125,6 +138,7 @@ class Jobs:
                  "created": _now(), "started": None, "finished": None, "activity": "Waiting to start",
                  "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None})
         j.save()
+        self.pending_cache[j.id] = []
         with self.lock:
             self.jobs[j.id] = j
         self.m.log({"event": "job-start", "id": j.id, "title": title})
@@ -138,7 +152,10 @@ class Jobs:
         if not j or j.status not in ("running", "queued"):
             return None
         p = self.procs.get(j.id)
-        j.status, j.finished, j.error = "cancelled", _now(), "cancelled"
+        with self.talk:
+            j.status, j.finished, j.error = "cancelled", _now(), "cancelled"
+            self.inbox.pop(j.id, None)
+            self.talk.notify_all()
         if p and p.poll() is None:
             try:
                 os.killpg(p.pid, signal.SIGTERM)
@@ -165,7 +182,7 @@ class Jobs:
         prompt = (self.m.situation() + "\n\n" + RULES.format(result=result) +
                   f"\n\nTHE JOB: {j.title}\n{j.instructions}")
         ok = self._run_claude(j, prompt)
-        if ok is None and j.status == "running":        # Claude unavailable: try Codex
+        if ok is None and j.status == "running" and not self.pending(j):  # Keep decisions on Claude
             ok = self._run_codex(j, prompt)
         if j.status == "cancelled":
             return
@@ -211,7 +228,7 @@ class Jobs:
         claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
         if not Path(claude).exists():
             return None
-        cmd = [claude, "-p", prompt, "--output-format", "stream-json", "--verbose",
+        cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
                "--model", self.m.cfg.get("jobs_model", "sonnet"), "--effort", self.m.cfg.get("jobs_effort", "medium"),
                "--permission-mode", "auto"]
         if not self.m.cfg.get("connectors"):
@@ -220,48 +237,104 @@ class Jobs:
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
         j.brain = "claude"
         try:
-            p = subprocess.Popen(cmd, cwd=HOME / "Martin", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            p = subprocess.Popen(cmd, cwd=HOME / "Martin", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env, start_new_session=True)
         except OSError:
             return None
-        self.procs[j.id], j.pid = p, p.pid
-        j.save()
         final, is_error = "", False
-        for line in p.stdout:
+        try:
+            with self.talk:
+                self.closing.discard(j.id)
+                if j.status == "cancelled":
+                    raise ValueError("Job cancelled before worker startup")
+                self._write_user(p, prompt)
+                self.procs[j.id], j.pid = p, p.pid
+                for message in self.inbox.pop(j.id, []):
+                    self._send(j, message)
+            j.cwd = str(HOME / "Martin")
+            j.save()
+            for line in p.stdout:
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    continue
+                t = m.get("type")
+                if t == "user":
+                    with self.talk:
+                        self.unacked.get(j.id, set()).discard(m.get("uuid"))
+                if t == "system" and m.get("cwd"):
+                    j.cwd = m["cwd"]
+                if t == "assistant":
+                    for b in (m.get("message") or {}).get("content") or []:
+                        if b.get("type") == "tool_use":
+                            inp = b.get("input") or {}
+                            what = inp.get("description") or inp.get("query") or inp.get("url") or inp.get("command") or ""
+                            j.steps += 1
+                            j.activity = self._activity(b.get("name", ""), str(what))
+                            # Only plain activity reaches the trace: commands may contain secrets.
+                            self._trace(j, "activity", j.activity.split(":", 1)[0] if j.activity.startswith("Searching:") else j.activity)
+                            cd = re.match(r"^cd\s+([^;&]+?)\s*&&", str(inp.get("command", "")))
+                            if cd:
+                                candidate = Path(cd.group(1).strip("\"'")).expanduser()
+                                if candidate.is_absolute() and candidate.is_dir():
+                                    j.cwd = str(candidate)
+                            self._push()
+                        elif b.get("type") == "text" and b.get("text", "").strip():
+                            self._trace(j, "note", "Worker posted an update")
+                elif t == "result":
+                    final = m.get("result") or ""
+                    is_error = bool(m.get("is_error")) or m.get("subtype", "success") != "success"
+                    if not is_error and self._next_turn(j, p):
+                        continue
+                    with self.talk:
+                        self.closing.add(j.id)
+                    p.stdin.close()
+                    break
+        except (OSError, ValueError) as e:
+            is_error = True
+            j.error = "Worker stream failed: " + type(e).__name__
+        finally:
+            with self.talk:
+                self.closing.add(j.id)
+                self.procs.pop(j.id, None)
+                self.unacked.pop(j.id, None)
+            if p.stdin and not p.stdin.closed:
+                try:
+                    p.stdin.close()
+                except OSError:
+                    pass
             try:
-                m = json.loads(line)
-            except ValueError:
-                continue
-            t = m.get("type")
-            if t == "assistant":
-                for b in (m.get("message") or {}).get("content") or []:
-                    if b.get("type") == "tool_use":
-                        inp = b.get("input") or {}
-                        what = inp.get("description") or inp.get("query") or inp.get("url") or inp.get("command") or ""
-                        j.steps += 1
-                        j.activity = self._activity(b.get("name", ""), str(what))
-                        self._trace(j, "tool", f"{b.get('name')}: {what}")
-                        self._push()
-                    elif b.get("type") == "text" and b.get("text", "").strip():
-                        self._trace(j, "note", b["text"])
-            elif t == "result":
-                final = m.get("result") or ""
-                is_error = bool(m.get("is_error")) or m.get("subtype", "success") != "success"
-        p.wait()
-        self.procs.pop(j.id, None)
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+            p.stdout.close()
         if j.status == "cancelled":
             return False
         if is_error and re.search(r"limit|quota|overloaded|authenticat", final, re.I):
-            self._trace(j, "note", f"Claude unavailable: {final[:200]}")
+            if j.id in self.conversations:
+                j.error = "Claude became unavailable after a job conversation; restart with updated instructions."
+                return False
+            with self.talk:
+                self.closing.discard(j.id)
+            self._trace(j, "note", "Claude unavailable (quota or authentication)")
             return None
         j.summary = spoken(final)
-        return not is_error and bool(final.strip())
+        return p.returncode == 0 and not is_error and bool(final.strip())
 
     def _run_codex(self, j: Job, prompt: str):
         codex = shutil.which("codex") or str(HOME / ".local/share/mise/installs/codex/latest/bin/codex")
         if not Path(codex).exists():
             return False
-        j.brain, j.activity = "codex", "Working (Codex)"
+        j.brain, j.activity = "codex", "Working (Codex; steering unavailable)"
+        with self.talk:
+            updates = self.inbox.pop(j.id, [])
+        if updates:
+            prompt += "\n\nAdditional user guidance:\n" + "\n".join(updates)
         self._push(force=True)
         out = j.dir / "codex-last.txt"
         try:
@@ -270,7 +343,7 @@ class Jobs:
                                   "-c", "sandbox_workspace_write.network_access=true",
                                   "--skip-git-repo-check", "-o", str(out), "--json", prompt],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=open(j.dir / "codex.err", "w"),
-                                 text=True, bufsize=1, start_new_session=True)
+                                 text=True, bufsize=1, start_new_session=True, env=dict(os.environ, MARTIN_JOB=j.id))
         except OSError:
             return False
         self.procs[j.id], j.pid = p, p.pid
@@ -283,7 +356,7 @@ class Jobs:
             if ev.get("type") == "item.started" and item.get("type") in ("command_execution", "web_search", "mcp_tool_call"):
                 j.steps += 1
                 j.activity = self._activity(item.get("type", ""), str(item.get("command") or item.get("query") or ""))
-                self._trace(j, "tool", j.activity)
+                self._trace(j, "activity", j.activity.split(":", 1)[0] if j.activity.startswith("Searching:") else j.activity)
                 self._push()
         p.wait()
         self.procs.pop(j.id, None)
@@ -349,6 +422,15 @@ class Jobs:
             self.m.notice("job", j.title, "FAILED", sub=(j.error or "")[:140], ttl=14)
 
     def show(self, ref: str) -> bool:
+        j = self.find(ref)
+        if not j:
+            return False
+        from martin import artifacts as A
+        self.m.show_artifact(A.prepare(self.details(j.id)))
+        return True
+
+    def show_result(self, ref: str) -> bool:
+        """Completed-job notice keeps opening the finished answer, not just its details."""
         j = self.find(ref) if ref else max((x for x in self.jobs.values() if x.artifact),
                                            key=lambda x: x.finished or 0, default=None)
         if not j or not j.artifact:

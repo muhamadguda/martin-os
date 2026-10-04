@@ -159,6 +159,18 @@ async def voice_cmd(rest, send):
     print(V.__doc__.strip()); return 2
 
 
+async def job_rpc(msg):
+    """Decision commands require an acknowledgement; never silently queue approvals."""
+    async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
+        await asyncio.wait_for(ws.recv(), 3)
+        await ws.send(json.dumps(dict(msg, cmd="job")))
+        async with asyncio.timeout(8):
+            while True:
+                result = json.loads(await ws.recv())
+                if result.get("type") == "job_result":
+                    return result
+
+
 async def gate_hook():
     """Claude Code PreToolUse hook: risky tool calls need the user's yes via MARTIN."""
     from martin.gate import classify_tool, describe
@@ -189,8 +201,16 @@ async def gate_hook():
         return 0                                   # not risky: normal flow
     full = describe(str(inp.get("command", tool)), desc)
     if os.environ.get("MARTIN_JOB"):
-        from martin import taint
-        full = taint.warning() + "A background job wants to " + full[0].lower() + full[1:]
+        try:
+            result = await job_rpc(dict(action="gate", ref=os.environ["MARTIN_JOB"],
+                                        tool=tool, input=inp, cwd=ev.get("cwd") or os.getcwd()))
+            ok, reason = bool(result.get("ok")), result.get("reason", "Denied.")
+        except Exception:
+            ok, reason = False, "MARTIN's job gate is unreachable; this action is blocked."
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                         "permissionDecision": "allow" if ok else "deny",
+                         "permissionDecisionReason": reason}}))
+        return 0
     ok, reason = False, "Declined: no answer from the user."
     try:
         async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
@@ -390,9 +410,34 @@ def recall_cmd(rest, kind="memory"):
 
 
 async def job_cmd(rest):
-    """martin job start "<title>" "<instructions>" | list | cancel [<id or words>] | log <id>"""
+    """martin job start "<title>" "<instructions>" | list | cancel <ref> | log <id>
+    martin job tell <id|"title words"> "<text>" [<question-id>]
+    martin job ask "<question>" (inside a job)
+    martin job approve|deny <id|"title words"> [<approval-id>]
+    martin job show <id|"title words"> | waiting
+    """
     from martin import jobs as J
     act = rest[0] if rest else "list"
+    if act in ("tell", "ask", "approve", "deny", "show", "waiting"):
+        inside = os.environ.get("MARTIN_JOB")
+        if inside and act != "ask":
+            print("A job cannot answer or approve its own decisions, steer another job, or open the stage."); return 1
+        if act == "ask" and (not inside or len(rest) < 2):
+            print("job ask requires MARTIN_JOB and a question."); return 2
+        if act in ("tell", "approve", "deny", "show") and len(rest) < (3 if act == "tell" else 2):
+            print(job_cmd.__doc__); return 2
+        req = dict(action=act, ref=inside if act == "ask" else rest[1] if len(rest) > 1 else "")
+        if act in ("tell", "ask"):
+            req["text"] = rest[2] if act == "tell" else " ".join(rest[1:])
+        idx = 3 if act == "tell" else 2
+        if act in ("tell", "approve", "deny") and len(rest) > idx:
+            req["item"] = rest[idx]
+        try:
+            result = await job_rpc(req)
+        except Exception as e:
+            print(f"Job command not delivered: {type(e).__name__}"); return 1
+        print(result.get("text") or result.get("reason", ""))
+        return 0 if result.get("ok") else 1
     if act == "start" and len(rest) >= 3:
         if os.environ.get("MARTIN_JOB"):
             print("Already inside a background job: do the work here instead."); return 1

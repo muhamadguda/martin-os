@@ -47,6 +47,10 @@ int main(int argc, char **argv) {
             int x = eval(QString("chipRep.itemAt(%1).x + chipRep.itemAt(%1).width / 2").arg(i)).toInt();
             if (op == "click") QTest::mouseClick(hit, Qt::LeftButton, Qt::NoModifier, QPoint(x, 12));
             else QTest::mouseMove(hit, QPoint(x, 12));
+        } else if (op == "job-click") {
+            auto *hit = window->findChild<QQuickWindow *>("jobHit");
+            ok = hit && hit->isVisible();
+            if (ok) QTest::mouseClick(hit, Qt::LeftButton, Qt::NoModifier, QPoint(hit->width()/2, hit->height()/2));
         } else if (op == "capture") {
             // grabWindow captures only this offscreen surface, never the desktop.
             QImage frame = window->grabWindow();

@@ -211,6 +211,32 @@ async def test():
                 await call('click', index=1)
                 await asyncio.sleep(.6)
                 await call('check', expr='ambientKind === "job"')
+                # Job decisions reuse the strip and bind actions to exact item IDs.
+                approval = dict(id='push-1', kind='approval', text='The Horus job wants to push a branch', state='pending')
+                await send(state(jobs=[dict(a, pending=[approval])]))
+                await call('check', expr='chipActions.length === 4 && chipActions[2].id === "approve"')
+                await shot('11-job-approval')
+                await call('job-click')
+                await asyncio.sleep(.1)
+                assert dict(cmd='job', action='show', ref='espresso') in commands
+                await call('click', index=2)
+                await call('click', index=3)
+                await asyncio.sleep(.1)
+                assert dict(cmd='job', action='approve', ref='espresso', item='push-1') in commands
+                assert dict(cmd='job', action='deny', ref='espresso', item='push-1') in commands
+                question = dict(id='currency-1', kind='question', text='Which currency?', state='pending')
+                await send(dict(type='jobs', jobs=[dict(a, pending=[question])]))
+                await shot('12-job-question')
+                await call('check', expr='chipActions.length === 3 && chipActions[2].id === "answer" && amb.body === "Which currency?"')
+                await call('click', index=2)
+                await asyncio.sleep(.1)
+                assert dict(cmd='job', action='answer', ref='espresso', item='currency-1') in commands
+                await send(dict(type='notice', kind='job-ask', title=a['title'], body='Which currency?', ttl=10,
+                                actions=[dict(id='answer:espresso:currency-1', label='Answer')]))
+                await call('check', expr='ambientKind === "notice" && chipsLive')
+                await call('click', index=0)
+                await asyncio.sleep(.1)
+                assert dict(cmd='chip', kind='job-ask', action='answer:espresso:currency-1') in commands
                 await ws.close()
                 await asyncio.sleep(.8)
                 await call('check', expr='!chipsLive && !wanted && !feedbackVisible')
@@ -218,7 +244,7 @@ async def test():
                 await proc.wait()
                 stderr = (await proc.stderr.read()).decode()
                 assert not any(s in stderr for s in ('ReferenceError', 'TypeError', 'Binding loop', 'Unable to assign')), stderr
-                print(f'PASS: {checks} UI checks; cancel/show/positive/negative commands verified; 11 PNGs saved.')
+                print(f'PASS: {checks} UI checks; cancel/show/approve/deny/answer/positive/negative commands verified; 13 PNGs saved.')
                 if stderr.strip(): print('Qt diagnostics:\n'+stderr)
             finally:
                 if proc.returncode is None:
@@ -231,8 +257,12 @@ async def test():
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--test', action='store_true')
+    parser.add_argument('--output', type=Path, help='Screenshot directory (default docs/island-hud)')
     parser.add_argument('--port', type=int, default=47801)
     args = parser.parse_args()
+    if args.output:
+        global OUT
+        OUT = args.output
     if args.test:
         await test()
     else:
