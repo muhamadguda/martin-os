@@ -13,13 +13,41 @@ Scope {
     property bool enabled:true
     property string hoverTitle:""
     readonly property var windows:Hyprland.toplevels.values
+    // tucked into its corner: point at the corner (or Super+W) and it slides out
+    readonly property bool right:Theme.id==="observatory" || Theme.id==="vanguard"
+    readonly property int lift:Theme.id==="atlas" || Theme.id==="observatory" || Theme.id==="monolith" ? 94 : 18
+    readonly property bool shown:cornerHover.hovered || capsuleHover.hovered || stay.running || !!hoverTitle
+    onShownChanged:if(!shown)hoverTitle=""
+    Timer { id:stay;interval:900 }
+    Connections { target:capsuleHover;function onHoveredChanged() { if(!capsuleHover.hovered)stay.restart() } }
+    Connections { target:cornerHover;function onHoveredChanged() { if(!cornerHover.hovered)stay.restart() } }
+    PanelWindow {      // the true screen corner, beneath any reserved strip
+        screen:nav.screenModel;visible:nav.enabled && nav.windows.length>0
+        anchors { bottom:true;left:!nav.right;right:nav.right }
+        exclusionMode:ExclusionMode.Ignore;implicitWidth:30;implicitHeight:30;color:"transparent"
+        WlrLayershell.layer:WlrLayer.Top;WlrLayershell.namespace:"martin-window-corner"
+        Item {
+            id:corner;anchors.fill:parent
+            HoverHandler { id:cornerHover }
+            Rectangle { x:nav.right ? parent.width-9 : -9;y:parent.height-9;width:18;height:18;radius:9;color:Theme.accent;opacity:nav.shown ? 0 : 0.5;Behavior on opacity { NumberAnimation { duration:Theme.base } } }
+        }
+    }
     PanelWindow {
         id:seat;screen:nav.screenModel;visible:nav.enabled && nav.windows.length>0
-        anchors { bottom:true;left:Theme.id!=="observatory" && Theme.id!=="vanguard";right:Theme.id==="observatory" || Theme.id==="vanguard" }
-        margins { bottom:Theme.id==="atlas" || Theme.id==="observatory" || Theme.id==="monolith" ? 94 : 18;left:24;right:24 }
-        implicitWidth:content.implicitWidth+24;implicitHeight:76;exclusiveZone:0;color:"transparent"
+        anchors { bottom:true;left:!nav.right;right:nav.right }
+        margins { bottom:nav.lift }
+        implicitWidth:stage.width+48;implicitHeight:76;exclusiveZone:0;color:"transparent"
         WlrLayershell.layer:WlrLayer.Top;WlrLayershell.namespace:"martin-window-navigation"
-        mask:Region { item:capsule;Region { width:nav.hoverTitle ? seat.width : 0;height:24 } }
+        mask:Region { item:nav.shown ? stage : nothing }
+        Item { id:nothing;width:0;height:0 }
+        Item {
+            id:stage;width:content.implicitWidth+24;height:76;y:0
+            readonly property real off:nav.shown ? 0 : width+48
+            x:nav.right ? seat.width-24-width+off : 24-off
+            opacity:nav.shown ? 1 : 0
+            Behavior on x { NumberAnimation { duration:Theme.slow;easing.type:Easing.OutQuint } }
+            Behavior on opacity { NumberAnimation { duration:Theme.base } }
+            HoverHandler { id:capsuleHover }
         Text { x:6;y:2;width:parent.width-12;height:22;visible:!!nav.hoverTitle;text:nav.hoverTitle;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:11;color:Theme.ink }
         Rectangle {
             id:capsule;anchors.bottom:parent.bottom;width:parent.width;height:48;radius:Theme.upper ? 2 : 16;color:Theme.a(Theme.surface,0.96);border.width:1;border.color:Theme.a(Theme.accent,0.28)
@@ -51,6 +79,7 @@ Scope {
                     Text { anchors.centerIn:parent;text:nav.windows.length>5 ? "+"+(nav.windows.length-5) : "↗";font.family:Theme.ui;font.pixelSize:14;color:Theme.accent }
                 }
             }
+        }
         }
     }
 }
