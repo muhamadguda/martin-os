@@ -493,6 +493,10 @@ class Bridge:
             _, cid, ans = data.split(":", 2)
             await self.to_daemon({"cmd": "confirm_answer", "id": cid, "ok": ans == "y"})
             await self.send(chat, "Going ahead." if ans == "y" else "Okay, I won't.")
+        elif data[:3] in ("mo:", "ef:"):                  # a model / effort button
+            _, brain, value = data.split(":", 2)
+            self.asker = chat
+            await self.to_daemon({"cmd": "brain_set", "key": "model" if data[:2] == "mo" else "effort", "value": value, "brain": brain})
         elif data.startswith("x:"):                       # x:<token>:y|n  (a command's confirmation)
             _, tok, ans = data.split(":", 2)
             fn, args = self.pending.pop(tok, (None, ""))
@@ -526,6 +530,22 @@ class Bridge:
                 voice_on = d.get("settings", {}).get("voice")
             if voice_on and target:
                 asyncio.create_task(self.send_voice(target, ev.get("text", "")))
+        elif kind == "brain_options":
+            target = self.asker or (self.owners() or [None])[0]
+            if ev.get("message"):                                  # the result of a change
+                await self.send(target, ev["message"])
+            elif ev.get("picker") in ("model", "effort"):
+                key = ev["picker"]
+                items = ([(m["id"], m["name"]) for m in ev.get("models", [])] if key == "model" else [(e, e) for e in ev.get("efforts", [])])
+                cur = ev.get("model") if key == "model" else ev.get("effort")
+                tag = "mo" if key == "model" else "ef"
+                rows = [{"text": ("\u2713 " if i == cur else "") + name, "callback_data": f"{tag}:{ev.get('brain')}:{i}"[:64]} for i, name in items]
+                kb = [rows[i:i + 2] for i in range(0, len(rows), 2)]
+                head = f"{ev.get('label')} {'model' if key == 'model' else 'effort'} (now: {cur}). Tap to switch:"
+                if target:
+                    with contextlib.suppress(RuntimeError):
+                        await asyncio.to_thread(self.tg.call, "sendMessage", {"chat_id": target, "text": head,
+                                                                              "reply_markup": {"inline_keyboard": kb}}, 20)
         elif kind == "chat_heard" and ev.get("chat") == "telegram":
             heard = ev.get("text", "").strip()
             await self.send(self.asker, f"I heard: {heard}" if heard else "I couldn't make that out. Again?")

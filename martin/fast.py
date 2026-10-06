@@ -84,6 +84,8 @@ class FastLane:
         self.busy = False
         self.interrupted = False
         self.last_used = 0.0
+        from martin.context import Meter
+        self.meter = Meter("quick")
         self.on_delta = lambda text: None
 
     @staticmethod
@@ -121,6 +123,7 @@ class FastLane:
             if self.proc and self.proc.poll() is None:
                 self.proc.kill()
             self.proc = None
+            self.meter.reset()
 
     def expire_if_idle(self):
         idle = float(self.cfg["session_idle_minutes"]) * 60
@@ -195,8 +198,17 @@ class FastLane:
                         elif ev.get("type") == "content_block_stop" and passing:
                             self.on_delta(None)
                         continue
+                    if m.get("type") == "assistant":
+                        u = (m.get("message") or {}).get("usage") or {}
+                        ctx = (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+                        if ctx:
+                            self.meter.update(ctx, model=(m.get("message") or {}).get("model"))
                     if m.get("type") == "result":
                         self.last_used = time.monotonic()
+                        self.meter.turn()
+                        for mu in (m.get("modelUsage") or {}).values():
+                            if isinstance(mu, dict) and mu.get("contextWindow"):
+                                self.meter.update(0, window=mu["contextWindow"])
                         result = (m.get("result") or "").strip()
                         if self.interrupted or m.get("is_error") or m.get("subtype", "success") != "success":
                             if passing:

@@ -12,6 +12,11 @@
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin calendar [today|tomorrow|week]   your calendar, read-only, same for both brains
+  martin connect calendar|spaceship|status   set up connectors for both brains
+  martin helper "<task>"   run a task in a short session with every connector (the main brain stays lean)
+  martin model|effort [value] [claude|codex]   pick the model or thinking effort for the active brain; `martin models` lists them
+  martin context [compact|new] [claude|codex]   how full each brain is; compact or restart it (auto policy too)
   martin doctor [--deep]     self-check: services, links, config, watches, connectors
   martin skills list|sync    skills shared by Claude, Codex and agents (~/Martin/skills)
   martin hook notify|ask|token|url   webhook so scripts and CI can reach MARTIN
@@ -547,9 +552,49 @@ async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd == "helper":
+        task = " ".join(rest).strip()
+        if not task:
+            print('martin helper "<task>"   runs it in a short session that has every connector (Gmail, Drive, Vercel, Supabase...)'); return 2
+        try:
+            r = await rpc(dict(cmd="helper", task=task), "helper_result", timeout=200)
+            print(r.get("text", "")); return 0 if r.get("ok") else 1
+        except Exception as e:
+            print("Can't reach MARTIN:", e); return 1
+    if cmd in ("model", "effort", "models"):
+        key = "effort" if cmd == "effort" else "model"
+        which = rest[1] if len(rest) > 1 and rest[1] in ("claude", "codex") else None
+        try:
+            if cmd == "models" or not rest or rest[0] in ("claude", "codex"):
+                r = await rpc(dict(cmd="brain_options", brain=(rest[0] if rest and rest[0] in ("claude", "codex") else None)), "brain_options", timeout=40)
+                print(r.get("text", "")); return 0
+            r = await rpc(dict(cmd="brain_set", key=key, value=rest[0], brain=which), "brain_options", timeout=60)
+            print(r.get("message") or r.get("text", "")); return 0 if r.get("ok", True) else 1
+        except Exception as e:
+            print("Can't reach MARTIN:", e); return 1
+    if cmd == "context":
+        sub = rest[0] if rest else "show"
+        which = rest[1] if len(rest) > 1 and rest[1] in ("claude", "codex") else None
+        try:
+            if sub in ("compact", "new"):
+                r = await rpc(dict(cmd="compact" if sub == "compact" else "new_session", brain=which), "context_result", timeout=200)
+                print(r.get("text", "")); return 0
+            if sub == "auto" and len(rest) > 1 and rest[1] in ("on", "off"):
+                await rpc(dict(cmd="set", key="context_auto", value=rest[1] == "on"), "state", timeout=10)
+                print("Auto-compaction " + rest[1]); return 0
+            r = await rpc(dict(cmd="context"), "context", timeout=10)
+            print(r.get("text", "")); return 0
+        except Exception as e:
+            print("Can't reach MARTIN:", e); return 1
     if cmd == "hook":
         from martin import telegram_bridge
         return telegram_bridge.hook_cli(rest)
+    if cmd == "calendar":
+        from martin import connect
+        print(connect.agenda(" ".join(rest) or "today")); return 0
+    if cmd == "connect":
+        from martin import connect
+        return connect.connect(rest)
     if cmd == "doctor":
         from martin import doctor
         print(doctor.text(deep="--deep" in rest)); return 0

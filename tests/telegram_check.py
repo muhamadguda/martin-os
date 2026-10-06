@@ -295,13 +295,29 @@ async def main():
         # 7d. quick wins: brain controls, ADHD tools, voice, webhook, reactions
         TC.INBOX, TC.PARKED, TC.WINS, TC.GOAL = TMP / "inbox.md", TMP / "parked.md", TMP / "wins.md", TMP / "goal.md"
         msg(OWNER, "/think high")
-        check("/think sets the effort on the daemon", await wait(lambda: any(
-            m.get("cmd") == "set" and m.get("key") == "effort" and m.get("value") == "high" for m in daemon_in)))
+        check("/think high asks the daemon to set the effort (provider-aware)", await wait(lambda: any(
+            m.get("cmd") == "brain_set" and m.get("key") == "effort" and m.get("value") == "high" for m in daemon_in)))
         msg(OWNER, "/model opus")
-        check("/model sets the model on the daemon", await wait(lambda: any(
-            m.get("cmd") == "set" and m.get("key") == "model" and m.get("value") == "opus" for m in daemon_in)))
-        msg(OWNER, "/model gpt9")
-        check("/model refuses unknown names", await wait(lambda: any(t.startswith("Usage: /model") for t in texts(OWNER))))
+        check("/model opus asks the daemon to switch the model", await wait(lambda: any(
+            m.get("cmd") == "brain_set" and m.get("key") == "model" and m.get("value") == "opus" for m in daemon_in)))
+        await conns[-1].send(json.dumps({"type": "brain_options", "ok": True, "message": "Claude model: opus. Applied now."}))
+        check("the result of a change is relayed", await wait(lambda: any("Claude model: opus. Applied now." in t for t in texts(OWNER))))
+        msg(OWNER, "/model")
+        check("/model with no argument asks for the options to show", await wait(lambda: any(
+            m.get("cmd") == "brain_options" and m.get("picker") == "model" for m in daemon_in)))
+        await conns[-1].send(json.dumps({"type": "brain_options", "brain": "codex", "label": "Codex", "model": "gpt-6", "effort": "low", "picker": "model",
+                                         "models": [{"id": "gpt-6", "name": "GPT-6", "note": ""}, {"id": "gpt-6-mini", "name": "GPT-6 mini", "note": ""}],
+                                         "efforts": ["low", "medium", "high"]}))
+        check("the active brain's models arrive as buttons, the current one ticked", await wait(lambda: any(
+            "Codex model (now: gpt-6)" in s["text"] and any(b["text"] == "\u2713 GPT-6" for row in s["reply_markup"]["inline_keyboard"] for b in row) for s in sent)))
+        kbm = [s for s in sent if "Codex model (now: gpt-6)" in s["text"]][-1]["reply_markup"]["inline_keyboard"]
+        btn = [b for row in kbm for b in row if "mini" in b["text"]][0]
+        update(callback_query={"id": "cbm", "from": {"id": OWNER}, "data": btn["callback_data"], "message": {"chat": {"id": OWNER}}})
+        check("tapping a model switches that brain's model", await wait(lambda: any(
+            m.get("cmd") == "brain_set" and m.get("key") == "model" and m.get("value") == "gpt-6-mini" and m.get("brain") == "codex" for m in daemon_in)))
+        msg(OWNER, "/effort")
+        check("/effort is the same picker for effort levels", await wait(lambda: any(
+            m.get("cmd") == "brain_options" and m.get("picker") == "effort" for m in daemon_in)))
         msg(OWNER, "/fast off")
         check("/fast turns the quick lane off", await wait(lambda: any(
             m.get("cmd") == "set" and m.get("key") == "fast_lane" and m.get("value") is False for m in daemon_in)))

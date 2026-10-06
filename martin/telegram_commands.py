@@ -584,18 +584,18 @@ def h_about(_a):
 
 # --- brain controls (OpenClaw-style /think /model /fast), diagnostics, skills
 def h_think(a):
-    lv = a.strip().lower()
-    lv = {"off": "low", "min": "low", "med": "medium", "hard": "high", "max": "max"}.get(lv, lv)
-    if lv not in ("low", "medium", "high", "xhigh", "max"):
-        return "Usage: /think low | medium | high | xhigh | max   (how hard I think before answering; low is fastest and cheapest)"
-    return Reply(text=f"Thinking effort: {lv}. Takes effect on my next answer.", daemon={"cmd": "set", "key": "effort", "value": lv})
+    """No argument: show the active brain's effort levels as buttons. With one: set it (Claude or Codex)."""
+    if not a.strip():
+        return Reply(daemon={"cmd": "brain_options", "picker": "effort"})
+    lv = {"off": "low", "min": "low", "med": "medium", "hard": "high"}.get(a.strip().lower(), a.strip().lower())
+    return Reply(daemon={"cmd": "brain_set", "key": "effort", "value": lv})
 
 
 def h_model(a):
-    m = a.strip().lower()
-    if m not in ("sonnet", "opus", "haiku"):
-        return "Usage: /model sonnet | opus | haiku   (sonnet is the fast default, opus the smartest, haiku the cheapest)"
-    return Reply(text=f"Model: {m}. Takes effect on my next answer.", daemon={"cmd": "set", "key": "model", "value": m})
+    """No argument: show the active brain's models as buttons. With one: switch to it."""
+    if not a.strip():
+        return Reply(daemon={"cmd": "brain_options", "picker": "model"})
+    return Reply(daemon={"cmd": "brain_set", "key": "model", "value": a.strip()})
 
 
 def h_fast(a):
@@ -652,6 +652,31 @@ def h_loop(a):
     out = run(["martin", "watch", "add", "Loop: " + task[:40],
                task + " (This repeats. Reply NOTHING unless something is new or needs me.)", "--every", every], 20)
     return out or "Loop set."
+
+
+def h_cal(a):
+    from martin import connect
+    if connect.configured():
+        return connect.agenda(a.strip() or "today and tomorrow")
+    return Reply(ask=f"What's on my calendar {a.strip() or 'today and tomorrow'}? Use the Google Calendar connector if you have it; short list.")
+
+
+def h_context(_a):
+    return run(["martin", "context"], 15) or "I can't reach MARTIN's daemon."
+
+
+def h_compact(a):
+    which = a.strip().lower() if a.strip().lower() in ("claude", "codex") else ""
+    return run(["martin", "context", "compact"] + ([which] if which else []), 220) or "Nothing to compact."
+
+
+def h_newsession(a):
+    which = a.strip().lower() if a.strip().lower() in ("claude", "codex") else ""
+    return run(["martin", "context", "new"] + ([which] if which else []), 30) or "Fresh start."
+
+
+def h_helper(a):
+    return _clip(run(["martin", "helper", a.strip()], 200) or "The helper didn't answer.")
 
 
 def h_skills(_a):
@@ -792,8 +817,8 @@ CMDS: list[Cmd] = [
     C("brief", "MARTIN", "My day: calendar, mail, what needs me", "ask", "Give me my day brief: calendar, emails that need me, and anything waiting. Short."),
     C("undo", "MARTIN", "Undo the last file change you made", "ask", "Undo the files you changed in your last turn."),
     C("brain", "MARTIN", "Switch brain: /brain claude or codex", "local", "h_brain", "opt"),
-    C("think", "MARTIN", "How hard I think: /think low|medium|high|max", "local", "h_think", "req", "/think high"),
-    C("model", "MARTIN", "Which model: /model sonnet|opus|haiku", "local", "h_model", "req", "/model opus"),
+    C("model", "MARTIN", "Pick the model for the active brain (buttons)", "local", "h_model", "opt", "/model opus"),
+    C("think", "MARTIN", "Pick the thinking effort for the active brain (buttons)", "local", "h_think", "opt", "/think high", aliases=("effort",)),
     C("fast", "MARTIN", "Quick lane on or off", "local", "h_fast", "opt", "/fast on"),
     C("usage", "MARTIN", "My token and quota usage today", "local", "h_usage"),
     C("doctor", "MARTIN", "Self-check: services, links, config, watches", "local", "h_doctor"),
@@ -827,7 +852,9 @@ CMDS: list[Cmd] = [
     C("win", "Focus", "Log a win", "local", "h_win", "req", "/win sent the invoice"),
     C("wins", "Focus", "Today's wins", "local", "h_wins"),
     C("break", "Focus", "A 2-minute reset, then I call you back", "local", "h_break"),
-    C("new", "MARTIN", "Start a fresh conversation", "ask", "start a new conversation"),
+    C("new", "MARTIN", "Fresh conversation (any brain): /new, /new codex", "local", "h_newsession", "opt"),
+    C("context", "MARTIN", "How full each brain's context is", "local", "h_context"),
+    C("compact", "MARTIN", "Compact the conversation: /compact, /compact codex", "local", "h_compact", "opt"),
     # --- Notes, time, reminders
     C("remind", "Time", "Reminder: /remind in 20m tea", "local", "h_remind", "req", "/remind at 18:30 tea"),
     C("reminders", "Time", "Pending reminders", "local", "h_reminders"),
@@ -849,10 +876,11 @@ CMDS: list[Cmd] = [
     C("prs", "Work", "Your open PRs and reviews waiting", "local", "h_prs"),
     C("issues", "Work", "Issues assigned to you", "local", "h_issues"),
     C("ghnotify", "Work", "Unread GitHub notifications", "local", "h_ghnotify"),
+    C("helper", "Work", "Run a task with every connector: Gmail, Drive, Vercel, Supabase...", "local", "h_helper", "req", "/helper unread mail from Anthropic"),
     C("deploys", "Work", "Vercel deployments and any failures", "ask", "Check my Vercel projects: latest deployments, any failed or building. Short summary."),
     C("db", "Work", "Supabase project status", "ask", "Check my Supabase projects: status, anything paused or unhealthy, and recent errors. Short summary."),
     C("mail", "Work", "Unread mail that needs me", "ask", "Check my Gmail for email that needs a reply or action from the last 2 days. Short list.", aliases=("gmail",)),
-    C("cal", "Work", "Calendar: /cal, /cal tomorrow, /cal week", "ask", "What's on my calendar today and tomorrow? Short list. || What's on my calendar {args}? Short list.", "opt"),
+    C("cal", "Work", "Calendar: /cal, /cal tomorrow, /cal week", "local", "h_cal", "opt"),
     C("standup", "Work", "A standup from yesterday's commits", "ask", "Write my standup (done, doing, blockers) from yesterday's git activity in ~/src/horusrepair and ~/src/martin. Three short lines."),
     # --- Know
     C("ask", "Know", "Ask me anything", "ask", "{args}", "req"),

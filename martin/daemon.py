@@ -33,6 +33,7 @@ import wave
 from datetime import datetime
 
 from martin import phrases, decision
+from martin import context as ctxmod
 from martin.usage import TurnCapture  # Usage capture: numeric metadata only.
 from pathlib import Path
 
@@ -91,6 +92,18 @@ DEFAULTS = {
     # System 1: a small local decision model (Laya, martin-decision.service). It only ever acts when it is
     # very sure and otherwise MARTIN does what he did before; `martin decision stats` shows what it saved.
     "decision": True,
+    "context_auto": True,          # compact each brain's conversation when it grows (context.py)
+    "context_compact_at": 20000,   # ...this many tokens past the fixed baseline
+    "context_urgent_pct": 0.8,     # ...or when the window is this full
+    "context_fast_reset_at": 8000, # the quick lane is simply restarted past this growth
+    # Built-in tools the interactive brain never uses: leaving them out saves ~4.5k tokens in every session.
+    "brain_deny_tools": "Task,Agent,TodoWrite,NotebookEdit,ExitPlanMode,EnterPlanMode,EnterWorktree,ExitWorktree,CronCreate,CronDelete,"
+                        "CronList,RemoteTrigger,PushNotification,ScheduleWakeup,AskUserQuestion,SendMessage,ListAgents,TaskStop,"
+                        "TaskOutput,TaskCreate,TaskList,TaskGet,TaskUpdate,DesignSync,ReportFindings",
+    # The skill listing is capped at this many characters: the core skills keep a description, the rest are names
+    # only and are loaded when needed. ~8k tokens saved per session (measured: 24.5k -> 16.6k).
+    "brain_skill_budget": 6000,
+    "jobs_connectors": True,       # background jobs and the helper get the claude.ai connectors; the conversation does not
     "command_match": True,         # "how's the battery?" runs a free local command instead of asking a model
     "chat_push": True,             # MARTIN may message you on Telegram on his own
     "chat_push_always": True,      # ...also when you are at the laptop (False: only when away, locked or urgent)
@@ -515,6 +528,7 @@ class ClaudeBrain:
         self.last_event = 0.0                # heartbeat for the watchdog
         self.interrupted = False
         self.classifier_errors = 0
+        self.meter = ctxmod.Meter("claude")
         self.on_thought = lambda kind, text: None
         self.on_delta = lambda text: None   # streamed answer text (None = block ended)
 
@@ -557,8 +571,13 @@ class ClaudeBrain:
                "--permission-mode", "auto", "--append-system-prompt", VOICE_RULES]
         if not self.cfg.get("connectors"):
             cmd.insert(-4, "--strict-mcp-config")      # no connectors: fastest start
+        deny = str(self.cfg.get("brain_deny_tools") or "").replace(" ", "")
+        if deny:
+            cmd[2:2] = ["--disallowedTools", deny]     # tools MARTIN never uses stay out of every session's context
         env = dict(os.environ)
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
+        if self.cfg.get("brain_skill_budget"):
+            env["SLASH_COMMAND_TOOL_CHAR_BUDGET"] = str(self.cfg["brain_skill_budget"])
         self.proc = subprocess.Popen(cmd, cwd=WORK, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env)
 
@@ -573,6 +592,26 @@ class ClaudeBrain:
                 self.proc.kill()
             self.proc = None
             self.fresh = True
+            self.meter.reset()
+
+    def set_model(self, model: str):
+        """Switch model in the running session, no restart and no lost context (verified: it still remembers)."""
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"sm-{time.time_ns()}",
+                                                  "request": {"subtype": "set_model", "model": model}}) + "\n")
+                self.proc.stdin.flush()
+            except (BrokenPipeError, ValueError, OSError):
+                self.reset()
+
+    def compact(self, focus: str = ctxmod.COMPACT_FOCUS):
+        """Native: Claude Code's own /compact replaces the history with a summary and keeps the session warm."""
+        if not self.proc or self.proc.poll() is not None or self.fresh:
+            raise BrainError("no conversation to compact")
+        before = self.meter.tokens
+        self.ask("/compact " + focus)
+        self.meter.compacted()
+        return before, self.meter.tokens
 
     def expire_if_idle(self):
         idle = float(self.cfg["session_idle_minutes"]) * 60
@@ -612,6 +651,10 @@ class ClaudeBrain:
                         continue
                     if m.get("type") == "assistant":
                         usage.event["model"] = m.get("message", {}).get("model") or usage.event["model"]
+                        u = (m.get("message") or {}).get("usage") or {}
+                        ctx = (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+                        if ctx:
+                            self.meter.update(ctx, model=usage.event["model"])     # the size of this request = the context right now
                         for block in m.get("message", {}).get("content", []):
                             if block.get("type") == "text":
                                 texts.append(block["text"])
@@ -640,6 +683,10 @@ class ClaudeBrain:
                     elif m.get("type") == "result":
                         usage.claude(m)  # Usage capture before error/interrupt handling.
                         self.last_used = time.monotonic()
+                        self.meter.turn()
+                        for mu in (m.get("modelUsage") or {}).values():
+                            if isinstance(mu, dict) and mu.get("contextWindow"):
+                                self.meter.update(0, window=mu["contextWindow"])
                         if self.classifier_errors >= 2:
                             raise BrainError("Claude's safety checker is down")
                         if self.interrupted:
@@ -681,6 +728,7 @@ class CodexBrain:
         self.turn_id = None
         self.last_event = 0.0
         self.interrupted = False
+        self.meter = ctxmod.Meter("codex", window=258_000)
         self.on_thought = lambda kind, text: None
         self.on_delta = lambda text: None
         self.on_approval = lambda desc: False   # set by MARTIN: its confirmation gate
@@ -790,6 +838,93 @@ class CodexBrain:
             self.proc = None
             self.thread_id = None
             self.fresh = True
+            self.meter.reset()
+
+    _models_cache = ([], 0.0)
+
+    def list_models(self):
+        """[(id, name, note, [efforts], is_default)] from Codex's own catalogue (cached 10 minutes)."""
+        cached, at = CodexBrain._models_cache
+        if cached and time.monotonic() - at < 600:
+            return cached
+        out = []
+        try:
+            if self.proc and self.proc.poll() is None and not self.busy:
+                with self.lock:
+                    res = self._wait(self._send("model/list", {"includeHidden": False}))
+            else:                                                  # no live session: ask a throwaway app-server
+                tmp = subprocess.Popen([shutil.which("codex"), "app-server"], cwd=WORK, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, text=True, bufsize=1)
+                try:
+                    def call(i, method, params, notify=False):
+                        tmp.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, "params": params} if notify else
+                                                   {"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n"); tmp.stdin.flush()
+                        while not notify:
+                            m = json.loads(tmp.stdout.readline())
+                            if m.get("id") == i:
+                                return m.get("result") or {}
+                    call(1, "initialize", {"clientInfo": {"name": "martin", "version": "1"}})
+                    call(0, "initialized", {}, notify=True)
+                    res = call(2, "model/list", {"includeHidden": False})
+                finally:
+                    tmp.kill()
+            for m in (res or {}).get("data", []):
+                efforts = [e.get("reasoningEffort") if isinstance(e, dict) else e for e in (m.get("supportedReasoningEfforts") or [])]
+                out.append((m.get("model") or m.get("id"), m.get("displayName") or m.get("model") or m.get("id"),
+                            (m.get("description") or "")[:60], [e for e in efforts if e] or CODEX_EFFORTS, bool(m.get("isDefault"))))
+        except Exception as e:
+            print("codex model list:", repr(e), flush=True)
+        if out:
+            CodexBrain._models_cache = (out, time.monotonic())
+        return out
+
+    def _meter_codex(self, params):
+        tu = params.get("tokenUsage") or {}
+        last = tu.get("last") or {}
+        self.meter.update(int(last.get("inputTokens") or last.get("totalTokens") or 0), window=tu.get("modelContextWindow"))
+
+    def compact(self, focus: str = ""):
+        """Native: Codex's thread/compact/start. We read until the compaction (and any turn it opened) has finished,
+        so no stale event is left in the pipe for the next real turn."""
+        if not self.proc or self.proc.poll() is not None or not self.thread_id or self.fresh:
+            raise BrainError("no conversation to compact")
+        before = self.meter.tokens
+        with self.lock:
+            self.busy, self.last_event = True, time.monotonic()
+            try:
+                self._send("thread/compact/start", {"threadId": self.thread_id})
+                compacted, turn_open, deadline = False, False, time.monotonic() + 150
+                for line in self.proc.stdout:
+                    self.last_event = time.monotonic()
+                    try:
+                        m = json.loads(line)
+                    except ValueError:
+                        continue
+                    meth, params = m.get("method", ""), m.get("params") or {}
+                    if "id" in m and meth:
+                        self._handle_server_request(m)
+                    elif meth == "thread/tokenUsage/updated" and params.get("threadId") == self.thread_id:
+                        self._meter_codex(params)
+                    elif meth == "turn/started":
+                        turn_open = True
+                    elif meth in ("thread/compacted", "thread/contextCompacted"):
+                        compacted = True
+                        if not turn_open:
+                            break
+                    elif meth == "error" and not params.get("willRetry"):
+                        raise BrainError(str((params.get("error") or {}).get("message") or params))
+                    elif meth == "turn/completed":
+                        if compacted or turn_open:
+                            break
+                    if time.monotonic() > deadline:
+                        raise BrainError("compaction timed out")
+                else:
+                    self.proc = None
+                    raise BrainError("Codex stopped during compaction")
+            finally:
+                self.busy = False
+        self.meter.compacted(self.meter.tokens if self.meter.tokens and self.meter.tokens < before else None)
+        return before, self.meter.tokens
 
     def expire_if_idle(self):
         idle = float(self.cfg["session_idle_minutes"]) * 60
@@ -816,8 +951,11 @@ class CodexBrain:
 
     def _turn(self, text):
         if True:
-            self._send("turn/start", {"threadId": self.thread_id, "effort": self.cfg.get("codex_effort", "low"),
-                                      "input": [{"type": "text", "text": text}]})
+            turn = {"threadId": self.thread_id, "effort": self.cfg.get("codex_effort", "low"),
+                    "input": [{"type": "text", "text": text}]}
+            if self.cfg.get("codex_model"):
+                turn["model"] = self.cfg["codex_model"]            # a per-turn override: changes apply at once, no restart
+            self._send("turn/start", turn)
             texts = []
             for line in self.proc.stdout:
                 self.last_event = time.monotonic()
@@ -832,6 +970,7 @@ class CodexBrain:
                 elif meth == "thread/tokenUsage/updated":
                     if params.get("threadId") == self.thread_id:
                         self._usage.codex(params)  # Usage capture: cumulative totals, not last sample.
+                        self._meter_codex(params)
                 elif meth == "item/started":
                     item = params.get("item") or {}
                     if item.get("type") in ("commandExecution", "fileChange", "mcpToolCall", "webSearch"):
@@ -868,6 +1007,7 @@ class CodexBrain:
                         raise BrainError(err)
                 elif meth == "turn/completed":
                     self.last_used = time.monotonic()
+                    self.meter.turn()
                     turn = params.get("turn") or {}
                     if self.interrupted or turn.get("status") == "interrupted":
                         raise Interrupted("stopped")
@@ -879,6 +1019,12 @@ class CodexBrain:
 
 
 BRAINS = {"claude": ClaudeBrain, "codex": CodexBrain}
+
+# What can be picked per provider. Claude takes aliases or full ids; Codex's list comes from its own app-server.
+CLAUDE_MODELS = [("sonnet", "Sonnet 5.5", "fast, the default"), ("opus", "Opus 5.5", "smartest, slower"),
+                 ("haiku", "Haiku 4.5", "cheapest and quickest"), ("claude-fable-5-1", "Fable 5.1", "newest")]
+CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+CODEX_EFFORTS = ["low", "medium", "high", "xhigh"]
 
 
 # ---------------------------------------------------------------------------
@@ -1396,6 +1542,8 @@ class Martin:
         self._pending_choice = None
         self.confirm_pending = None  # a gate question waiting for yes/no
         self.turn_spoken = True      # was the current request spoken (voice) or typed?
+        self.home_brain = self.cfg.get("brain", "claude")   # the brain you chose; failover is temporary
+        self.failover_at = 0.0
         self.turn_chat = None        # "telegram" while a chat message is being answered (telegram_bridge.py)
         self.chat_clients = set()    # connected chat bridges (they said hello with role "chat")
         self.chat_confirms = {}      # gate questions waiting for an Allow / Deny tap in chat
@@ -2036,6 +2184,7 @@ class Martin:
                     raw = raw[:m.start()] + raw[m.end():]
                 reply = spoken(raw)
             self.last_talk = time.time()
+            self.schedule_context_check()
             if reply.strip():
                 self.attention.note_exchange()
             self._save_memory_state()
@@ -2466,48 +2615,187 @@ class Martin:
         t = text.lower()
         if re.search(r"\bcompact\b", t):
             return self.compact()
+        if re.search(r"how (much|full)\b.*\b(context|window|tokens)\b|\b(context|token) (usage|use|left)\b|how full is (your|the) (context|memory)", t):
+            s = next((x for x in self.context_snapshot()["brains"] if x["name"] == self.brain_name), None)
+            if not s or not s["active"]:
+                return "No conversation open yet, so the context is empty."
+            return f"{round(100 * s['pct'])} percent of the window: {ctxmod.fmt(s['tokens'])} tokens, of which {ctxmod.fmt(s['growth'])} is our conversation."
         if re.search(r"\b(new|fresh|clear the|reset the)\b.*\b(conversation|chat|session|context)\b|\bstart over\b", t):
-            self.brain.reset()
-            threading.Thread(target=self.brain.warm, daemon=True).start()
-            if self.fast:
-                self.fast.reset()
-                self.missed = {"fast": [], "brain": []}
-            self.topic = ""
-            return "Fresh start. I still remember what's in my memory."
-        m = re.search(r"\b(use|switch to|change to)\b.*\b(opus|sonnet|haiku)\b", t)
-        if m and self.brain_name == "claude":
-            self.cfg["model"] = m.group(2)
-            save_setting("model", m.group(2))
-            self.brain.reset()
-            threading.Thread(target=self.brain.warm, daemon=True).start()
-            return f"Now thinking with {m.group(2).title()}."
-        if re.search(r"\b(think harder|think deeper|more effort|higher effort|effort high)\b", t):
-            key = "effort" if self.brain_name == "claude" else "codex_effort"
-            self.cfg[key] = "high"; save_setting(key, "high"); self.brain.reset()
-            return "I'll think harder from now on. Answers will take a little longer."
-        if re.search(r"\b(think faster|less effort|lower effort|effort low|be quicker)\b", t):
-            key = "effort" if self.brain_name == "claude" else "codex_effort"
-            self.cfg[key] = "low"; save_setting(key, "low"); self.brain.reset()
-            return "Quick answers it is."
+            return self.new_session()
+        if re.search(r"\bwhat (model|effort)\b|\bwhich model\b|\bhow hard are you thinking\b", t):
+            o = self.brain_options()
+            return f"I'm on {o['label']}, model {o['model']}, effort {o['effort']}."
+        m = re.search(r"\b(?:use|switch to|change to|set (?:the )?model to|go with)\b[^.]*?\b(opus|sonnet|haiku|fable|gpt[\w.\-]*|claude-[\w.\-]+)\b", t)
+        if m and not re.search(r"\b(brain|codex|claude)\b", t.replace(m.group(1), "")):
+            return self.set_brain_option("model", m.group(1))[1]
+        m = re.search(r"\b(?:set |change )?(?:the )?(?:effort|thinking)(?: level)?(?: to)? (low|medium|high|xhigh|max)\b", t)
+        if m:
+            return self.set_brain_option("effort", m.group(1))[1]
+        steps = ["low", "medium", "high", "xhigh", "max"]
+        cur = self.brain_options()["effort"]
+        if re.search(r"\b(think harder|think deeper|more effort|higher effort)\b", t):
+            nxt = steps[min(steps.index(cur) + 1, len(steps) - 1)] if cur in steps else "high"
+            return self.set_brain_option("effort", nxt)[1] + " Answers will take a little longer."
+        if re.search(r"\b(think faster|less effort|lower effort|be quicker)\b", t):
+            nxt = steps[max(steps.index(cur) - 1, 0)] if cur in steps else "low"
+            return self.set_brain_option("effort", nxt)[1] + " Quicker answers."
         if re.search(r"\b(usage|limits?|quota)\b", t) and re.search(r"\b(how much|what'?s|left|remaining|my)\b", t):
             return self.usage_report()
         return None
 
-    def compact(self):
-        if self.brain.fresh:
-            return "There's nothing to compact yet."
+    # ---- the connector helper: connectors live in a short session, not in every conversation ----
+    def run_helper(self, task: str, timeout: float = 170.0) -> tuple[bool, str]:
+        """Run `task` in a throwaway Claude session that has the claude.ai connectors; wait for its short answer."""
+        j = self.jobs.start("Helper: " + task.strip()[:50], task, kind="helper", model=self.cfg.get("model", "sonnet"),
+                            effort="low", connectors=True)
+        job = self.jobs.jobs.get(j["id"])
+        end = time.monotonic() + timeout
+        while job and job.status in ("queued", "running") and time.monotonic() < end:
+            time.sleep(0.5)
+        if not job:
+            return False, "I couldn't start the helper."
+        if job.status in ("queued", "running"):
+            self.jobs.cancel(j["id"])
+            return False, "The helper took too long, so I stopped it."
+        try:
+            text = (job.dir / "final.txt").read_text().strip()
+        except OSError:
+            text = ""
+        return job.status == "done" and bool(text), text or (job.error or "The helper didn't answer.")
+
+    # ---- model and effort for whichever brain is active (or a named one) ----
+    def brain_options(self, name: str | None = None) -> dict:
+        name = name if name in self.brains else self.brain_name
+        b = self.brains[name]
+        if name == "claude":
+            cur_model, cur_effort = self.cfg.get("model", "sonnet"), self.cfg.get("effort", "low")
+            models = [{"id": i, "name": n, "note": note} for i, n, note in CLAUDE_MODELS]
+            efforts = CLAUDE_EFFORTS
+        else:
+            cat = b.list_models()
+            default = next((m for m in cat if m[4]), cat[0] if cat else None)
+            cur_model = self.cfg.get("codex_model") or (default[0] if default else "default")
+            cur_effort = self.cfg.get("codex_effort", "low")
+            models = [{"id": m[0], "name": m[1], "note": m[2]} for m in cat]
+            sel = next((m for m in cat if m[0] == cur_model), None)
+            efforts = (sel[3] if sel else CODEX_EFFORTS)
+        return {"brain": name, "label": b.label, "model": cur_model, "effort": cur_effort, "models": models, "efforts": efforts}
+
+    def set_brain_option(self, key: str, value: str, name: str | None = None) -> tuple[bool, str]:
+        """key: model | effort. Returns (ok, one plain line). Claude model: live. Claude effort: restarts the session
+        (carrying a short summary). Codex model and effort: per-turn, instant."""
+        o = self.brain_options(name)
+        name, b, value = o["brain"], self.brains[o["brain"]], str(value).strip()
+        if key == "model":
+            ids = {m["id"].lower(): m["id"] for m in o["models"]}
+            names = {m["name"].lower(): m["id"] for m in o["models"]}
+            pick = ids.get(value.lower()) or names.get(value.lower())
+            if not pick and name == "claude" and re.fullmatch(r"claude-[a-z0-9\-.]+", value.lower()):
+                pick = value.lower()                      # any full Claude model id
+            if not pick:
+                return False, f"{b.label} doesn't have a model called '{value}'. Options: " + ", ".join(m["id"] for m in o["models"])
+            cfgkey = "model" if name == "claude" else "codex_model"
+            self.cfg[cfgkey] = pick
+            save_setting(cfgkey, pick)
+            if name == "claude":
+                b.set_model(pick)
+            return True, f"{b.label} model: {pick}. Applied now."
+        if key == "effort":
+            v = value.lower()
+            if v not in o["efforts"]:
+                return False, f"{b.label} effort can be: " + ", ".join(o["efforts"])
+            cfgkey = "effort" if name == "claude" else "codex_effort"
+            self.cfg[cfgkey] = v
+            save_setting(cfgkey, v)
+            if name == "claude":
+                growth = b.meter.growth if b.meter.active else 0
+                if growth >= 3000 and not b.busy:
+                    self.compact_brain(b, "effort change")
+                b.reset()
+                threading.Thread(target=b.warm, daemon=True).start()
+                return True, f"Claude effort: {v}. I restarted my session so it applies."
+            return True, f"{b.label} effort: {v}. Applied now."
+        return False, "Unknown setting."
+
+    def options_text(self, name: str | None = None) -> str:
+        o = self.brain_options(name)
+        return (f"{o['label']}   model: {o['model']}   effort: {o['effort']}\n"
+                f"  models: " + ", ".join(m["id"] for m in o["models"]) + "\n  effort: " + ", ".join(o["efforts"]))
+
+    # ---- context governor (context.py): meter, compact, new session, for any brain ----
+    def context_snapshot(self) -> dict:
+        brains = [b.meter.snapshot() for b in self.brains.values()]
+        if self.fast:
+            brains.append(self.fast.meter.snapshot())
+        return {"active": self.brain_name, "brains": brains,
+                "auto": bool(self.cfg.get("context_auto", True)), "compact_at": int(self.cfg.get("context_compact_at", 20000))}
+
+    def context_text(self) -> str:
+        return ctxmod.render(self.context_snapshot()["brains"], self.brain_name, self.cfg)
+
+    def compact_brain(self, brain=None, why: str = "asked") -> str:
+        """Compact a brain's conversation natively; if that fails, fall back to a short summary and a fresh session.
+        Returns one plain line for the user."""
+        brain = brain or self.brain
+        if brain.fresh or not brain.meter.active:
+            return f"There's nothing to compact in {brain.label} yet."
+        before = brain.meter.tokens
         self.set_activity("Compacting")
         try:
-            summary = self.brain.ask("Summarize our conversation so far in under 120 words, for your own "
-                                     "reference after a context reset. Keep decisions, open tasks and "
-                                     "names. Reply with only the summary.")
+            b, a = brain.compact()
+            log({"event": "context-compact", "brain": brain.name, "how": "native", "why": why, "before": b, "after": a})
+            return f"Compacted {brain.label}: {ctxmod.fmt(b)} down to about {ctxmod.fmt(a)} tokens. Nothing important lost."
+        except Exception as e:
+            print(f"compact {brain.name} natively failed ({e!r}); using a summary hand-off", flush=True)
+        try:                                              # fallback: a short summary, a fresh session, the summary carried in
+            summary = brain.ask("Summarize our conversation so far in under 120 words, for your own reference after a context "
+                                "reset. Keep decisions, open tasks and names. Reply with only the summary.")
         except BrainError:
             summary = ""
         summary = re.sub(r"^\s*TOPIC:.*$", "", summary, flags=re.M).strip()
-        self.brain.reset()
-        threading.Thread(target=self.brain.warm, daemon=True).start()
+        brain.reset()
+        threading.Thread(target=brain.warm, daemon=True).start()
         self.carry = summary
-        return "Compacted. I kept a short summary, so we can carry on."
+        log({"event": "context-compact", "brain": brain.name, "how": "summary", "why": why, "before": before})
+        return f"Compacted {brain.label} with a summary hand-off: {ctxmod.fmt(before)} tokens down to a fresh start."
+
+    def compact(self):
+        return self.compact_brain(self.brain, "asked")
+
+    def new_session(self, name: str | None = None) -> str:
+        targets = [self.brains[name]] if name in self.brains else list(self.brains.values())
+        for b in targets:
+            b.reset()
+        threading.Thread(target=self.brain.warm, daemon=True).start()
+        if self.fast:
+            self.fast.reset()
+            self.missed = {"fast": [], "brain": []}
+        self.topic = ""
+        return "Fresh start. I still remember what's in my memory."
+
+    def schedule_context_check(self):
+        """After a turn, while the cache is still warm and nobody is mid-conversation: compact if the policy says so."""
+        t = getattr(self, "_ctx_timer", None)
+        if t:
+            t.cancel()
+        self._ctx_timer = threading.Timer(30.0, self._context_check)
+        self._ctx_timer.daemon = True
+        self._ctx_timer.start()
+
+    def _context_check(self):
+        try:
+            if self.state != "idle" or self.brain.busy or self.ears.capturing or self.ears.followup_window:
+                return self.schedule_context_check() if self.brain.meter.active else None
+            if self.fast and ctxmod.decide_fast(self.fast.meter, self.cfg):
+                self.fast.reset()
+                log({"event": "context-compact", "brain": "quick", "how": "restart"})
+            for b in self.brains.values():
+                verdict = ctxmod.decide(b.meter, self.cfg) if b.meter.active and not b.busy else None
+                if verdict:
+                    print(f"context: compacting {b.name} ({verdict[1]})", flush=True)
+                    self.compact_brain(b, verdict[1])
+        except Exception as e:
+            print("context check:", repr(e), flush=True)
 
     def usage_report(self):
         try:
@@ -2524,14 +2812,20 @@ class Martin:
     def brain(self):
         return self.brains[self.brain_name]
 
-    def switch_brain(self, name: str, announce=True) -> str:
+    def switch_brain(self, name: str, announce=True, persist=True) -> str:
+        """persist=False is a failover (a usage limit, an outage): temporary. Your chosen brain stays `home_brain`
+        and comes back by itself after half an hour (ask_brain), and after a restart."""
         if name not in self.brains:
             return f"{name.title()} isn't installed on this machine."
         if name == self.brain_name:
             return f"I'm already running on {self.brain.label}."
         self.brain_name = name
-        self.cfg["brain"] = name
-        save_setting("brain", name)
+        if persist:
+            self.cfg["brain"] = name
+            self.home_brain = name
+            save_setting("brain", name)
+        else:
+            self.failover_at = time.time()
         threading.Thread(target=self.brain.warm, daemon=True).start()
         self.push()
         log({"event": "brain", "brain": name})
@@ -2641,13 +2935,17 @@ class Martin:
     def ask_brain(self, text: str) -> str:
         """Ask the active brain; if it fails (usage limit, auth), fall back to the other."""
         self.timed_out = False
+        home = getattr(self, "home_brain", None)
+        if home and home != self.brain_name and time.time() - getattr(self, "failover_at", 0) > 1800 and home in self.brains:
+            self.switch_brain(home, announce=False, persist=False)       # try your own brain again; fail over again if it's still down
+            self.failover_at = 0
         # Offline? Say so in ~1 s instead of waiting out timeouts on both brains.
         if not reachable(BRAIN_HOSTS.get(self.brain_name, "")):
             others = [n for n in self.brains if n != self.brain_name and reachable(BRAIN_HOSTS.get(n, ""))]
             if not others:
                 print(f"brain {self.brain_name}: network unreachable, answering offline", flush=True)
                 return OFFLINE_REPLY
-            self.switch_brain(others[0], announce=False)
+            self.switch_brain(others[0], announce=False, persist=False)
         started = time.monotonic()
         threading.Thread(target=self._watchdog, args=(self.brain, started), daemon=True).start()
         try:
@@ -2669,7 +2967,7 @@ class Martin:
                 return f"My brain isn't answering right now. {str(e)[:120]}"
             failed = self.brain.label
             self.brain.reset()
-            self.switch_brain(others[0], announce=False)
+            self.switch_brain(others[0], announce=False, persist=False)
             self.set_activity(f"{failed} unavailable, using {self.brain.label}")
             threading.Thread(target=self._watchdog, args=(self.brain, time.monotonic()), daemon=True).start()
             try:
@@ -2912,6 +3210,26 @@ class Martin:
                                              "remote": bool(cmd.get("remote")), "chat": chat,
                                              "untrusted": cmd.get("untrusted") if chat else None},
                                      daemon=True).start()
+                elif c == "helper" and cmd.get("task"):
+                    ok, text = await asyncio.to_thread(self.run_helper, str(cmd["task"])[:4000])
+                    await ws.send(json.dumps({"type": "helper_result", "ok": ok, "text": text}))
+                elif c == "brain_options":
+                    o = await asyncio.to_thread(self.brain_options, cmd.get("brain"))
+                    await ws.send(json.dumps({"type": "brain_options", **o, "picker": cmd.get("picker"),
+                                              "text": await asyncio.to_thread(self.options_text, cmd.get("brain"))}))
+                elif c == "brain_set":
+                    ok, msg_ = await asyncio.to_thread(self.set_brain_option, str(cmd.get("key")), str(cmd.get("value")), cmd.get("brain"))
+                    o = await asyncio.to_thread(self.brain_options, cmd.get("brain"))
+                    await ws.send(json.dumps({"type": "brain_options", **o, "ok": ok, "message": msg_, "picker": None}))
+                elif c == "context":
+                    await ws.send(json.dumps({"type": "context", **self.context_snapshot(), "text": self.context_text()}))
+                elif c in ("compact", "new_session"):
+                    which = cmd.get("brain") if cmd.get("brain") in self.brains else None
+                    if c == "compact":
+                        out = await asyncio.to_thread(self.compact_brain, self.brains[which] if which else self.brain, "asked")
+                    else:
+                        out = await asyncio.to_thread(self.new_session, which)
+                    await ws.send(json.dumps({"type": "context_result", "text": out}))
                 elif c == "ask_audio" and cmd.get("audio") and ws in self.chat_clients:
                     threading.Thread(target=self._chat_audio, args=(cmd,), daemon=True).start()
                 elif c == "confirm_answer" and ws in self.chat_clients:
@@ -2927,11 +3245,13 @@ class Martin:
                     save_setting("presence", cmd["value"])
                     self.push()
                 elif c == "set" and cmd.get("key") in ("model", "effort", "fast_lane", "command_match", "decision", "chat_push",
-                                                       "chat_push_always", "chat_when_locked"):
+                                                       "chat_push_always", "chat_when_locked", "context_auto"):
                     k, v = cmd["key"], cmd.get("value")
-                    ok = ((k == "model" and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9.\-\[\]]{3,40}", v))
-                          or (k == "effort" and v in ("low", "medium", "high", "xhigh", "max"))
-                          or (k not in ("model", "effort") and isinstance(v, bool)))
+                    if k in ("model", "effort"):
+                        await asyncio.to_thread(self.set_brain_option, k, str(v))     # provider-aware (Claude or Codex)
+                        self.push()
+                        continue
+                    ok = isinstance(v, bool)
                     if ok:
                         self.cfg[k] = v
                         save_setting(k, v)

@@ -88,6 +88,8 @@ EXAMPLES: dict[str, tuple[str, list[str]]] = {
             ["do I have open pull requests", "any PRs waiting for me", "show my pull requests", "what's waiting for my review"]),
     "ci": (r"\bci\b|build|pipeline|tests|workflow|deploy",
            ["is the build passing", "did CI pass", "how's the pipeline", "are the tests green", "is the main branch broken", "is the build green", "are the tests passing on main", "did the tests pass"]),
+    "cal": (r"calendar|agenda|meeting|event|appointment",
+            ["what's on my calendar", "do I have any meetings today", "what's on my agenda tomorrow", "any events this week"]),
     "ghnotify": (r"github|notification",
                  ["any github notifications", "do I have github notifications", "unread github notifications"]),
 }
@@ -144,6 +146,8 @@ REGEX: dict[str, list[str]] = {
     "ci": [r"(?:did|does|do) (?:the )?(?:ci|build|tests?|pipeline) pass", r"(?:is|are) (?:the )?(?:ci|build|pipeline|main(?: branch)?|tests?) (?:passing|green|broken|failing|red|ok|okay)(?: on (?:main|master|the main branch))?",
            r"how'?s (?:the )?(?:ci|build|pipeline)"],
     "ghnotify": [r"(?:any |unread )?github notifications"],
+    "cal": [r"(?:what'?s |what is )?(?:on )?my (?:calendar|agenda)(?: (?:today|tomorrow|this week))?", r"(?:do i have|any) (?:meetings|events|appointments)(?: (?:today|tomorrow|this week))?",
+            r"what (?:meetings|events) do i have(?: (?:today|tomorrow|this week))?", r"what'?s on (?:today|tomorrow)"],
     "sys": [r"(?:the |my )?(?:laptop|computer|machine|system|pc)(?: doing| okay| ok| status| health| alright)*", r"(?:a )?system (?:status|health|check)(?: check)?", r"(?:a )?health check(?: on the (?:laptop|computer|system|machine))?",
             r"is (?:everything|the (?:laptop|computer|machine|system)) (?:ok|okay|fine|alright|healthy)(?: with the (?:laptop|computer|machine|system))?",
             r"(?:كيف )?(?:حال )?(?:ال)?(?:جهاز|لابتوب|كمبيوتر)"],

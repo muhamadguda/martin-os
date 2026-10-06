@@ -37,6 +37,15 @@ Plain phrasing works too: "how's the battery?" or "what's eating my cpu?" runs t
 regexes first, embeddings second, strict guards). Photos and files you send are saved on the laptop and handed to the brain.
 Replies get a 👀 when seen and a 👍 when answered; `/voice on` adds voice notes.
 
+## Tokens, context and models
+- `/context` how full each brain is (Claude, Codex, quick lane); `/compact` and `/new` work for either brain (`/compact codex`).
+  Auto-compaction keeps conversations lean: when talk grows 20k tokens past the fixed baseline, Claude's own /compact or
+  Codex's thread/compact runs while the cache is warm. `martin context auto off` disables it.
+- `/model` and `/think` (alias `/effort`) show the active brain's real options as buttons; or `/model opus`, `/think high`.
+  Claude model changes apply live (no restart); Codex model and effort are per turn. `martin models` lists them.
+- Connectors (Gmail, Drive, Vercel, Supabase...) are not carried in every conversation (they cost ~16k tokens each time):
+  MARTIN hands those tasks to a short helper session. `/helper <task>` or `martin helper "<task>"` does it directly.
+
 ## Webhooks
 `martin hook notify "Deploy failed" --title Vercel --urgent` or `martin hook ask "summarize the failing deploy"`.
 HTTP: `POST http://127.0.0.1:47802/hooks/notify|ask` with `Authorization: Bearer $(martin hook token)`. Local only; expose it with your own tunnel.

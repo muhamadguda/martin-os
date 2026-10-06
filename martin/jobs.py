@@ -65,6 +65,12 @@ and can answer asynchronously. Make sensible assumptions where possible.
   (no markdown, no lists)."""
 
 
+HELPER_RULES = """You are MARTIN's connector helper: a short-lived session that has the claude.ai connectors (Gmail, Drive,
+Vercel, Supabase, Hugging Face, DataCamp, Spotify, Indeed...) which MARTIN's main conversation does not carry. Do the task
+below and reply with the answer only: plain sentences, under 150 words, no markdown, the most important thing first.
+Read-only unless the task explicitly asks you to act; anything that changes or sends passes MARTIN's gate as usual.
+If a connector isn't connected or fails, say exactly which one and why, in one line."""
+
 CHECK_RULES = """You are running a SILENT CHECK for the user: a standing errand MARTIN does on his own.
 The user is not waiting and nothing here should reach them unless it truly needs them.
 - Read-only. Look, search, read, compare. Never change, send, delete, install or message anything.
@@ -196,7 +202,7 @@ class Jobs(JobTalk):
 
     def _pump(self):
         with self.lock:
-            lanes = {"job": int(self.m.cfg.get("jobs_parallel", 2)), "check": 1}
+            lanes = {"job": int(self.m.cfg.get("jobs_parallel", 2)), "check": 1, "helper": 2}
             for kind, limit in lanes.items():
                 free = limit - sum(1 for j in self.running() if (getattr(j, "kind", None) or "job") == kind)
                 waiting = sorted((j for j in self.jobs.values() if j.status == "queued"
@@ -213,6 +219,8 @@ class Jobs(JobTalk):
             last = self.m.heartbeat.last_said(getattr(j, "watch", None)) if hasattr(self.m, "heartbeat") else "nothing yet"
             prompt = (self.m.situation() + "\n\n" + CHECK_RULES.format(last=last or "nothing yet") +
                       f"\n\nTHE CHECK: {j.title}\n{j.instructions}")
+        elif getattr(j, "kind", None) == "helper":
+            prompt = (self.m.situation() + "\n\n" + HELPER_RULES + f"\n\nTHE TASK:\n{j.instructions}")
         else:
             prompt = (self.m.situation() + "\n\n" + RULES.format(result=result) +
                       f"\n\nTHE JOB: {j.title}\n{j.instructions}")
@@ -282,9 +290,16 @@ class Jobs(JobTalk):
                "--permission-mode", "auto"]
         # Connectors (Gmail, Drive, Vercel, Supabase...) for real jobs; a silent check loads them only when its
         # watch asks (`martin watch add ... --connectors`), because they add a few seconds to every start.
-        if not (self.m.cfg.get("connectors") and (getattr(j, "kind", None) != "check" or getattr(j, "connectors", False))):
+        kind_ = getattr(j, "kind", None) or "job"
+        use_conn = (kind_ == "check" and getattr(j, "connectors", False)) or \
+                   (kind_ in ("job", "helper") and self.m.cfg.get("jobs_connectors", True))
+        if not use_conn:
             cmd.append("--strict-mcp-config")
+        if getattr(j, "kind", None) == "check":              # a silent check needs no planning, agents or scheduling tools
+            cmd += ["--disallowedTools", str(self.m.cfg.get("brain_deny_tools") or "").replace(" ", "")] if self.m.cfg.get("brain_deny_tools") else []
         env = dict(os.environ, MARTIN_JOB=j.id)
+        if self.m.cfg.get("brain_skill_budget"):
+            env["SLASH_COMMAND_TOOL_CHAR_BUDGET"] = str(self.m.cfg["brain_skill_budget"])
         if getattr(j, "kind", None) == "check":
             env["MARTIN_CHECK"] = str(j.dir)
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
@@ -466,6 +481,8 @@ class Jobs(JobTalk):
         self.m.push({"type": "jobs", "jobs": self.list()})
 
     def _announce(self, j: Job):
+        if getattr(j, "kind", None) == "helper":         # the answer goes back to the conversation that asked
+            return
         if getattr(j, "kind", None) == "check":         # the heartbeat decides whether you hear of it
             self.m.heartbeat.check_done(j)
             return
@@ -504,10 +521,10 @@ class Jobs(JobTalk):
 
     def describe(self) -> str:
         """For "what are you working on?"."""
-        run = [j for j in self.jobs.values() if j.status in ("running", "queued") and getattr(j, "kind", None) != "check"]
+        run = [j for j in self.jobs.values() if j.status in ("running", "queued") and getattr(j, "kind", None) not in ("check", "helper")]
         if not run:
             done = [j for j in self.jobs.values() if j.status == "done" and _now() - (j.finished or 0) < 3 * 3600
-                    and getattr(j, "kind", None) != "check"]
+                    and getattr(j, "kind", None) not in ("check", "helper")]
             if done:
                 return "Nothing running. Recently finished: " + ", ".join(j.title for j in done[-3:]) + "."
             return "Nothing in the background right now."
