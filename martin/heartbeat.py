@@ -70,6 +70,44 @@ def parse_every(text: str) -> float:
     return n * {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400, "day": 86400}[u]
 
 
+DAYNAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+_DAYKEYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def parse_slot(text: str):
+    """"09:00" -> (set(), "09:00"); "mon 09:00" / "mon,thu 09:00" -> ({0}, "09:00"). ({}, "") if unreadable."""
+    m = re.match(r"^\s*(?:([a-z,\s]+?)\s+)?(\d{1,2}):(\d{2})\s*$", str(text or ""), re.I)
+    if not m:
+        return set(), ""
+    days = set()
+    for d in re.split(r"[,\s]+", (m.group(1) or "").strip().lower()):
+        if d:
+            if d[:3] not in _DAYKEYS:
+                return set(), ""
+            days.add(_DAYKEYS[d[:3]])
+    return days, f"{int(m.group(2)):02d}:{m.group(3)}"
+
+
+def last_slot(text: str, now: float, created: float = 0.0) -> float:
+    """The scheduled moment a watch is due for, or 0.
+    "09:00": today's slot once it has passed (so a daily watch added after its time checks once right away).
+    "mon 09:00": the most recent matching slot at or before now, but only one that is after the watch was created
+    (no burst of weekly scans the moment you add them), so a slot missed while the laptop was off still runs once."""
+    days, hhmm = parse_slot(text)
+    if not hhmm:
+        return 0.0
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    base = datetime.fromtimestamp(now).replace(hour=hh, minute=mm, second=0, microsecond=0).timestamp()
+    if not days:
+        return base if base <= now else 0.0
+    for back in range(0, 8):
+        cand = base - back * 86400
+        if cand > now or datetime.fromtimestamp(cand).weekday() not in days:
+            continue
+        return cand if cand > created else 0.0
+    return 0.0
+
+
 def parse_check(raw: str) -> dict:
     """A check's final message -> {nothing, say, urgency, actions}."""
     raw = (raw or "").strip()
@@ -159,6 +197,7 @@ class Heartbeat:
         self._reload_watches()
         self._expire()
         self._flush_held()
+        getattr(self.m, "push_presence", lambda force=False: None)()
         self.run_due_watches()
         if force or now - self.last_sense >= float(self.m.cfg.get("heartbeat_minutes", 5)) * 60:
             self.last_sense = now
@@ -268,8 +307,11 @@ class Heartbeat:
                 self.alerts[key] = a
             if how != "hold":
                 self._release(a, how)
-            # Not at the machine (locked, away, in a meeting, quiet), or it can't wait: reach out on chat.
-            if urgency != "low-voice" and level != "low" and (how == "hold" or level == "urgent" or not self.m.attention.present()):
+            # Reach out on chat as well as on the laptop.
+            # chat_push_always (default on): you get the ping on your phone too, wherever you are.
+            if urgency != "low-voice" and level != "low" and (
+                    self.m.cfg.get("chat_push_always", True) or how == "hold" or level == "urgent"
+                    or not self.m.attention.present()):
                 self.m.chat_push(title, body, level, actions)
             return a
 
@@ -335,10 +377,10 @@ class Heartbeat:
         if isinstance(disk, list) and disk != self.watches:
             self.watches = disk                     # edited by hand, or by the CLI
 
-    def add_watch(self, title, instructions, every=0.0, daily="", at="", until=0.0, notify="change") -> dict:
+    def add_watch(self, title, instructions, every=0.0, daily="", at="", until=0.0, notify="change", silent=False) -> dict:
         w = {"id": datetime.now().strftime("%m%d%H%M%S") + "-" + (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:24] or "watch"),
              "title": title.strip()[:80], "instructions": instructions.strip(), "created": time.time(),
-             "every": every or 0, "daily": daily or "", "once_at": 0.0, "until": until or 0.0, "notify": notify,
+             "every": every or 0, "daily": daily or "", "once_at": 0.0, "until": until or 0.0, "notify": notify, "silent": bool(silent),
              "active": True, "last_run": 0.0, "runs": 0, "last_said": "", "last_hash": "", "job": None}
         if at:
             try:
@@ -370,7 +412,7 @@ class Heartbeat:
                 return {"type": "watch_result", "ok": False, "text": "A watch needs instructions."}
             w = self.add_watch(str(cmd.get("title", "Watch")), str(cmd["instructions"]), float(cmd.get("every") or 0),
                                str(cmd.get("daily") or ""), str(cmd.get("at") or ""), float(cmd.get("until") or 0),
-                               str(cmd.get("notify") or "change"))
+                               str(cmd.get("notify") or "change"), bool(cmd.get("silent")))
             self.last_sense = 0                     # evaluate right away
             return {"type": "watch_result", "ok": True, "text": f"Watching: {w['title']} ({self.describe_schedule(w)})", "id": w["id"]}
         w = self.find_watch(str(cmd.get("ref", "")))
@@ -395,6 +437,9 @@ class Heartbeat:
     @staticmethod
     def describe_schedule(w) -> str:
         if w.get("daily"):
+            days, hhmm = parse_slot(w["daily"])
+            if days:
+                return "every " + ", ".join(DAYNAMES[d] for d in sorted(days)) + f" at {hhmm}"
             return f"every day at {w['daily']}"
         if w.get("once_at"):
             return "once, at " + datetime.fromtimestamp(w["once_at"]).strftime("%a %H:%M")
@@ -422,12 +467,8 @@ class Heartbeat:
         if w.get("once_at"):
             return not w["runs"] and now >= w["once_at"]
         if w.get("daily"):
-            try:
-                hh, mm = (int(x) for x in w["daily"].split(":"))
-            except ValueError:
-                return False
-            due_at = datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0).timestamp()
-            return now >= due_at and (w["last_run"] or 0) < due_at
+            slot = last_slot(w["daily"], now, w.get("created", 0.0))
+            return bool(slot) and (w["last_run"] or 0) < slot
         return now - (w["last_run"] or w["created"] - (w.get("every") or 0) + 60) >= (w.get("every") or 3600)
 
     def run_due_watches(self):
@@ -490,7 +531,8 @@ class Heartbeat:
         acts = [{"id": f"a{i}", "label": a["label"], "request": a["request"]} for i, a in enumerate(r["actions"])]
         if getattr(j, "artifact", None):
             acts.insert(0, {"id": "show", "label": "Show", "job": j.id})
-        self.alert(f"{key}:{time.time_ns()}", title, say, urgency=r["urgency"], actions=acts, speak=say)
+        self.alert(f"{key}:{time.time_ns()}", title, say, urgency=r["urgency"], actions=acts,
+                   speak=None if (w and w.get("silent")) else say)
 
     # ---- think: a rare, cheap check-in ----
     def maybe_think(self, force=False):

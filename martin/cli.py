@@ -489,7 +489,8 @@ async def rpc(msg, kind, timeout=10):
 
 async def watch_cmd(rest):
     """martin watch add "<title>" "<instructions>" [--every 1h | --daily 09:00 | --at <ISO>] [--for 3d]
-                        [--notify change|always] | list | rm|pause|resume|run <id or words>"""
+                        [--notify change|always] [--silent] | list | rm|pause|resume|run <id or words>
+    --daily takes "09:00" or a weekday: "mon 09:00", "mon,thu 17:30". --silent: a card and chat message, never spoken."""
     from martin.heartbeat import parse_every
     act = rest[0] if rest else "list"
     if act == "list":
@@ -506,7 +507,9 @@ async def watch_cmd(rest):
     if act == "add" and len(rest) >= 3:
         flags, pos, it = {}, [], iter(rest[1:])
         for a in it:
-            if a in ("--every", "--daily", "--at", "--for", "--notify"):
+            if a == "--silent":
+                flags["silent"] = "1"
+            elif a in ("--every", "--daily", "--at", "--for", "--notify"):
                 flags[a[2:]] = next(it, "")
             else:
                 pos.append(a)
@@ -515,7 +518,7 @@ async def watch_cmd(rest):
         msg = dict(cmd="watch", action="add", title=pos[0], instructions=" ".join(pos[1:]),
                    every=parse_every(flags.get("every", "")), daily=flags.get("daily", ""), at=flags.get("at", ""),
                    until=time.time() + parse_every(flags["for"]) if flags.get("for") else 0,
-                   notify=flags.get("notify", "change"))
+                   notify=flags.get("notify", "change"), silent=bool(flags.get("silent")))
     elif act in ("rm", "pause", "resume", "run") and len(rest) >= 2:
         msg = dict(cmd="watch", action=act, ref=" ".join(rest[1:]))
     else:

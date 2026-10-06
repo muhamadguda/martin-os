@@ -252,6 +252,41 @@ m.is_locked = True
 check("a voice nudge that can't be voiced is dropped", hb.alert("jobprog:y", "Job", "x", island=False, speak="x", urgency="low-voice") is None)
 m.is_locked = False
 
+# ---- watch schedules: weekdays, no early firing, one catch-up; silent watches ----
+from datetime import datetime as _dt
+now_ = _dt(2026, 10, 6, 5, 35).timestamp()                       # a Tuesday
+check("weekday slots parse", H.parse_slot("mon,thu 17:30") == ({0, 3}, "17:30") and H.parse_slot("9:05") == (set(), "09:05")
+      and H.parse_slot("someday 09:00") == (set(), ""))
+check("a new weekly watch does not fire for a slot before it existed", H.last_slot("mon 09:00", now_, created=now_ - 60) == 0.0
+      and H.last_slot("08:00", now_, created=now_ - 60) == 0.0)
+check("a weekly watch catches up once on a missed slot",
+      _dt.fromtimestamp(H.last_slot("mon 09:00", now_, created=now_ - 10 * 86400)) == _dt(2026, 10, 5, 9, 0)
+      and _dt.fromtimestamp(H.last_slot("tue 05:00", now_, created=now_ - 10 * 86400)) == _dt(2026, 10, 6, 5, 0))
+check("a daily watch added after its time runs once right away",
+      _dt.fromtimestamp(H.last_slot("05:00", now_, created=now_ - 60)) == _dt(2026, 10, 6, 5, 0))
+sw = hb.add_watch("Quiet digest", "x", daily="mon 09:00", silent=True)
+check("a watch can be silent and weekly", sw["silent"] and hb.describe_schedule(sw) == "every Monday at 09:00")
+hb.watches.remove(sw)
+
+# ---- presence: how he looks from the phone ----
+import types as _types
+m.last_talk = time.time()                                    # you are around
+check("presence: online at the laptop", m.attention.presence()["status"] == "online")
+m.jobs.jobs = {"j1": _types.SimpleNamespace(kind="job", status="running")}
+check("presence: working on a task", m.attention.presence()["status"] == "working" and "1 task" in m.attention.presence()["detail"])
+m.jobs.jobs = {}
+m.is_locked = True
+check("presence: away when the laptop is locked", m.attention.presence()["status"] == "away")
+m.is_locked = False
+m.attention.set_mode("quiet", 30)
+check("presence: busy in quiet mode", m.attention.presence()["status"] == "busy" and "urgent only" in m.attention.presence()["detail"])
+m.attention.set_mode("auto")
+m.focus.win = {"class": "zoom", "app": "zoom", "title": "Zoom Meeting"}
+check("presence: on a call in a meeting", m.attention.presence()["status"] == "call")
+m.focus.win = None
+m.last_talk = 0.0
+check("presence: away when you have not been around", m.attention.presence()["status"] == "away")
+
 # ---- the read-only check gate (cli.py gate-hook under MARTIN_CHECK) ----
 def gate(tool, inp, check_dir):
     env = dict(os.environ, MARTIN_CHECK=check_dir)

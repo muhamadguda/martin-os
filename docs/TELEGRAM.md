@@ -25,6 +25,21 @@ Opt-in; nothing runs until you give it a bot token and pair.
   answer only when the screen is unlocked.
 - Commands: /status /stop /quiet [minutes] /engaged /help.
 
+## Status: how he looks from your phone
+Telegram bots can't show a real "online" dot, so MARTIN shows his status three ways:
+- A **pinned status card** at the top of your chat, edited in place (silently) whenever it changes and
+  re-stamped every 20 minutes so you can see he's alive: 🟢 Online, ⚙️ Working on N tasks, 📞 On a call,
+  🔴 Busy (quiet mode), 🌙 Away (laptop locked or you're not around), ⚫ Offline (he can't be reached).
+- The same line in the **bot's profile** (its short description), visible to you from the bot's page.
+- The **typing…** indicator while he is answering you.
+Status comes from the heartbeat's context (lock state, meeting detection, quiet mode, running jobs);
+see `attention.presence()`. If the laptop sleeps, nothing can update the card, so check its "checked HH:MM".
+
+## Look and feel
+Avatar: the real shader orb (identity/telegram/martin-avatar.png); the SVG logo is MARTIN's icon-theme orb.
+`martin channel profile` re-applies name, commands, description and avatar. Pings are silent between 23:00 and
+07:00 unless urgent. Digests (watches) arrive one item per line.
+
 ## Security
 - Only Telegram user ids you approve on the laptop can talk to him. Strangers get a pairing code (rate
   limited, 10 minutes) and nothing else. Private chats only.

@@ -103,6 +103,7 @@ class Attention:
         self.until = time.time() + minutes * 60 if minutes else 0.0
         self.m.log({"event": "attention-mode", "mode": mode, "minutes": minutes})
         self.m.push()
+        getattr(self.m, "push_presence", lambda force=False: None)()
 
     def intent(self, text: str):
         """Voice control of the mode. Returns the spoken line, or None if it isn't one."""
@@ -256,6 +257,31 @@ class Attention:
         if ctx["night"] or ctx["video"] or (ctx["playing"] and urgency == "normal" and not self.recently_talked()):
             return "show" if urgency == "normal" else "speak"
         return "speak"
+
+    def presence(self) -> dict:
+        """How MARTIN would look to someone watching from afar (Telegram status): one of
+        online | working | call | busy | away, with a short detail. Cheap and local."""
+        m = self.m
+        ctx = self.context()
+        mode = self.current_mode()
+        jobs = [j for j in m.jobs.jobs.values() if getattr(j, "kind", "job") == "job" and j.status in ("running", "queued")]
+        locked_since = getattr(getattr(m, "ambient", None), "locked_since", None)
+        away = ctx["locked"] or not self.present()
+        where = "laptop locked" if ctx["locked"] else "away from the laptop"
+        if ctx["meeting"]:
+            return {"status": "call", "detail": "On a call, so only urgent things get through"}
+        if mode == "quiet":
+            until = datetime.fromtimestamp(self.until).strftime("%H:%M") if self.until else ""
+            return {"status": "busy", "detail": "Quiet mode" + (f" until {until}" if until else "") + ", urgent only"}
+        if jobs:
+            n = len(jobs)
+            return {"status": "working", "detail": f"Working on {n} task{'s' if n != 1 else ''}" + (f" ({where})" if away else "")}
+        if away:
+            since = f" since {datetime.fromtimestamp(locked_since).strftime('%H:%M')}" if ctx["locked"] and locked_since else ""
+            return {"status": "away", "detail": f"Away: {where}{since}. Message me anyway, I'm on it"}
+        if ctx["night"]:
+            return {"status": "online", "detail": "Night mode: quiet hours"}
+        return {"status": "online", "detail": "At the laptop"}
 
     def recently_talked(self, within: float = 600) -> bool:
         return bool(self.m.last_talk) and time.time() - self.m.last_talk < within

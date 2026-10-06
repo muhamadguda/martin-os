@@ -468,8 +468,8 @@ class Jobs(JobTalk):
             self.m.heartbeat.check_done(j)
             return
         self.m.cue("job-done" if j.status == "done" else "job-failed")
-        if j.status in ("done", "failed") and not self.m.attention.present():
-            # You're not at the machine: say it on chat, in a line.
+        if j.status in ("done", "failed") and (self.m.cfg.get("chat_push_always", True) or not self.m.attention.present()):
+            # On chat too (always, or when you're not at the machine), in a line.
             self.m.chat_push(f"{j.title}: " + ("done" if j.status == "done" else "failed"),
                              ((j.summary if j.status == "done" else j.error) or "")[:600], "normal")
         if j.status == "done":

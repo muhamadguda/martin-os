@@ -91,6 +91,9 @@ DEFAULTS = {
     # System 1: a small local decision model (Laya, martin-decision.service). It only ever acts when it is
     # very sure and otherwise MARTIN does what he did before; `martin decision stats` shows what it saved.
     "decision": True,
+    "chat_push": True,             # MARTIN may message you on Telegram on his own
+    "chat_push_always": True,      # ...also when you are at the laptop (False: only when away, locked or urgent)
+    "chat_when_locked": True,      # chat requests are answered while the screen is locked
     "segment_asr": True,           # transcribe each finished phrase while you are still talking
     "early_endpoint": True,        # end the turn as soon as the punctuated transcript says you are done
     # Routing with it costs ~0.25 s on every quick-lane request for a near-certain verdict on only ~7% of
@@ -1395,6 +1398,7 @@ class Martin:
         self.turn_chat = None        # "telegram" while a chat message is being answered (telegram_bridge.py)
         self.chat_clients = set()    # connected chat bridges (they said hello with role "chat")
         self.chat_confirms = {}      # gate questions waiting for an Allow / Deny tap in chat
+        self._presence_key = None    # the last status pushed to chat (attention.presence)
         self._speech_q = None        # the live speech queue while a reply streams
         self.anchors = {}          # where the widget orbs sit on screen (for the morph)
         from martin.desktopwatch import DesktopWatch
@@ -2209,6 +2213,20 @@ class Martin:
         ok = self.chat_confirms.pop(cid, {}).get("ok", False)
         return bool(ok and ev.is_set())
 
+    def push_presence(self, force: bool = False):
+        """Tell chat bridges how MARTIN looks right now (online / working / call / busy / away), when it changes."""
+        if not self.chat_clients:
+            return
+        try:
+            p = self.attention.presence()
+        except Exception as e:
+            print("presence:", repr(e), flush=True)
+            return
+        key = (p["status"], p["detail"])
+        if force or key != self._presence_key:
+            self._presence_key = key
+            self.push({"type": "presence", **p, "ts": time.time()})
+
     def chat_push(self, title: str, body: str = "", urgency: str = "normal", actions=None) -> bool:
         """MARTIN reaches out on his own to the paired chat (the user is away, or it can't wait)."""
         if not self.chat_clients or not self.cfg.get("chat_push", True):
@@ -2874,6 +2892,7 @@ class Martin:
                         pend["event"].set()
                 elif c == "hello" and cmd.get("role") == "chat":
                     self.chat_clients.add(ws)
+                    self.push_presence(force=True)
                 elif c == "set" and cmd.get("key") == "presence" and cmd.get("value") in ("adaptive", "island", "stage"):
                     self.cfg["presence"] = cmd["value"]
                     save_setting("presence", cmd["value"])

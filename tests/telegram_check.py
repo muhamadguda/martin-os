@@ -81,6 +81,8 @@ class Fake(BaseHTTPRequestHandler):
         if method == "sendMessage":
             with lock:
                 sent.append(p)
+                mid = len(sent) + 1000
+            return self.reply({"ok": True, "result": {"message_id": mid}})
         if method == "getFile":
             return self.reply({"ok": True, "result": {"file_path": "voice/" + p["file_id"], "file_size": len(files.get(p["file_id"], b""))}})
         return self.reply({"ok": True, "result": True})
@@ -205,6 +207,20 @@ async def main():
         update(callback_query={"id": "cb3", "from": {"id": OWNER}, "data": tok, "message": {"chat": {"id": OWNER}}})
         check("an alert button runs its request", await wait(lambda: any(
             m.get("cmd") == "ask" and m["text"] == "show the failing tests" for m in daemon_in)))
+
+        # 7b. presence: a pinned status card, edited in place, and the profile line
+        await conns[-1].send(json.dumps({"type": "presence", "status": "away", "detail": "Away: laptop locked since 04:10", "ts": time.time()}))
+        def called(m): 
+            with lock:
+                return [p for (n, p) in calls if n == m]
+        check("a pinned status card is created", await wait(lambda: any("MARTIN is away" in s["text"] for s in sent) and called("pinChatMessage")))
+        check("the profile line shows the status", await wait(lambda: any("Away" in p["short_description"] for p in called("setMyShortDescription"))))
+        await conns[-1].send(json.dumps({"type": "presence", "status": "call", "detail": "On a call, so only urgent things get through", "ts": time.time()}))
+        check("a status change edits the card instead of sending a new one",
+              await wait(lambda: any("on a call" in p["text"] for p in called("editMessageText"))))
+        check("the card is silent", all(s.get("disable_notification") for s in sent if "MARTIN is away" in s["text"]))
+        await conns[-1].send(json.dumps({"type": "chat_push", "title": "Digest", "body": "A \u2022 B \u2022 C", "urgency": "normal", "actions": []}))
+        check("digest items go one per line", await wait(lambda: any("Digest\n\u2022 A\n\u2022 B\n\u2022 C" in s["text"] for s in sent)))
 
         # 8. groups and commands
         n_before = len([m for m in daemon_in if m.get("cmd") == "ask"])

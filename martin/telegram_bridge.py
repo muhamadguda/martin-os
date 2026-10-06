@@ -32,6 +32,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -147,6 +148,12 @@ def new_code(data: dict) -> str:
             return code
 
 
+STATUS = {"online": ("\U0001F7E2", "Online"), "working": ("\u2699\ufe0f", "Working"), "call": ("\U0001F4DE", "On a call"),
+          "busy": ("\U0001F534", "Busy"), "away": ("\U0001F319", "Away"), "offline": ("\u26AB", "Offline")}
+PROFILE_EVERY = 45          # seconds between profile-line updates (Telegram rate limits these)
+CARD_REFRESH = 20 * 60      # the pinned card re-stamps itself at least this often, so you can see I'm alive
+
+
 HELP = ("I'm MARTIN. Talk to me like you would at the laptop: text or voice notes.\n"
         "/status  what I'm doing\n/stop  stop what I'm doing\n/quiet [minutes]  no pings unless urgent\n"
         "/engaged  back to normal\n/help  this")
@@ -161,12 +168,21 @@ class Bridge:
         self.buttons: dict[str, str] = {}      # callback token -> request text (alert action buttons)
         self.greeted: set[str] = set()
         self.daemon_ok = False
+        self.presence: dict | None = None
+        self.shown = ("", "")                  # (status, detail) last applied
+        self.last_profile = 0.0
+        self.last_card = 0.0
+        self.since = time.time()               # when the current status began
+        self.down_since = 0.0
+        self.offline_shown = False
 
     # ---- sending ----
-    async def send(self, chat, text: str, buttons=None):
+    async def send(self, chat, text: str, buttons=None, silent=False):
         parts = list(chunks(text))
         for i, part in enumerate(parts):
             params = {"chat_id": chat, "text": part}
+            if silent:
+                params["disable_notification"] = True
             if buttons and i == len(parts) - 1:
                 params["reply_markup"] = {"inline_keyboard": [buttons]}
             try:
@@ -186,6 +202,51 @@ class Bridge:
             return True
         except Exception:
             return False
+
+    # ---- presence: how MARTIN looks from the phone ----
+    async def apply_presence(self, p: dict, force: bool = False):
+        status, detail = p.get("status", "online"), p.get("detail", "")
+        emoji, label = STATUS.get(status, STATUS["online"])
+        now = time.time()
+        changed = (status, detail) != self.shown
+        if changed:
+            self.since = p.get("ts") or now
+        if not (changed or force or now - self.last_card > CARD_REFRESH):
+            return
+        self.shown = (status, detail)
+        stamp = time.strftime("%H:%M", time.localtime(self.since))
+        checked = time.strftime("%H:%M")
+        card = f"{emoji} MARTIN is {label.lower()}\n{detail}\nSince {stamp} \u00b7 checked {checked}"
+        for chat in self.owners():
+            await self.ensure_card(chat, card)
+        self.last_card = now
+        if (changed or force) and now - self.last_profile > PROFILE_EVERY:
+            self.last_profile = now
+            line = f"{emoji} {label}: {detail}"[:90] + " \u00b7 MARTIN, your AI partner"
+            with contextlib.suppress(RuntimeError):
+                await asyncio.to_thread(self.tg.call, "setMyShortDescription", {"short_description": line[:120]}, 15)
+
+    async def ensure_card(self, chat, text: str):
+        """One pinned message at the top of the chat that shows the current status, edited in place."""
+        with store() as d:
+            mid = d.setdefault("cards", {}).get(str(chat))
+        if mid:
+            try:
+                await asyncio.to_thread(self.tg.call, "editMessageText", {"chat_id": chat, "message_id": mid, "text": text}, 15)
+                return
+            except RuntimeError as e:
+                if "not modified" in str(e):
+                    return
+                print("telegram card:", e, flush=True)          # deleted or too old: make a new one
+        try:
+            sent = await asyncio.to_thread(self.tg.call, "sendMessage", {"chat_id": chat, "text": text, "disable_notification": True}, 15)
+            with contextlib.suppress(RuntimeError):
+                await asyncio.to_thread(self.tg.call, "pinChatMessage", {"chat_id": chat, "message_id": sent["message_id"],
+                                                                         "disable_notification": True}, 15)
+            with store() as d:
+                d.setdefault("cards", {})[str(chat)] = sent["message_id"]
+        except RuntimeError as e:
+            print("telegram card:", e, flush=True)
 
     # ---- what people say to the bot ----
     async def on_update(self, upd: dict):
@@ -260,7 +321,8 @@ class Bridge:
             await self.to_daemon({"cmd": "cancel"})
             return await self.send(chat, "Stopped.")
         if cmd == "/status":
-            return await self.send(chat, "Online. " + (self.status_line or "Nothing to report."))
+            e, l = STATUS.get((self.presence or {}).get("status", "online"), STATUS["online"])
+            return await self.send(chat, f"{e} {l}. {(self.presence or {}).get('detail', '')} {self.status_line}".strip())
         if cmd in ("/quiet", "/engaged"):
             phrase = f"quiet for {arg.strip() or 60} minutes" if cmd == "/quiet" else "engaged"
             return await self.ask(chat, f"Set your listening mode: {phrase}.")
@@ -288,7 +350,10 @@ class Bridge:
     # ---- what MARTIN says to the bot ----
     async def on_event(self, ev: dict):
         kind = ev.get("type")
-        if kind == "state":
+        if kind == "presence":
+            self.presence, self.offline_shown = ev, False
+            await self.apply_presence(ev)
+        elif kind == "state":
             self.status_line = (ev.get("reply") or "")[:200] if ev.get("state") != "idle" else ""
         elif kind == "chat_reply" and ev.get("chat") == "telegram":
             self.typing_until = 0
@@ -303,7 +368,12 @@ class Bridge:
                    {"text": "Deny", "callback_data": f"c:{ev['id']}:n"}]
             await self.send(self.asker or (self.owners() or [None])[0], f"Before I go on: I'd like to {ev.get('desc', '')}. Allow?", btn)
         elif kind == "chat_push":
-            body = (ev.get("title", "") + ("\n" + ev["body"] if ev.get("body") else "")).strip()
+            text = (ev.get("body") or "").replace(" \u2022 ", "\n\u2022 ")           # digests: one item per line
+            if text.startswith("\u2022 ") is False and "\n\u2022 " in text:
+                text = "\u2022 " + text
+            body = (ev.get("title", "") + ("\n" + text if text else "")).strip()
+            hour = time.localtime().tm_hour
+            quiet = ev.get("urgency") != "urgent" and (hour >= 23 or hour < 7)       # night: deliver, but silently
             btn = []
             for a in (ev.get("actions") or [])[:2]:
                 token = f"a:{secrets.token_hex(4)}"
@@ -312,7 +382,7 @@ class Bridge:
             if len(self.buttons) > 50:
                 self.buttons = dict(list(self.buttons.items())[-20:])
             for chat in self.owners():
-                await self.send(chat, ("Heads up: " if ev.get("urgency") == "urgent" else "") + body, btn or None)
+                await self.send(chat, ("Heads up: " if ev.get("urgency") == "urgent" else "") + body, btn or None, silent=quiet)
 
     # ---- loops ----
     async def ws_loop(self):
@@ -325,6 +395,7 @@ class Bridge:
                     self.daemon_ok = bool(first.get("remoteSafe", False))
                     await ws.send(json.dumps({"cmd": "hello", "role": "chat"}))
                     self.ws = ws
+                    self.down_since = 0.0
                     delay = 2
                     print("telegram: connected to MARTIN", flush=True)
                     async for raw in ws:
@@ -335,11 +406,15 @@ class Bridge:
             except Exception as e:
                 print("telegram: daemon link:", repr(e)[:120], flush=True)
             self.ws, self.daemon_ok = None, False
+            self.down_since = self.down_since or time.time()
             await asyncio.sleep(delay)
             delay = min(delay * 2, 30)
 
     async def typing_loop(self):
         while True:
+            if self.ws is None and self.down_since and not self.offline_shown and time.time() - self.down_since > 25:
+                self.offline_shown = True               # not a restart blip: say so
+                await self.apply_presence({"status": "offline", "detail": "Can't reach MARTIN on the laptop right now"}, force=True)
             if time.time() < self.typing_until and self.asker:
                 with contextlib.suppress(RuntimeError):
                     await asyncio.to_thread(self.tg.call, "sendChatAction", {"chat_id": self.asker, "action": "typing"}, 8)
@@ -372,6 +447,26 @@ class Bridge:
                 delay = min(delay * 2, 60)
 
 
+COMMANDS = [("status", "What I'm doing right now"), ("stop", "Stop what I'm doing"),
+            ("quiet", "No pings except urgent (optionally: minutes)"), ("engaged", "Back to normal"),
+            ("help", "What I can do")]
+DESCRIPTION = ("I'm MARTIN: the AI that runs Guda's laptop, now on your phone. Text or voice-note me anything. "
+               "I'll ping you when something matters: news digests, finished jobs, things that need a decision.")
+SHORT = "MARTIN: your AI partner, on the laptop and in your pocket."
+
+
+def configure_profile(tg: "Telegram"):
+    """The bot's menu and description, set from here so it never drifts from what the bridge understands."""
+    for method, params in (("setMyName", {"name": "MARTIN"}),
+                           ("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in COMMANDS]}),
+                           ("setMyDescription", {"description": DESCRIPTION}),
+                           ("setMyShortDescription", {"short_description": SHORT})):
+        try:
+            tg.call(method, params, 15)
+        except RuntimeError as e:
+            print("telegram profile:", e, flush=True)
+
+
 async def serve():
     token = read_token()
     if not token:
@@ -380,8 +475,18 @@ async def serve():
     tg = Telegram(token)
     me = await asyncio.to_thread(tg.call, "getMe")
     print(f"telegram: bot @{me.get('username')} ready", flush=True)
+    await asyncio.to_thread(configure_profile, tg)
     b = Bridge(tg)
-    await asyncio.gather(b.poll_loop(), b.ws_loop(), b.typing_loop())
+    stop = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
+    asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)
+    tasks = [asyncio.create_task(c) for c in (b.poll_loop(), b.ws_loop(), b.typing_loop())]
+    await stop.wait()
+    with contextlib.suppress(Exception):                   # leaving: say so before going quiet
+        await asyncio.wait_for(b.apply_presence({"status": "offline", "detail": "MARTIN's Telegram link is restarting or the laptop is shutting down"}, force=True), 8)
+    for t in tasks:
+        t.cancel()
+    return 0
 
 
 # ---- the CLI (`martin channel ...`) ----
@@ -427,6 +532,28 @@ def cli(argv: list[str]) -> int:
             gone = d["allowed"].pop(rest[0] if rest else "", None)
         print("Removed." if gone else "No such Telegram id.")
         return 0 if gone else 1
+    if cmd == "profile":
+        token = read_token()
+        if not token:
+            print("No token yet."); return 1
+        tg = Telegram(token)
+        configure_profile(tg)
+        art = Path(__file__).resolve().parent.parent / "identity/telegram/martin-avatar.png"
+        if art.exists():
+            boundary = secrets.token_hex(12)
+            body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\n"
+                    '{"type":"static","photo":"attach://file"}\r\n'
+                    f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"avatar.png\"\r\n"
+                    "Content-Type: image/png\r\n\r\n").encode() + art.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+            req = urllib.request.Request(f"{API}/bot{token}/setMyProfilePhoto", data=body,
+                                         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+            try:
+                urllib.request.urlopen(req, timeout=30).read()
+                print("Avatar set.")
+            except Exception as e:
+                print("Avatar not set:", redact(str(e), token))
+        print("Name, commands and description set.")
+        return 0
     if cmd == "test":
         text = " ".join(rest) or "Testing, one two."
         token = read_token()
