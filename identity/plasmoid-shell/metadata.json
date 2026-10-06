@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "MARTIN" } ],
+        "Category": "Application Launchers",
+        "Description": "MARTIN OS shell: the orb, apps, clock, status and MARTIN's line, in the active theme's language",
+        "Icon": "start-here-kde",
+        "Id": "org.martin.shell",
+        "License": "GPL-2.0-or-later",
+        "Name": "MARTIN Shell",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [ "org.kde.plasma.launchermenu", "org.kde.plasma.multitasking" ]
+}

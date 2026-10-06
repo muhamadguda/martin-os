@@ -1,0 +1,32 @@
+pragma Singleton
+// MARTIN, for every surface: his live state, his words, his jobs, and how to ask him.
+import QtQuick
+import Quickshell
+import "../common"
+
+Singleton {
+    id: b
+    property alias link: ml
+    MartinLink { id: ml }
+    readonly property bool online: ml.online
+    readonly property string state: ml.online ? ml.state : "offline"
+    readonly property bool live: ["listening", "thinking", "speaking"].indexOf(state) >= 0
+    readonly property string name: ml.name || "Martin"
+    readonly property var jobs: (ml.jobs || []).filter(j => j.status === "running" || j.status === "queued" || (j.pending || []).length)
+    readonly property var waiting: (ml.jobs || []).filter(j => (j.pending || []).length > 0)
+    readonly property string mode: ml.attention ? (ml.attention.mode || "auto") : "auto"
+    // what he is saying / doing right now, as one line
+    readonly property string line: {
+        if (!ml.online) return "Resting. Back in a moment."
+        if (state === "listening") return ml.partial ? "“" + ml.partial + "”" : "Listening…"
+        if (state === "thinking") return ml.activity || "Thinking…"
+        if (state === "speaking") return ml.spoken >= 0 ? ml.reply.slice(0, ml.spoken) : ml.reply
+        return ""
+    }
+    function ask(text) { if (text) ml.send({ cmd: "ask", text: text, speak: true }) }
+    function listen() { ml.listen() }
+    function cancel() { ml.send({ cmd: "cancel" }) }
+    function setMode(m) { ml.send({ cmd: "attention", mode: m }) }
+    function approve(job, yes) { ml.send({ cmd: "job", action: yes ? "approve" : "deny", ref: job.id }) }
+    function showArtifact(id) { ml.send({ cmd: "artifact", id: id }) }
+}

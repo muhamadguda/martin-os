@@ -1,0 +1,17 @@
+[Wallpaper]
+defaultWallpaperTheme=MartinOS-Monolith
+defaultFileSuffix=.png
+defaultWidth=1920
+defaultHeight=1080
+
+[AdaptiveTransparency]
+enabled=false
+
+[ContrastEffect]
+enabled=false
+contrast=0.9
+intensity=1.0
+saturation=1.6
+
+[BlurBehindEffect]
+enabled=false

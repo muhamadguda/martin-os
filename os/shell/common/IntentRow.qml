@@ -1,0 +1,51 @@
+// One thing the intent line can do: an app, a mission, an ask, a command.
+import QtQuick
+import Quickshell.Widgets
+import ".."
+
+MouseArea {
+    id: row
+    property var item
+    property bool current: false
+    signal picked()
+    signal hovered()
+    height: 46
+    hoverEnabled: true
+    onClicked: row.picked()
+    onContainsMouseChanged: if (containsMouse) row.hovered()
+    Item {
+        id: lead
+        x: 12; width: 28; height: 28
+        anchors.verticalCenter: parent.verticalCenter
+        IconImage { anchors.fill: parent; visible: !!(row.item && row.item.icon); source: row.item && row.item.icon ? row.item.icon : "" }
+        Rectangle {
+            visible: !(row.item && row.item.icon)
+            anchors.fill: parent
+            radius: Theme.id === "monolith" ? 0 : Theme.id === "vanguard" ? 2 : 9
+            color: Theme.a(row.item && row.item.kind === "ask" ? Theme.accent2 : Theme.accent, 0.18)
+            Text {
+                anchors.centerIn: parent
+                text: row.item ? row.item.glyph || "" : ""
+                font.family: Theme.glyphs; font.pixelSize: 14
+                color: row.item && row.item.kind === "ask" ? Theme.accent2 : Theme.accent
+            }
+        }
+    }
+    Column {
+        anchors.left: lead.right; anchors.leftMargin: 12
+        anchors.right: kindTag.left; anchors.rightMargin: 10
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 1
+        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.title : ""; font.family: Theme.ui; font.pixelSize: 14; font.weight: Font.Medium; color: Theme.ink }
+        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.sub || "" : ""; font.family: Theme.ui; font.pixelSize: 11; color: Theme.dim }
+    }
+    Text {
+        id: kindTag
+        anchors.right: parent.right; anchors.rightMargin: 14
+        anchors.verticalCenter: parent.verticalCenter
+        visible: row.current
+        text: "↵"
+        font.family: Theme.ui; font.pixelSize: 13
+        color: Theme.dim
+    }
+}

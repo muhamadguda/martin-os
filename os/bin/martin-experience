@@ -1,0 +1,39 @@
+#!/bin/bash
+# Switch MARTIN OS to an experience, live: halo | monolith | solace | vanguard
+#   the shell restyles from ~/.config/martin/theme.json (watched), the engine reloads its
+#   physics (hypr-theme.conf), and Qt/KDE apps get the matching colours, widgets, icons, fonts.
+set -e
+T=${1:?usage: martin-experience halo|monolith|solace|vanguard}
+ID=$HOME/src/martin/identity
+TD=$ID/themes/$T
+[ -d "$TD" ] || { echo "no such experience: $T"; exit 1; }
+cd "$ID"
+python3 -m forge build "$T" >/dev/null
+[ -d "$TD/sounds/ui" ] || ~/.local/share/martin/venv/bin/python -m forge sounds "$T" >/dev/null
+C=${XDG_CONFIG_HOME:-$HOME/.config}; D=${XDG_DATA_HOME:-$HOME/.local/share}
+mkdir -p "$C/martin"
+eval "$(python3 -c "
+import sys; sys.path.insert(0,'.')
+from forge.themes import get
+t=get('$T'); print('KNAME=%s UI=\"%s\" MONO=\"%s\" SIZE=%s' % (t['kname'], t['type']['ui'], t['type']['mono'], t['type']['size']))")"
+# engine + shell
+mkdir -p "$C/martin/os"; cp "$TD/hypr/theme.conf" "$C/martin/os/hypr-theme.conf"
+cp "$TD/shell/theme.json" "$C/martin/os/theme.json"
+[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && hyprctl reload >/dev/null 2>&1 || true
+# apps (Qt/KDE): colours, widget style, icons, fonts, terminal. Only inside the real
+# MARTIN OS session (a nested test must never restyle the host desktop's apps).
+if [ "$MARTIN_OS_SESSION" != 1 ]; then echo "$T" > "$C/martin/os/experience"; echo "MARTIN OS · $T (shell + engine)"; exit 0; fi
+ln -sfn "$TD/colors/$KNAME.colors" "$D/color-schemes/$KNAME.colors"
+mkdir -p "$C/Kvantum"; ln -sfn "$TD/kvantum/$KNAME" "$C/Kvantum/$KNAME"
+ln -sfn "$TD/icons/$KNAME-Icons" "$D/icons/$KNAME-Icons"
+ln -sfn "$TD/konsole/$KNAME.colorscheme" "$D/konsole/$KNAME.colorscheme"; cp -f "$TD/konsole/$KNAME.profile" "$D/konsole/"
+plasma-apply-colorscheme "$KNAME" >/dev/null 2>&1 || kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$KNAME"
+kwriteconfig6 --file "$C/Kvantum/kvantum.kvconfig" --group General --key theme "$KNAME"
+kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle kvantum
+kwriteconfig6 --file kdeglobals --group Icons --key Theme "$KNAME-Icons"
+f() { echo "$1,$2,-1,5,$3,0,0,0,0,0,0,0,0,0,0,1"; }
+kwriteconfig6 --file kdeglobals --group General --key font "$(f "$UI" "$SIZE" 400)"
+kwriteconfig6 --file kdeglobals --group General --key fixed "$(f "$MONO" "$SIZE" 400)"
+kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$KNAME.profile"
+echo "$T" > "$C/martin/os/experience"
+echo "MARTIN OS · $T"

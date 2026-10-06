@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MARTIN"
+            }
+        ],
+        "Category": "",
+        "Description": "MARTIN OS Monolith: Black, white, one red signal. Nothing else.",
+        "EnabledByDefault": true,
+        "Id": "MartinOS-Monolith",
+        "License": "LGPL",
+        "Name": "MARTIN OS \u00b7 Monolith",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}

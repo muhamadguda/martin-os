@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MARTIN"
+            }
+        ],
+        "Category": "",
+        "Description": "MARTIN OS Halo: Liquid glass. Light lives in the material.",
+        "EnabledByDefault": true,
+        "Id": "MartinOS-Halo",
+        "License": "LGPL",
+        "Name": "MARTIN OS \u00b7 Halo",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}

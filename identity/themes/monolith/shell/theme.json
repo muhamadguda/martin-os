@@ -1,0 +1,86 @@
+{
+ "id": "monolith",
+ "name": "Monolith",
+ "tagline": "Black, white, one red signal. Nothing else.",
+ "dark": true,
+ "layout": "rail",
+ "thickness": 60,
+ "icon": 30,
+ "c": {
+  "bg": "#000000",
+  "surface": "#0c0c0c",
+  "surface2": "#171717",
+  "view": "#000000",
+  "button": "#111111",
+  "ink": "#f2f2f2",
+  "soft": "#c2c2c2",
+  "dim": "#8c8c8c",
+  "faint": "#4e4e4e",
+  "accent": "#ff3b30",
+  "accent2": "#f2f2f2",
+  "onAccent": "#000000",
+  "select": "#f2f2f2",
+  "selectInk": "#000000",
+  "pos": "#a6e3a1",
+  "neu": "#ffd166",
+  "neg": "#ff3b30",
+  "link": "#f2f2f2",
+  "visited": "#bdbdbd",
+  "line": "#ffffff",
+  "shadow": "#000000"
+ },
+ "shape": {
+  "corner": "round",
+  "window": 0,
+  "dialog": 2,
+  "button": 0,
+  "field": 0,
+  "item": 0,
+  "tooltip": 0,
+  "panel": 0,
+  "check": 0
+ },
+ "material": {
+  "alpha": 0.97,
+  "panelAlpha": 1.0,
+  "rim": 0.2,
+  "spec": 0.0,
+  "topAccent": 0.0,
+  "brackets": false,
+  "shadow": 0,
+  "winShadow": 0,
+  "blur": 0,
+  "menuOpacity": 100,
+  "noise": 0,
+  "dots": true
+ },
+ "type": {
+  "ui": "Space Grotesk",
+  "display": "Doto",
+  "mono": "Space Mono",
+  "size": 10,
+  "displayWeight": 800,
+  "labelCase": "upper",
+  "labelSpacing": 1.6,
+  "termSize": 10
+ },
+ "motion": {
+  "factor": 0.5,
+  "wobbly": false,
+  "magiclamp": false,
+  "materialize": false,
+  "spring": {
+   "stiffness": 9,
+   "damping": 1.0
+  },
+  "fast": 90,
+  "base": 140,
+  "slow": 220
+ },
+ "deco": {
+  "buttons": "glyph",
+  "title": "left"
+ },
+ "wallpaper": "MartinOS-Monolith/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/monolith"
+}

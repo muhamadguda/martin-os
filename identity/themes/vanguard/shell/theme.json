@@ -1,0 +1,86 @@
+{
+ "id": "vanguard",
+ "name": "Vanguard",
+ "tagline": "Amber phosphor cockpit. Every channel named.",
+ "dark": true,
+ "layout": "cockpit",
+ "thickness": 50,
+ "icon": 18,
+ "c": {
+  "bg": "#100e0b",
+  "surface": "#18150f",
+  "surface2": "#221d15",
+  "view": "#0b0a07",
+  "button": "#1c1812",
+  "ink": "#f3e7d3",
+  "soft": "#cdbfa6",
+  "dim": "#9a8c74",
+  "faint": "#5c5242",
+  "accent": "#ffb000",
+  "accent2": "#ff6a2b",
+  "onAccent": "#140d00",
+  "select": "#ffb000",
+  "selectInk": "#140d00",
+  "pos": "#9bd46a",
+  "neu": "#ffb000",
+  "neg": "#ff4d2e",
+  "link": "#ffc94d",
+  "visited": "#ff9a5c",
+  "line": "#ffcf80",
+  "shadow": "#000000"
+ },
+ "shape": {
+  "corner": "chamfer",
+  "window": 9,
+  "dialog": 10,
+  "button": 5,
+  "field": 5,
+  "item": 2,
+  "tooltip": 4,
+  "panel": 0,
+  "check": 0
+ },
+ "material": {
+  "alpha": 0.95,
+  "panelAlpha": 0.94,
+  "rim": 0.16,
+  "spec": 0.0,
+  "topAccent": 0.55,
+  "brackets": true,
+  "shadow": 24,
+  "winShadow": 0,
+  "blur": 5,
+  "menuOpacity": 92,
+  "noise": 3,
+  "scan": true
+ },
+ "type": {
+  "ui": "Inter Variable",
+  "display": "Share Tech Mono",
+  "mono": "IBM Plex Mono",
+  "size": 10,
+  "displayWeight": 400,
+  "labelCase": "upper",
+  "labelSpacing": 2.0,
+  "termSize": 11
+ },
+ "motion": {
+  "factor": 0.6,
+  "wobbly": false,
+  "magiclamp": false,
+  "materialize": true,
+  "spring": {
+   "stiffness": 6,
+   "damping": 0.8
+  },
+  "fast": 110,
+  "base": 180,
+  "slow": 300
+ },
+ "deco": {
+  "buttons": "plates",
+  "title": "left"
+ },
+ "wallpaper": "MartinOS-Vanguard/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/vanguard"
+}

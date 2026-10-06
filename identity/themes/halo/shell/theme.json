@@ -1,0 +1,85 @@
+{
+ "id": "halo",
+ "name": "Halo",
+ "tagline": "Liquid glass. Light lives in the material.",
+ "dark": true,
+ "layout": "dock",
+ "thickness": 68,
+ "icon": 44,
+ "c": {
+  "bg": "#10121d",
+  "surface": "#161a29",
+  "surface2": "#1e2335",
+  "view": "#0c0e17",
+  "button": "#1d2134",
+  "ink": "#eef0fb",
+  "soft": "#c4c9de",
+  "dim": "#8e95b0",
+  "faint": "#5b617a",
+  "accent": "#9aaaff",
+  "accent2": "#d3a8ff",
+  "onAccent": "#0b0e20",
+  "select": "#4c5de3",
+  "selectInk": "#ffffff",
+  "pos": "#5fe0a6",
+  "neu": "#ffc56b",
+  "neg": "#ff7d8c",
+  "link": "#a6b4ff",
+  "visited": "#cfaaff",
+  "line": "#c8d2ff",
+  "shadow": "#03040c"
+ },
+ "shape": {
+  "corner": "round",
+  "window": 14,
+  "dialog": 18,
+  "button": 9,
+  "field": 9,
+  "item": 8,
+  "tooltip": 10,
+  "panel": 24,
+  "check": 6
+ },
+ "material": {
+  "alpha": 0.8,
+  "panelAlpha": 0.92,
+  "rim": 0.12,
+  "spec": 0.2,
+  "topAccent": 0.0,
+  "brackets": false,
+  "shadow": 30,
+  "winShadow": 22,
+  "blur": 9,
+  "menuOpacity": 74,
+  "noise": 2
+ },
+ "type": {
+  "ui": "Geist",
+  "display": "Geist",
+  "mono": "Geist Mono",
+  "size": 10,
+  "displayWeight": 600,
+  "labelCase": "none",
+  "labelSpacing": 0.2,
+  "termSize": 11
+ },
+ "motion": {
+  "factor": 0.85,
+  "wobbly": false,
+  "magiclamp": true,
+  "materialize": false,
+  "spring": {
+   "stiffness": 4.0,
+   "damping": 0.55
+  },
+  "fast": 140,
+  "base": 220,
+  "slow": 380
+ },
+ "deco": {
+  "buttons": "orbs",
+  "title": "center"
+ },
+ "wallpaper": "MartinOS-Halo/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/halo"
+}

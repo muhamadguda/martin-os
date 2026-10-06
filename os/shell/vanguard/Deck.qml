@@ -1,0 +1,244 @@
+/*
+    VANGUARD: your agents are crew; you give the orders.
+
+      crew rail (top)     MARTIN's callsign and live state, then channels with telemetry:
+                          BRAIN · JOBS · WAITING · NEXT WATCH · MODE · LINK · PWR, the time
+                          and the mission day. While he transmits, his words crawl across it.
+      command bar (bot.)  missions as named channels (click to switch), then an inline
+                          prompt: "> " (Super+Space). Results open above it.
+      approvals (right)   when a job waits on you: amber cards, [APPROVE] [DENY]
+    Amber phosphor on graphite, cut corners, mono everything; red-orange only for alerts.
+*/
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import Quickshell.Widgets
+import ".."
+import "../common"
+import "../services"
+
+Scope {
+    id: deck
+    required property var screen
+    required property var shell
+    readonly property color amber: Theme.accent
+    readonly property color alert: Theme.accent2
+    function openIntent() { cmdBar.focusPrompt() }
+
+    component Chamfer: Canvas {
+        property color fill: "transparent"
+        property color edge: "transparent"
+        property real k: 7
+        onFillChanged: requestPaint(); onEdgeChanged: requestPaint(); onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
+        onPaint: {
+            const g = getContext("2d"), w = width, h = height
+            g.reset()
+            g.beginPath(); g.moveTo(k, 0); g.lineTo(w, 0); g.lineTo(w, h - k); g.lineTo(w - k, h); g.lineTo(0, h); g.lineTo(0, k); g.closePath()
+            g.fillStyle = fill; g.fill()
+            g.strokeStyle = edge; g.lineWidth = 1; g.stroke()
+        }
+    }
+    component Channel: Column {
+        id: chn
+        property string label
+        property string value
+        property color tint: deck.amber
+        property bool blink: false
+        spacing: 1
+        Text { text: parent.label; font.family: Theme.mono; font.pixelSize: 8; font.letterSpacing: 1.6; color: Theme.dim }
+        Text {
+            text: parent.value; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1; color: parent.tint
+            SequentialAnimation on opacity { running: chn.blink; loops: Animation.Infinite
+                NumberAnimation { to: 0.2; duration: 380 } NumberAnimation { to: 1; duration: 380 } }
+        }
+    }
+
+    // ---------------- crew rail ----------------
+    PanelWindow {
+        id: top
+        screen: deck.screen
+        anchors { top: true; left: true; right: true }
+        implicitHeight: 44
+        exclusiveZone: 44
+        color: "transparent"
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.namespace: "martin-crew"
+        Rectangle { anchors.fill: parent; color: Theme.a(Theme.bg, 0.96) }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.a(deck.amber, 0.7) }
+        Canvas {      // scanlines
+            anchors.fill: parent; opacity: 0.6
+            onPaint: { const g = getContext("2d"); g.fillStyle = "rgba(255,176,0,0.035)"; for (let y = 0; y < height; y += 3) g.fillRect(0, y, width, 1) }
+        }
+        Row {
+            id: callsign
+            x: 12; anchors.verticalCenter: parent.verticalCenter
+            spacing: 10
+            OrbSeat { anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated: deck.openIntent(); onTalk: Brain.listen() }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 0
+                Text { text: (Brain.name + "  //  " + (Brain.live ? (Brain.state === "speaking" ? "TX" : Brain.state === "listening" ? "RX" : "PROC") : Brain.online ? "NOMINAL" : "LINK DOWN")).toUpperCase(); font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 2; color: Brain.live ? deck.amber : Theme.ink }
+                Text {
+                    width: Math.max(120, channels.x - callsign.x - 120)
+                    elide: Text.ElideLeft
+                    text: Brain.live ? Brain.line.toUpperCase() : Missions.currentName.toUpperCase() + " · " + Missions.windowsOf(Missions.current).length + " WIN"
+                    font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.2
+                    color: Theme.soft
+                }
+            }
+        }
+        Wave { visible: Brain.live; x: callsign.x + 42; y: top.height - 8; bars: 40; height: 6; color: deck.amber }
+        Row {
+            id: channels
+            anchors.right: clock.left; anchors.rightMargin: 26
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 22
+            Channel { label: "BRAIN"; value: String(Brain.link.brain || "-").toUpperCase() + (Brain.online ? " ●" : " ○"); tint: Brain.online ? deck.amber : Theme.dim }
+            Channel { label: "JOBS"; value: Now.pad(Brain.jobs.length) }
+            Channel { label: "WAITING"; value: Now.pad(Brain.waiting.length); tint: Brain.waiting.length ? deck.alert : Theme.dim; blink: Brain.waiting.length > 0 }
+            Channel { label: "NEXT WATCH"; value: Now.next.length ? Now.next[0].at + " " + Now.next[0].title.split(" ")[0].toUpperCase() : "--"; tint: Theme.ink }
+            Channel { label: "MODE"; value: Brain.mode.toUpperCase(); tint: Brain.mode === "quiet" ? Theme.dim : deck.amber }
+            Channel { label: "LINK"; value: Now.online ? "UP" : "DOWN"; tint: Now.online ? Theme.pos : deck.alert }
+            Channel { visible: Now.batteryPct >= 0; label: "PWR"; value: Math.round(Now.batteryPct) + (Now.charging ? "+" : "%"); tint: Now.batteryPct < 15 && !Now.charging ? deck.alert : Theme.pos }
+        }
+        Column {
+            id: clock
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            Row {
+                anchors.right: parent.right; spacing: 3
+                Text { text: Now.hhmm; font.family: Theme.display; font.pixelSize: 20; color: Theme.ink }
+                Text { anchors.baseline: parent.children[0].baseline; text: Now.pad(Now.now.getSeconds()); font.family: Theme.display; font.pixelSize: 10; color: deck.amber }
+            }
+            Text {
+                anchors.right: parent.right
+                text: { const d = Now.now, s = new Date(d.getFullYear(), 0, 0); return "DAY " + Math.floor((d - s) / 864e5) }
+                font.family: Theme.mono; font.pixelSize: 8; font.letterSpacing: 1.8; color: Theme.dim
+            }
+        }
+        MouseArea { anchors.fill: parent; z: -1; onClicked: deck.shell.openNow() }
+    }
+
+    // ---------------- command bar ----------------
+    PanelWindow {
+        id: cmdBar
+        screen: deck.screen
+        anchors { bottom: true; left: true; right: true }
+        implicitHeight: 420
+        exclusiveZone: 40
+        color: "transparent"
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.namespace: "martin-command"
+        WlrLayershell.keyboardFocus: active ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        mask: Region { item: bar; Region { item: results } }
+        property bool active: false
+        function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = ""; prompt.forceActiveFocus(); sel = 0 } }
+        property int sel: 0
+        IntentModel { id: im; shell: deck.shell }
+        Item {
+            id: bar
+            anchors.bottom: parent.bottom
+            width: parent.width; height: 40
+            Rectangle { anchors.fill: parent; color: Theme.a(Theme.bg, 0.96) }
+            Rectangle { width: parent.width; height: 1; color: Theme.a(deck.amber, 0.7) }
+            Row {
+                x: 8; height: parent.height
+                spacing: 3
+                Repeater {
+                    model: Missions.list
+                    MouseArea {
+                        id: ch
+                        readonly property bool here: modelData === Missions.current
+                        width: Math.min(200, lab.implicitWidth + 40); height: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        hoverEnabled: true
+                        onClicked: { deck.shell.sound("select"); Missions.go(modelData) }
+                        Chamfer { anchors.fill: parent; k: 6; fill: ch.here ? Theme.a(deck.amber, 0.16) : ch.containsMouse ? Theme.a(deck.amber, 0.07) : "transparent"; edge: Theme.a(deck.amber, ch.here ? 0.9 : 0.25) }
+                        Text {
+                            id: lab
+                            anchors.centerIn: parent
+                            text: Now.pad(index + 1) + "  " + Missions.label(modelData).toUpperCase() + "  " + Missions.windowsOf(modelData).length
+                            font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 1.4
+                            color: ch.here ? Theme.ink : Theme.soft
+                        }
+                    }
+                }
+                MouseArea {
+                    width: 32; height: 32; anchors.verticalCenter: parent.verticalCenter
+                    hoverEnabled: true
+                    onClicked: deck.shell.openMissions()
+                    Chamfer { anchors.fill: parent; k: 6; edge: Theme.a(deck.amber, parent.containsMouse ? 0.9 : 0.3) }
+                    Text { anchors.centerIn: parent; text: "+"; font.family: Theme.display; font.pixelSize: 16; color: deck.amber }
+                }
+            }
+            // the prompt
+            MouseArea {
+                anchors.right: parent.right; anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(520, parent.width * 0.4); height: 30
+                onClicked: if (!cmdBar.active) cmdBar.focusPrompt()
+                Chamfer { anchors.fill: parent; k: 6; fill: Theme.a(Theme.view, 0.9); edge: Theme.a(deck.amber, cmdBar.active ? 0.95 : 0.35) }
+                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: ">"; font.family: Theme.display; font.pixelSize: 15; color: deck.amber }
+                TextInput {
+                    id: prompt
+                    x: 30; width: parent.width - 40
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.display; font.pixelSize: 14; font.letterSpacing: 0.8
+                    color: Theme.ink
+                    onTextChanged: { im.text = text; cmdBar.sel = 0; deck.shell.sound("type") }
+                    cursorDelegate: Rectangle { width: 8; height: 16; color: deck.amber; visible: prompt.cursorVisible }
+                    Text { visible: !prompt.text; text: cmdBar.active ? "DISPATCH, OPEN, OR ASK…" : "SUPER+SPACE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.6; color: Theme.faint }
+                    Keys.onPressed: e => {
+                        if (e.key === Qt.Key_Escape) { cmdBar.focusPrompt(); e.accepted = true }
+                        else if (e.key === Qt.Key_Up || e.key === Qt.Key_Tab) { cmdBar.sel = Math.min(cmdBar.sel + 1, im.items.length - 1); e.accepted = true }
+                        else if (e.key === Qt.Key_Down) { cmdBar.sel = Math.max(0, cmdBar.sel - 1); e.accepted = true }
+                        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[cmdBar.sel]; cmdBar.active = false; im.run(it); e.accepted = true }
+                    }
+                }
+            }
+        }
+        Column {
+            id: results
+            visible: cmdBar.active && im.q
+            anchors.right: parent.right; anchors.rightMargin: 8
+            anchors.bottom: bar.top; anchors.bottomMargin: 6
+            width: Math.min(520, parent.width * 0.4)
+            spacing: 2
+            Repeater {
+                model: im.items.slice(0, 7).reverse()
+                MouseArea {
+                    id: rr
+                    readonly property int realIndex: Math.min(im.items.length, 7) - 1 - index
+                    readonly property bool on: cmdBar.sel === realIndex
+                    width: results.width; height: 36
+                    hoverEnabled: true
+                    onContainsMouseChanged: if (containsMouse) cmdBar.sel = realIndex
+                    onClicked: { cmdBar.active = false; im.run(modelData) }
+                    Chamfer { anchors.fill: parent; k: 5; fill: rr.on ? deck.amber : Theme.a(Theme.bg, 0.97); edge: Theme.a(deck.amber, 0.5) }
+                    IconImage { visible: !!modelData.icon; x: 10; anchors.verticalCenter: parent.verticalCenter; implicitSize: 18; source: modelData.icon || "" }
+                    Text {
+                        x: modelData.icon ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
+                        width: rr.width - 50; elide: Text.ElideRight
+                        text: (modelData.kind === "ask" ? "ASK  " : modelData.kind === "begin" ? "DISPATCH  " : modelData.kind === "mission" ? "GOTO  " : modelData.kind === "app" ? "RUN  " : "EXEC  ") + String(modelData.title).toUpperCase()
+                        font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 1
+                        color: rr.on ? Theme.accentInk : Theme.ink
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- approvals queue ----------------
+    PanelWindow {
+        screen: deck.screen
+        visible: Brain.waiting.length > 0 || cards.shown.length > 0
+        anchors { top: true; right: true }
+        margins { top: 54; right: 10 }
+        implicitWidth: 340; implicitHeight: 600
+        exclusiveZone: 0
+        color: "transparent"
+        WlrLayershell.namespace: "martin-queue"
+        mask: Region { item: cards }
+        AgentCards { id: cards; width: 340; shell: deck.shell; screenW: deck.screen.width; screenH: deck.screen.height; originX: deck.screen.width - 350; originY: 54 }
+    }
+}

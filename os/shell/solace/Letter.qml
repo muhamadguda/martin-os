@@ -1,0 +1,95 @@
+// Solace's intent: a letter. Warm paper in the centre of a softly dimmed room; you write to
+// MARTIN (or name an app, a chapter, a wish); suggestions appear as a short list in serif.
+import QtQuick
+import QtQuick.Effects
+import Quickshell
+import Quickshell.Wayland
+import Quickshell.Widgets
+import ".."
+import "../common"
+import "../services"
+
+Scope {
+    id: lt
+    required property var screen
+    required property var shell
+    property bool open: false
+    function toggle() { open = !open; shell.sound(open ? "open" : "close") }
+    LazyLoader {
+        active: lt.open
+        PanelWindow {
+            id: win
+            screen: lt.screen
+            anchors { top: true; bottom: true; left: true; right: true }
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "martin-letter"
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+            color: "transparent"
+            property real t: 0
+            property int sel: 0
+            Component.onCompleted: { tIn.start(); input.forceActiveFocus() }
+            NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
+            IntentModel { id: im; shell: lt.shell }
+            Rectangle { anchors.fill: parent; color: Qt.rgba(0.95, 0.91, 0.86, 0.72); opacity: win.t }
+            MouseArea { anchors.fill: parent; onClicked: lt.open = false }
+            Item {
+                id: paper
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height * 0.22 + (1 - win.t) * 20
+                opacity: win.t
+                width: 640; height: col.implicitHeight + 70
+                RectangularShadow { anchors.fill: parent; radius: 26; blur: 60; offset.y: 20; spread: -10; color: Qt.rgba(0.35, 0.22, 0.14, 0.30) }
+                Rectangle { anchors.fill: parent; radius: 26; color: "#fffaf3"; border.width: 1; border.color: Qt.rgba(0.23, 0.16, 0.12, 0.08) }
+                MouseArea { anchors.fill: parent }
+                Column {
+                    id: col
+                    x: 44; y: 36; width: parent.width - 88
+                    spacing: 16
+                    Text { text: "Dear " + Brain.name + ","; font.family: Theme.display; font.pixelSize: 20; font.italic: true; color: Theme.dim }
+                    TextInput {
+                        id: input
+                        width: parent.width
+                        font.family: Theme.display; font.pixelSize: 26
+                        color: Theme.ink
+                        wrapMode: TextInput.Wrap
+                        onTextChanged: { im.text = text; win.sel = 0; lt.shell.sound("type") }
+                        Text { visible: !input.text; text: "what do you need?"; font: input.font; color: Theme.faint }
+                        Keys.onPressed: e => {
+                            if (e.key === Qt.Key_Escape) { lt.open = false; e.accepted = true }
+                            else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { win.sel = Math.min(win.sel + 1, im.items.length - 1); e.accepted = true }
+                            else if (e.key === Qt.Key_Up) { win.sel = Math.max(0, win.sel - 1); e.accepted = true }
+                            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[win.sel]; lt.open = false; im.run(it); e.accepted = true }
+                        }
+                    }
+                    Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.ink, 0.10) }
+                    Repeater {
+                        model: im.q ? im.items.slice(0, 5) : []
+                        MouseArea {
+                            id: r
+                            width: col.width; height: 40
+                            hoverEnabled: true
+                            onContainsMouseChanged: if (containsMouse) win.sel = index
+                            onClicked: { lt.open = false; im.run(modelData) }
+                            Rectangle { anchors.fill: parent; radius: 12; color: win.sel === index ? Theme.a(Theme.accent, 0.12) : "transparent" }
+                            IconImage { visible: !!modelData.icon; x: 10; anchors.verticalCenter: parent.verticalCenter; implicitSize: 22; source: modelData.icon || "" }
+                            Text {
+                                x: modelData.icon ? 44 : 12; anchors.verticalCenter: parent.verticalCenter
+                                width: r.width - 60; elide: Text.ElideRight
+                                text: modelData.kind === "ask" ? "Ask: " + modelData.title : modelData.title
+                                font.family: Theme.display; font.pixelSize: 17; font.italic: modelData.kind === "ask"
+                                color: win.sel === index ? Theme.ink : Theme.soft
+                            }
+                        }
+                    }
+                    Text {
+                        visible: !im.q
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: "Write a question and I'll answer out loud. Name an app and it opens. Name a goal and it becomes a new chapter."
+                        font.family: Theme.ui; font.pixelSize: 13; color: Theme.dim
+                    }
+                }
+            }
+        }
+    }
+}

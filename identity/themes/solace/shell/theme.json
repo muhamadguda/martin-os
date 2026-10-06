@@ -1,0 +1,86 @@
+{
+ "id": "solace",
+ "name": "Solace",
+ "tagline": "Warm paper, coral light. Calm by default.",
+ "dark": false,
+ "layout": "pill",
+ "thickness": 62,
+ "icon": 34,
+ "c": {
+  "bg": "#f4eee6",
+  "surface": "#fbf7f1",
+  "surface2": "#ebe2d6",
+  "view": "#fffcf8",
+  "button": "#fffaf4",
+  "ink": "#2a211d",
+  "soft": "#4f433c",
+  "dim": "#76675d",
+  "faint": "#b2a499",
+  "accent": "#e0623f",
+  "accent2": "#f0a35e",
+  "onAccent": "#ffffff",
+  "select": "#c6502f",
+  "selectInk": "#ffffff",
+  "pos": "#3f8a5c",
+  "neu": "#b57a12",
+  "neg": "#c2402f",
+  "link": "#b4452a",
+  "visited": "#87559c",
+  "line": "#3a2a20",
+  "shadow": "#5a3a24"
+ },
+ "shape": {
+  "corner": "round",
+  "window": 16,
+  "dialog": 22,
+  "button": 12,
+  "field": 12,
+  "item": 10,
+  "tooltip": 12,
+  "panel": 30,
+  "check": 6
+ },
+ "material": {
+  "alpha": 0.94,
+  "panelAlpha": 0.86,
+  "rim": 0.09,
+  "spec": 0.55,
+  "topAccent": 0.0,
+  "brackets": false,
+  "shadow": 30,
+  "winShadow": 26,
+  "blur": 7,
+  "menuOpacity": 92,
+  "noise": 1,
+  "shadowAlpha": 0.2
+ },
+ "type": {
+  "ui": "Instrument Sans",
+  "display": "Fraunces",
+  "mono": "IBM Plex Mono",
+  "size": 10,
+  "displayWeight": 400,
+  "labelCase": "none",
+  "labelSpacing": 0.3,
+  "termSize": 11
+ },
+ "motion": {
+  "factor": 1.0,
+  "wobbly": true,
+  "magiclamp": true,
+  "materialize": false,
+  "spring": {
+   "stiffness": 3.0,
+   "damping": 0.6
+  },
+  "fast": 180,
+  "base": 300,
+  "slow": 520
+ },
+ "deco": {
+  "buttons": "dots",
+  "title": "center"
+ },
+ "wallpaper": "MartinOS-Solace/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/solace"
+}

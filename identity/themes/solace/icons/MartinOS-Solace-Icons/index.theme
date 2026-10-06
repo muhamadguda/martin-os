@@ -1,0 +1,27 @@
+[Icon Theme]
+Name=MARTIN OS · Solace
+Comment=Warm paper, coral light. Calm by default.
+Inherits=breeze,hicolor
+DisplayDepth=32
+Directories=places/scalable,apps/scalable,devices/scalable
+
+[places/scalable]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Places
+
+[apps/scalable]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Applications
+
+[devices/scalable]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Devices
