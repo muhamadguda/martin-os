@@ -111,6 +111,27 @@ class Telegram:
             raise RuntimeError(f"telegram {method}: {out.get('description', 'error')}")
         return out["result"]
 
+    def upload(self, method: str, params: dict, field: str, path: str, timeout: float = 60):
+        """sendPhoto / sendDocument: multipart with the file."""
+        boundary = secrets.token_hex(12)
+        parts = []
+        for k, v in params.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        name = Path(path).name.replace('"', "")
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
+                     "Content-Type: application/octet-stream\r\n\r\n".encode() + Path(path).read_bytes() + b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode())
+        req = urllib.request.Request(f"{API}/bot{self.token}/{method}", data=b"".join(parts),
+                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                out = json.loads(r.read())
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise RuntimeError(redact(f"telegram {method}: {e}", self.token)) from None
+        if not out.get("ok"):
+            raise RuntimeError(f"telegram {method}: {out.get('description', 'error')}")
+        return out["result"]
+
     def download(self, file_id: str) -> bytes:
         info = self.call("getFile", {"file_id": file_id})
         if int(info.get("file_size", 0)) > MAX_VOICE_BYTES:
@@ -148,7 +169,7 @@ def new_code(data: dict) -> str:
             return code
 
 
-STATUS = {"online": ("\U0001F7E2", "Online"), "working": ("\u2699\ufe0f", "Working"), "call": ("\U0001F4DE", "On a call"),
+STATUS = {"online": ("\U0001F7E2", "Online"), "work": ("\U0001F4BC", "On shift"), "working": ("\u2699\ufe0f", "Working"), "call": ("\U0001F4DE", "On a call"),
           "busy": ("\U0001F534", "Busy"), "away": ("\U0001F319", "Away"), "offline": ("\u26AB", "Offline")}
 PROFILE_EVERY = 45          # seconds between profile-line updates (Telegram rate limits these)
 CARD_REFRESH = 20 * 60      # the pinned card re-stamps itself at least this often, so you can see I'm alive
@@ -175,6 +196,9 @@ class Bridge:
         self.since = time.time()               # when the current status began
         self.down_since = 0.0
         self.offline_shown = False
+        self.pending: dict[str, tuple] = {}      # confirmation taps: token -> (handler name, args)
+        self.last_msg = (None, None)
+        self._voices: dict = {}
 
     # ---- sending ----
     async def send(self, chat, text: str, buttons=None, silent=False):
@@ -202,6 +226,37 @@ class Bridge:
             return True
         except Exception:
             return False
+
+    # ---- voice replies (/voice on): my answers as voice notes, in my own Piper voice ----
+    async def send_voice(self, chat, text: str):
+        text = re.sub(r"https?://\S+|[*_`#>]+", "", text).strip()
+        if not text or len(text) > 900:
+            return                                   # long answers stay text
+        try:
+            ogg = await asyncio.to_thread(self.synth_ogg, text)
+            if ogg:
+                await asyncio.to_thread(self.tg.upload, "sendVoice", {"chat_id": chat}, "voice", ogg)
+        except Exception as e:
+            print("telegram voice reply:", redact(repr(e), self.tg.token)[:160], flush=True)
+
+    def synth_ogg(self, text: str) -> str | None:
+        import tempfile
+        import wave
+        from piper import PiperVoice
+        arabic = bool(re.search(r"[\u0600-\u06FF]", text))
+        name = "ar_JO-kareem-medium" if arabic else os.environ.get("MARTIN_TELEGRAM_VOICE", "en_US-ryan-high")
+        if name not in self._voices:
+            path = Path.home() / ".local/share/martin/voices" / f"{name}.onnx"
+            if not path.exists():
+                return None
+            self._voices[name] = PiperVoice.load(str(path))
+        tmp = Path(tempfile.mkdtemp(prefix="martin-voice-"))
+        wav, ogg = tmp / "r.wav", tmp / "r.ogg"
+        with wave.open(str(wav), "wb") as w:
+            self._voices[name].synthesize_wav(text, w)
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(wav), "-c:a", "libopus", "-b:a", "32k", str(ogg)],
+                       check=True, timeout=40)
+        return str(ogg)
 
     # ---- presence: how MARTIN looks from the phone ----
     async def apply_presence(self, p: dict, force: bool = False):
@@ -277,6 +332,9 @@ class Bridge:
             return
         text = (msg.get("text") or "").strip()
         self.asker = chat
+        self.last_msg = (chat, msg.get("message_id"))
+        if not text.startswith("/"):
+            asyncio.create_task(self.react(chat, msg.get("message_id"), "\U0001F440"))
         if text.startswith("/"):
             return await self.on_command(chat, text)
         forwarded = bool(msg.get("forward_origin") or msg.get("forward_from") or msg.get("forward_date"))
@@ -286,8 +344,18 @@ class Bridge:
             return await self.on_voice(chat, voice, untrusted)
         if text:
             await self.ask(chat, text, untrusted)
-        elif msg.get("photo") or msg.get("document") or msg.get("video"):
-            await self.send(chat, "I can't look at pictures or files over chat yet. Tell me about it, or send a voice note.")
+        elif msg.get("photo") or msg.get("document"):
+            await self.on_file(chat, msg, untrusted)
+        elif msg.get("video") or msg.get("sticker"):
+            await self.send(chat, "I can't watch videos or stickers yet. Photos, files and voice notes work.")
+
+    async def react(self, chat, message_id, emoji: str):
+        """A small reaction on your message: seen it, working on it (and a thumbs-up once answered)."""
+        if not message_id:
+            return
+        with contextlib.suppress(RuntimeError):
+            await asyncio.to_thread(self.tg.call, "setMessageReaction", {
+                "chat_id": chat, "message_id": message_id, "reaction": [{"type": "emoji", "emoji": emoji}]}, 10)
 
     async def ask(self, chat, text: str, untrusted=None):
         if not self.daemon_ok:
@@ -299,6 +367,25 @@ class Bridge:
             payload["untrusted"] = untrusted
         if not await self.to_daemon(payload):
             await self.send(chat, "I lost the line to the laptop for a second. Say that again?")
+
+    async def on_file(self, chat, msg: dict, untrusted):
+        """A photo or file from the phone: save it on the laptop, then let the brain look at it."""
+        from martin import telegram_commands as TC
+        item = (msg["photo"][-1] if msg.get("photo") else msg["document"])
+        name = item.get("file_name") or f"photo-{time.strftime('%Y%m%d-%H%M%S')}.jpg"
+        name = re.sub(r"[^\w.\- ]", "_", name)[:80]
+        try:
+            data = await asyncio.to_thread(self.tg.download, item["file_id"])
+            TC.SHOTS.mkdir(parents=True, exist_ok=True)
+            path = TC.SHOTS / f"{time.strftime('%H%M%S')}-{name}"
+            path.write_bytes(data)
+        except Exception as e:
+            print("telegram file:", redact(str(e), self.tg.token), flush=True)
+            return await self.send(chat, "I couldn't get that file. (Telegram only lets me take up to 20 MB.)")
+        caption = (msg.get("caption") or "").strip()
+        await self.ask(chat, f"I sent you a file from my phone, saved at {path}. "
+                             + (caption if caption else "Look at it, tell me what it is, and anything I should do about it."),
+                       untrusted or "a file sent from the phone")
 
     async def on_voice(self, chat, voice: dict, untrusted):
         if not self.daemon_ok:
@@ -313,20 +400,84 @@ class Bridge:
                               "untrusted": untrusted})
 
     async def on_command(self, chat, text: str):
-        cmd, _, arg = text.partition(" ")
-        cmd = cmd.split("@")[0].lower()
-        if cmd in ("/start", "/help"):
-            return await self.send(chat, HELP)
-        if cmd in ("/stop", "/cancel"):
-            await self.to_daemon({"cmd": "cancel"})
-            return await self.send(chat, "Stopped.")
-        if cmd == "/status":
+        from martin import telegram_commands as TC
+        name, _, arg = text.partition(" ")
+        base = name.split("@")[0].lower().lstrip("/")
+        if base == "status":
             e, l = STATUS.get((self.presence or {}).get("status", "online"), STATUS["online"])
             return await self.send(chat, f"{e} {l}. {(self.presence or {}).get('detail', '')} {self.status_line}".strip())
-        if cmd in ("/quiet", "/engaged"):
-            phrase = f"quiet for {arg.strip() or 60} minutes" if cmd == "/quiet" else "engaged"
-            return await self.ask(chat, f"Set your listening mode: {phrase}.")
-        await self.send(chat, "I don't know that one. /help lists what I understand; anything else, just say it.")
+        cmd = TC.lookup(base)
+        if cmd is None:
+            return await self.send(chat, "I don't know that one. /commands lists them all; anything else, just say it.")
+        if cmd.args == "req" and not arg.strip():
+            return await self.send(chat, f"Usage: {cmd.usage or '/' + cmd.name + ' <...>'}\n{cmd.help}")
+        if cmd.kind == "daemon":
+            await self.to_daemon({"cmd": cmd.spec})
+            return await self.send(chat, "Stopped.")
+        if cmd.kind == "ask":
+            return await self.ask(chat, TC.render_ask(cmd, arg))
+        fn = TC.handler(cmd.spec)
+        self.typing_until = time.time() + 60
+        try:
+            res = await asyncio.to_thread(fn, arg)
+        except Exception as e:
+            print("telegram command:", cmd.name, redact(repr(e), self.tg.token)[:160], flush=True)
+            res = "That command failed. Check the laptop with /sys."
+        self.typing_until = 0
+        await self.deliver(chat, res)
+
+    async def deliver(self, chat, res):
+        """A command's result: text, a photo or file, a Yes / No question, a reminder, or a hand-off to the brain."""
+        from martin import telegram_commands as TC
+        if res is None:
+            return
+        if isinstance(res, str):
+            return await self.send(chat, res)
+        if res.ask:
+            return await self.ask(chat, res.ask)
+        if res.remind:
+            self.add_reminders(res.remind)
+        if res.daemon:
+            await self.to_daemon(res.daemon)
+        if res.setting:
+            with store() as d:
+                d.setdefault("settings", {}).update(res.setting)
+        if res.text:
+            await self.send(chat, res.text)
+        for field, method, path in (("photo", "sendPhoto", res.photo), ("document", "sendDocument", res.document)):
+            if path:
+                try:
+                    await asyncio.to_thread(self.tg.upload, method, {"chat_id": chat}, field, path)
+                except RuntimeError as e:
+                    print("telegram upload:", e, flush=True)
+                    await self.send(chat, "I couldn't send that file.")
+        if res.confirm:
+            question, fn, args = res.confirm
+            tok = secrets.token_hex(4)
+            self.pending[tok] = (fn, args)
+            if len(self.pending) > 40:
+                self.pending = dict(list(self.pending.items())[-20:])
+            await self.send(chat, question, [{"text": "Yes", "callback_data": f"x:{tok}:y"},
+                                             {"text": "No", "callback_data": f"x:{tok}:n"}])
+
+    def add_reminders(self, spec: dict):
+        steps = spec.get("seq") or [spec]
+        with store() as d:
+            for st in steps:
+                d.setdefault("reminders", []).append({"at": st["at"], "text": st["text"], "id": secrets.token_hex(3)})
+
+    async def remind_loop(self):
+        while True:
+            now = time.time()
+            with store() as d:
+                rs = d.get("reminders", [])
+                due = [r for r in rs if r["at"] <= now]
+                d["reminders"] = [r for r in rs if r["at"] > now]
+            for r in due:
+                late = now - r["at"] > 300
+                for chat in self.owners():
+                    await self.send(chat, "\u23f0 " + r["text"] + (" (late: I was offline)" if late else ""))
+            await asyncio.sleep(10)
 
     async def on_callback(self, cb: dict):
         uid = str(cb.get("from", {}).get("id", ""))
@@ -342,6 +493,16 @@ class Bridge:
             _, cid, ans = data.split(":", 2)
             await self.to_daemon({"cmd": "confirm_answer", "id": cid, "ok": ans == "y"})
             await self.send(chat, "Going ahead." if ans == "y" else "Okay, I won't.")
+        elif data.startswith("x:"):                       # x:<token>:y|n  (a command's confirmation)
+            _, tok, ans = data.split(":", 2)
+            fn, args = self.pending.pop(tok, (None, ""))
+            if not fn:
+                return await self.send(chat, "That question expired. Ask again.")
+            if ans != "y":
+                return await self.send(chat, "Okay, cancelled.")
+            from martin import telegram_commands as TC
+            res = await asyncio.to_thread(TC.handler(fn), args)
+            await self.deliver(chat, res)
         elif data.startswith("a:") and data in self.buttons:
             await self.ask(chat, self.buttons.pop(data))
 
@@ -357,7 +518,14 @@ class Bridge:
             self.status_line = (ev.get("reply") or "")[:200] if ev.get("state") != "idle" else ""
         elif kind == "chat_reply" and ev.get("chat") == "telegram":
             self.typing_until = 0
-            await self.send(self.asker or (self.owners() or [None])[0], ev.get("text", ""))
+            target = self.asker or (self.owners() or [None])[0]
+            await self.send(target, ev.get("text", ""))
+            if self.last_msg[0] == target:
+                asyncio.create_task(self.react(target, self.last_msg[1], "\U0001F44D"))
+            with store() as d:
+                voice_on = d.get("settings", {}).get("voice")
+            if voice_on and target:
+                asyncio.create_task(self.send_voice(target, ev.get("text", "")))
         elif kind == "chat_heard" and ev.get("chat") == "telegram":
             heard = ev.get("text", "").strip()
             await self.send(self.asker, f"I heard: {heard}" if heard else "I couldn't make that out. Again?")
@@ -372,8 +540,7 @@ class Bridge:
             if text.startswith("\u2022 ") is False and "\n\u2022 " in text:
                 text = "\u2022 " + text
             body = (ev.get("title", "") + ("\n" + text if text else "")).strip()
-            hour = time.localtime().tm_hour
-            quiet = ev.get("urgency") != "urgent" and (hour >= 23 or hour < 7)       # night: deliver, but silently
+            quiet = bool(ev.get("quiet"))             # asleep, on shift or winding down: deliver, but silently
             btn = []
             for a in (ev.get("actions") or [])[:2]:
                 token = f"a:{secrets.token_hex(4)}"
@@ -455,16 +622,105 @@ DESCRIPTION = ("I'm MARTIN: the AI that runs Guda's laptop, now on your phone. T
 SHORT = "MARTIN: your AI partner, on the laptop and in your pocket."
 
 
+def _menu():
+    from martin import telegram_commands as TC
+    return TC.menu()
+
+
 def configure_profile(tg: "Telegram"):
     """The bot's menu and description, set from here so it never drifts from what the bridge understands."""
     for method, params in (("setMyName", {"name": "MARTIN"}),
-                           ("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in COMMANDS]}),
+                           ("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in _menu()]}),
                            ("setMyDescription", {"description": DESCRIPTION}),
                            ("setMyShortDescription", {"short_description": SHORT})):
         try:
             tg.call(method, params, 15)
         except RuntimeError as e:
             print("telegram profile:", e, flush=True)
+
+
+# ---- inbound webhooks: scripts, CI and other services can reach MARTIN (OpenClaw's /hooks) ----
+HOOK_PORT = int(os.environ.get("MARTIN_HOOK_PORT", "47802"))
+HOOK_TOKEN = HOME / "hooks.token"
+
+
+def hook_token() -> str:
+    try:
+        t = HOOK_TOKEN.read_text().strip()
+        if t:
+            return t
+    except OSError:
+        pass
+    HOME.mkdir(parents=True, exist_ok=True)
+    t = secrets.token_urlsafe(32)
+    HOOK_TOKEN.write_text(t + "\n")
+    os.chmod(HOOK_TOKEN, 0o600)
+    return t
+
+
+async def hook_server(bridge: "Bridge"):
+    """127.0.0.1 only. POST /hooks/notify {title, body, urgency}  ->  a Telegram message.
+    POST /hooks/ask {text}  ->  MARTIN answers it on Telegram.   Bearer token in ~/.config/martin/hooks.token.
+    To reach it from the internet, put it behind your own tunnel (Tailscale funnel, cloudflared); it never opens a port itself."""
+    token = hook_token()
+    hits: list[float] = []
+
+    async def handle(reader, writer):
+        status, out = 400, {"error": "bad request"}
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+            lines = head.decode("latin1").split("\r\n")
+            method, path, _ = lines[0].split(" ", 2)
+            hdr = {k.lower(): v.strip() for k, _, v in (l.partition(":") for l in lines[1:] if ":" in l)}
+            n = int(hdr.get("content-length", "0") or 0)
+            body = await asyncio.wait_for(reader.readexactly(n), 5) if 0 < n <= 20000 else b""
+            now = time.time()
+            hits[:] = [t for t in hits if now - t < 60]
+            auth = hdr.get("authorization", "")
+            if len(hits) >= 60:
+                status, out = 429, {"error": "slow down"}
+            elif not secrets.compare_digest(auth.encode(), f"Bearer {token}".encode()):
+                hits.append(now)
+                status, out = 401, {"error": "unauthorized"}
+            elif method == "GET" and path == "/hooks/ping":
+                hits.append(now)
+                status, out = 200, {"ok": True, "pong": True}
+            elif method == "POST" and path in ("/hooks/notify", "/hooks/ask"):
+                hits.append(now)
+                data = json.loads(body or b"{}")
+                if path == "/hooks/notify":
+                    title, text = str(data.get("title") or ""), str(data.get("body") or data.get("text") or "")
+                    msg = (title + ("\n" + text if text else "")).strip()
+                    urgent = data.get("urgency") == "urgent"
+                    if not msg:
+                        status, out = 400, {"error": "need title or body"}
+                    else:
+                        for chat in bridge.owners():
+                            await bridge.send(chat, ("Heads up: " if urgent else "") + msg[:3500], None, silent=not urgent and bool(data.get("quiet")))
+                        status, out = 200, {"ok": True}
+                else:
+                    text = str(data.get("text") or "").strip()
+                    owner = (bridge.owners() or [None])[0]
+                    if not text or owner is None:
+                        status, out = 400, {"error": "need text and a paired owner"}
+                    else:
+                        bridge.asker = owner
+                        await bridge.ask(owner, text[:8000], "a message from a webhook")
+                        status, out = 202, {"ok": True, "queued": True}
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, ValueError, UnicodeDecodeError, asyncio.LimitOverrunError):
+            status, out = 400, {"error": "bad request"}
+        except Exception as e:
+            print("telegram hook:", repr(e)[:120], flush=True)
+            status, out = 500, {"error": "server error"}
+        payload = json.dumps(out).encode()
+        writer.write(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\nConnection: close\r\n\r\n".encode() + payload)
+        with contextlib.suppress(Exception):
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", HOOK_PORT)
+    async with server:
+        await server.serve_forever()
 
 
 async def serve():
@@ -480,7 +736,7 @@ async def serve():
     stop = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
     asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)
-    tasks = [asyncio.create_task(c) for c in (b.poll_loop(), b.ws_loop(), b.typing_loop())]
+    tasks = [asyncio.create_task(c) for c in (b.poll_loop(), b.ws_loop(), b.typing_loop(), b.remind_loop(), hook_server(b))]
     await stop.wait()
     with contextlib.suppress(Exception):                   # leaving: say so before going quiet
         await asyncio.wait_for(b.apply_presence({"status": "offline", "detail": "MARTIN's Telegram link is restarting or the laptop is shutting down"}, force=True), 8)
@@ -532,6 +788,8 @@ def cli(argv: list[str]) -> int:
             gone = d["allowed"].pop(rest[0] if rest else "", None)
         print("Removed." if gone else "No such Telegram id.")
         return 0 if gone else 1
+    if cmd == "hook":
+        return hook_cli(rest)
     if cmd == "profile":
         token = read_token()
         if not token:
@@ -574,6 +832,38 @@ def cli(argv: list[str]) -> int:
         return 0
     print(__doc__)
     return 1
+
+
+def hook_cli(argv: list[str]) -> int:
+    """martin hook notify "text" [--title T] [--urgent] | ask "text" | token | url"""
+    import urllib.request as ur
+    sub = argv[0] if argv else "url"
+    if sub == "token":
+        print(hook_token()); return 0
+    if sub == "url":
+        print(f"POST http://127.0.0.1:{HOOK_PORT}/hooks/notify  {{\"title\": ..., \"body\": ..., \"urgency\": \"urgent\"}}\n"
+              f"POST http://127.0.0.1:{HOOK_PORT}/hooks/ask     {{\"text\": ...}}\n"
+              f"Header: Authorization: Bearer $(martin hook token)   (local only; use your own tunnel to expose it)")
+        return 0
+    if sub not in ("notify", "ask") or len(argv) < 2:
+        print(hook_cli.__doc__); return 2
+    text, title, urgent = [], "", False
+    it = iter(argv[1:])
+    for a in it:
+        if a == "--title":
+            title = next(it, "")
+        elif a == "--urgent":
+            urgent = True
+        else:
+            text.append(a)
+    body = {"text": " ".join(text)} if sub == "ask" else {"title": title, "body": " ".join(text), "urgency": "urgent" if urgent else "normal"}
+    req = ur.Request(f"http://127.0.0.1:{HOOK_PORT}/hooks/{sub}", data=json.dumps(body).encode(),
+                     headers={"Authorization": f"Bearer {hook_token()}", "Content-Type": "application/json"})
+    try:
+        print(ur.urlopen(req, timeout=10).read().decode())
+        return 0
+    except Exception as e:
+        print("hook failed:", e); return 1
 
 
 if __name__ == "__main__":

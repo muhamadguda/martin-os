@@ -47,6 +47,11 @@ STATE = MEM / "heartbeat-state.json"
 TTL = {"low": 1800, "normal": 4 * 3600, "urgent": 0}        # how long an alert lingers (0 = until dismissed)
 TONE = {"low": "info", "normal": "warn", "urgent": "urgent"}
 
+DREAM_PROMPT = ("Dream: consolidate MARTIN's memory, the way sleep does. Read today's journal (~/Martin/memory/journal/) and today's logs, "
+                "then update memory/user.md, preferences.md, the project files and self/history.md (true events only, nothing invented). "
+                "Merge duplicates, remove entries that are stale or wrong, keep every entry short and dated. Touch nothing outside "
+                "~/Martin/memory. Finish by appending a three-line summary of what changed to memory/dreams.md.")
+
 CHECKLIST_TEMPLATE = """# Heartbeat checklist
 
 MARTIN reads this when he checks in on his own (every couple of hours while you're around).
@@ -141,6 +146,8 @@ class Heartbeat:
         self.last_progress_voice = 0.0
         self.ticks = 0
         self.stalled = {}
+        self.machine_hist: dict = {}
+        self.last_machine: dict = {}
 
     # ---- files ----
     @staticmethod
@@ -199,6 +206,7 @@ class Heartbeat:
         self._flush_held()
         getattr(self.m, "push_presence", lambda force=False: None)()
         self.run_due_watches()
+        self.maybe_dream()
         if force or now - self.last_sense >= float(self.m.cfg.get("heartbeat_minutes", 5)) * 60:
             self.last_sense = now
             self.sense()
@@ -208,6 +216,7 @@ class Heartbeat:
     def sense(self):
         self._sense_jobs()
         self._sense_system()
+        self._sense_machine()
         self._sense_mail()
         self._sense_self()
 
@@ -258,6 +267,15 @@ class Heartbeat:
             self.alert("units:" + ",".join(units), "A service failed", name, urgency="normal",
                        speak=f"{name} failed.", cool=12 * 3600,
                        actions=[{"label": "Look into it", "request": f"These user services failed: {', '.join(units)}. Find out why from their logs and fix it if it's safe; otherwise tell me."}])
+
+    def _sense_machine(self):
+        """Temperature, memory, runaway processes, power cuts: free local readings (machine.py)."""
+        from martin import machine as M
+        r = M.readings()
+        self.last_machine = r
+        for f in M.findings(r, self.machine_hist):
+            self.alert("machine:" + f["key"], f["title"], f["body"], urgency=f["urgency"], actions=f.get("actions"),
+                       speak=f["title"] + "." if f["urgency"] == "urgent" else None, cool=f.get("cool", 3600))
 
     def _sense_mail(self):
         from martin import briefing as B
@@ -377,10 +395,11 @@ class Heartbeat:
         if isinstance(disk, list) and disk != self.watches:
             self.watches = disk                     # edited by hand, or by the CLI
 
-    def add_watch(self, title, instructions, every=0.0, daily="", at="", until=0.0, notify="change", silent=False) -> dict:
+    def add_watch(self, title, instructions, every=0.0, daily="", at="", until=0.0, notify="change", silent=False,
+                  connectors=False) -> dict:
         w = {"id": datetime.now().strftime("%m%d%H%M%S") + "-" + (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:24] or "watch"),
              "title": title.strip()[:80], "instructions": instructions.strip(), "created": time.time(),
-             "every": every or 0, "daily": daily or "", "once_at": 0.0, "until": until or 0.0, "notify": notify, "silent": bool(silent),
+             "every": every or 0, "daily": daily or "", "once_at": 0.0, "until": until or 0.0, "notify": notify, "silent": bool(silent), "connectors": bool(connectors),
              "active": True, "last_run": 0.0, "runs": 0, "last_said": "", "last_hash": "", "job": None}
         if at:
             try:
@@ -412,7 +431,7 @@ class Heartbeat:
                 return {"type": "watch_result", "ok": False, "text": "A watch needs instructions."}
             w = self.add_watch(str(cmd.get("title", "Watch")), str(cmd["instructions"]), float(cmd.get("every") or 0),
                                str(cmd.get("daily") or ""), str(cmd.get("at") or ""), float(cmd.get("until") or 0),
-                               str(cmd.get("notify") or "change"), bool(cmd.get("silent")))
+                               str(cmd.get("notify") or "change"), bool(cmd.get("silent")), bool(cmd.get("connectors")))
             self.last_sense = 0                     # evaluate right away
             return {"type": "watch_result", "ok": True, "text": f"Watching: {w['title']} ({self.describe_schedule(w)})", "id": w["id"]}
         w = self.find_watch(str(cmd.get("ref", "")))
@@ -483,7 +502,8 @@ class Heartbeat:
 
     def run_watch(self, w):
         w["last_run"] = time.time()
-        j = self.m.jobs.start(f"Check: {w['title']}", w["instructions"], kind="check", watch=w["id"])
+        j = self.m.jobs.start(f"Check: {w['title']}", w["instructions"], kind="check", watch=w["id"],
+                              connectors=bool(w.get("connectors")))
         w["job"] = j["id"]
         self._save_watches()
 
@@ -534,6 +554,23 @@ class Heartbeat:
         self.alert(f"{key}:{time.time_ns()}", title, say, urgency=r["urgency"], actions=acts,
                    speak=None if (w and w.get("silent")) else say)
 
+    # ---- dream: nightly memory tidy (OpenClaw's "dreaming"), while the user sleeps ----
+    def maybe_dream(self, force: bool = False):
+        if not (self.m.cfg.get("dream", True) or force):
+            return
+        today = datetime.now().strftime("%Y-%m-%d")
+        if not force:
+            slot = last_slot(str(self.m.cfg.get("dream_at", "03:30")), time.time(), 0.0)
+            if not slot or self.state.get("dream_day") == today:
+                return
+            if self.m.attention.present() and not self.m.attention._night():
+                return                                  # he's up and about: wait for a quiet moment
+        if any(str(getattr(j, "title", "")).startswith("Dream") and j.status in ("queued", "running") for j in self.m.jobs.jobs.values()):
+            return
+        self.state["dream_day"] = today
+        self._save()
+        self.m.jobs.start("Dream: tidy memory", DREAM_PROMPT)
+
     # ---- think: a rare, cheap check-in ----
     def maybe_think(self, force=False):
         if not (self.m.cfg.get("heartbeat_think", True) or force):
@@ -557,11 +594,19 @@ class Heartbeat:
             pass
         prompt = ("Check in on the user's machine and life, quietly, the way a good assistant glances over the day.\n"
                   "Open items MARTIN knows of:\n" + "\n".join("- " + i for i in items) +
-                  "\n\nThe user's standing checklist (heartbeat.md):\n" + checklist +
+                  "\n\nThe user's standing checklist (heartbeat.md):\n" + checklist + self._goal() +
                   "\n\nDecide whether anything here genuinely needs the user's attention right now. Use your read-only tools "
                   "(files, git status, the web, ~/Martin/memory, `martin job list`, `martin watch list`) only as far as needed. "
                   "If nothing needs them, answer NOTHING. Do not repeat what you said last time unless it changed.")
         self.m.jobs.start("Check-in", prompt, kind="check", watch="_think")
+
+    @staticmethod
+    def _goal() -> str:
+        try:
+            g = (MEM / "goal.md").read_text().strip()
+            return "\n\nThe one goal that matters to the user right now (memory/goal.md): " + g.replace("# Current goal", "").strip() if g else ""
+        except OSError:
+            return ""
 
     def open_items(self) -> list[str]:
         """What a check-in has to think about: held alerts, finished work not yet seen, the checklist."""

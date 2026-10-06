@@ -12,6 +12,9 @@
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin doctor [--deep]     self-check: services, links, config, watches, connectors
+  martin skills list|sync    skills shared by Claude, Codex and agents (~/Martin/skills)
+  martin hook notify|ask|token|url   webhook so scripts and CI can reach MARTIN
   martin channel token|start|stop|pending|approve CODE|status|test   chat with MARTIN on Telegram
   martin decision stats [days]               what the local decision model (Laya) handled and saved
   martin router train | test "text" | stats   the local classifier that skips the quick lane
@@ -489,7 +492,7 @@ async def rpc(msg, kind, timeout=10):
 
 async def watch_cmd(rest):
     """martin watch add "<title>" "<instructions>" [--every 1h | --daily 09:00 | --at <ISO>] [--for 3d]
-                        [--notify change|always] [--silent] | list | rm|pause|resume|run <id or words>
+                        [--notify change|always] [--silent] [--connectors] | list | rm|pause|resume|run <id or words>
     --daily takes "09:00" or a weekday: "mon 09:00", "mon,thu 17:30". --silent: a card and chat message, never spoken."""
     from martin.heartbeat import parse_every
     act = rest[0] if rest else "list"
@@ -507,8 +510,8 @@ async def watch_cmd(rest):
     if act == "add" and len(rest) >= 3:
         flags, pos, it = {}, [], iter(rest[1:])
         for a in it:
-            if a == "--silent":
-                flags["silent"] = "1"
+            if a in ("--silent", "--connectors"):
+                flags[a[2:]] = "1"
             elif a in ("--every", "--daily", "--at", "--for", "--notify"):
                 flags[a[2:]] = next(it, "")
             else:
@@ -518,7 +521,7 @@ async def watch_cmd(rest):
         msg = dict(cmd="watch", action="add", title=pos[0], instructions=" ".join(pos[1:]),
                    every=parse_every(flags.get("every", "")), daily=flags.get("daily", ""), at=flags.get("at", ""),
                    until=time.time() + parse_every(flags["for"]) if flags.get("for") else 0,
-                   notify=flags.get("notify", "change"), silent=bool(flags.get("silent")))
+                   notify=flags.get("notify", "change"), silent=bool(flags.get("silent")), connectors=bool(flags.get("connectors")))
     elif act in ("rm", "pause", "resume", "run") and len(rest) >= 2:
         msg = dict(cmd="watch", action=act, ref=" ".join(rest[1:]))
     else:
@@ -544,6 +547,15 @@ async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd == "hook":
+        from martin import telegram_bridge
+        return telegram_bridge.hook_cli(rest)
+    if cmd == "doctor":
+        from martin import doctor
+        print(doctor.text(deep="--deep" in rest)); return 0
+    if cmd == "skills":
+        from martin import doctor
+        print(doctor.skills(rest[0] if rest else "list")); return 0
     if cmd == "channel":
         from martin import telegram_bridge
         return telegram_bridge.cli(rest)

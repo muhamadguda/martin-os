@@ -158,12 +158,12 @@ class Jobs(JobTalk):
 
     # ---- lifecycle ----
     def start(self, title: str, instructions: str, kind: str = "job", model: str | None = None,
-              effort: str | None = None, watch: str | None = None) -> dict:
+              effort: str | None = None, watch: str | None = None, connectors: bool = False) -> dict:
         title = (title or "Background job").strip()[:80]
         j = Job({"id": slug(title), "title": title, "instructions": instructions.strip(), "status": "queued",
                  "created": _now(), "started": None, "finished": None, "activity": "Waiting to start",
                  "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None,
-                 "kind": kind, "model": model, "effort": effort, "watch": watch})
+                 "kind": kind, "model": model, "effort": effort, "watch": watch, "connectors": bool(connectors)})
         j.save()
         self.pending_cache[j.id] = []
         with self.lock:
@@ -280,7 +280,9 @@ class Jobs(JobTalk):
         cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
                "--model", self._model(j), "--effort", getattr(j, "effort", None) or self.m.cfg.get("jobs_effort", "medium"),
                "--permission-mode", "auto"]
-        if not self.m.cfg.get("connectors"):
+        # Connectors (Gmail, Drive, Vercel, Supabase...) for real jobs; a silent check loads them only when its
+        # watch asks (`martin watch add ... --connectors`), because they add a few seconds to every start.
+        if not (self.m.cfg.get("connectors") and (getattr(j, "kind", None) != "check" or getattr(j, "connectors", False))):
             cmd.append("--strict-mcp-config")
         env = dict(os.environ, MARTIN_JOB=j.id)
         if getattr(j, "kind", None) == "check":

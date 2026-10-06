@@ -27,10 +27,11 @@ os.environ.update(MARTIN_TELEGRAM_HOME=str(TMP), MARTIN_TELEGRAM_API=f"http://12
                   MARTIN_DAEMON_WS=f"ws://127.0.0.1:{PORT_WS}")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from martin import telegram_bridge as T  # noqa: E402
+from martin import telegram_commands as TC  # noqa: E402
 import websockets  # noqa: E402
 
 OWNER, STRANGER = 1111, 2222
-sent, calls, updates, files = [], [], [], {}
+sent, calls, updates, files, uploads = [], [], [], {}, []
 lock = threading.Lock()
 fails = []
 
@@ -64,7 +65,12 @@ class Fake(BaseHTTPRequestHandler):
     def do_POST(self):
         method = self.path.rsplit("/", 1)[-1]
         n = int(self.headers.get("Content-Length", 0))
-        p = json.loads(self.rfile.read(n) or b"{}")
+        raw = self.rfile.read(n)
+        if "multipart" in self.headers.get("Content-Type", ""):          # sendPhoto / sendDocument
+            with lock:
+                uploads.append((method, len(raw)))
+            return self.reply({"ok": True, "result": {"message_id": 5000 + len(uploads)}})
+        p = json.loads(raw or b"{}")
         with lock:
             calls.append((method, p))
         if method == "getMe":
@@ -98,7 +104,9 @@ def update(**kw):
 
 
 def msg(frm, text=None, chat_type="private", **extra):
-    m = {"from": {"id": frm, "first_name": "Guda" if frm == OWNER else "Eve"}, "chat": {"id": frm, "type": chat_type}}
+    uid[0] += 0
+    m = {"from": {"id": frm, "first_name": "Guda" if frm == OWNER else "Eve"}, "chat": {"id": frm, "type": chat_type},
+         "message_id": 9000 + uid[0]}
     if text is not None:
         m["text"] = text
     m.update(extra)
@@ -138,7 +146,7 @@ async def main():
         sys.stdin = io.StringIO("not a token")
         check("a malformed token is refused", await asyncio.to_thread(T.cli, ["token"]) == 1)
         bridge = T.Bridge(T.Telegram(T.read_token()))
-        tasks = [asyncio.create_task(bridge.poll_loop()), asyncio.create_task(bridge.ws_loop())]
+        tasks = [asyncio.create_task(bridge.poll_loop()), asyncio.create_task(bridge.ws_loop()), asyncio.create_task(bridge.remind_loop())]
         check("bridge connects to the daemon and says hello as a chat",
               await wait(lambda: any(m.get("cmd") == "hello" and m.get("role") == "chat" for m in daemon_in)))
 
@@ -221,6 +229,133 @@ async def main():
         check("the card is silent", all(s.get("disable_notification") for s in sent if "MARTIN is away" in s["text"]))
         await conns[-1].send(json.dumps({"type": "chat_push", "title": "Digest", "body": "A \u2022 B \u2022 C", "urgency": "normal", "actions": []}))
         check("digest items go one per line", await wait(lambda: any("Digest\n\u2022 A\n\u2022 B\n\u2022 C" in s["text"] for s in sent)))
+
+        # 7c. the command set
+        TC.TODOS, TC.NOTES, TC.SHOTS = TMP / "todo.md", TMP / "notes.md", TMP / "shots"
+        flag = {"reboot": 0}
+        TC.do_reboot = lambda _a: flag.update(reboot=flag["reboot"] + 1) or "Rebooting."
+        png = TMP / "fake.png"
+        png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 300)
+        TC.h_shot = lambda _a: TC.Reply(photo=str(png))
+        check("the table has well over a hundred commands, all with handlers",
+              len(TC.CMDS) >= 120 and all(TC.handler(c.spec) for c in TC.CMDS if c.kind == "local") and len(TC.menu()) <= 100)
+
+        msg(OWNER, "/sys")
+        check("/sys answers from the laptop, no brain", await wait(lambda: any("Memory" in t and "Disk" in t for t in texts(OWNER))))
+        msg(OWNER, "/dice 2d6")
+        check("/dice rolls locally", await wait(lambda: any(t.startswith("2d6:") for t in texts(OWNER))))
+        msg(OWNER, "/todo buy milk")
+        msg(OWNER, "/todos")
+        check("/todo and /todos keep a list", await wait(lambda: any("1. buy milk" in t for t in texts(OWNER))))
+        msg(OWNER, "/note remember the invoice")
+        check("/note writes to the notes file", await wait(lambda: TC.NOTES.exists() and "remember the invoice" in TC.NOTES.read_text()))
+        msg(OWNER, "/remind in 1s stretch")
+        check("a reminder is scheduled and then arrives", await wait(lambda: any("\u23f0 stretch" in t for t in texts(OWNER)), 25))
+        msg(OWNER, "/shot")
+        check("/shot sends the screen as a photo", await wait(lambda: any(m == "sendPhoto" for m, _ in uploads)))
+        msg(OWNER, "/reboot")
+        check("/reboot asks first with Yes / No", await wait(lambda: any("Reboot the laptop" in s["text"] and s.get("reply_markup") for s in sent)))
+        kb = [s for s in sent if "Reboot the laptop" in s["text"]][-1]["reply_markup"]["inline_keyboard"][0]
+        update(callback_query={"id": "cb9", "from": {"id": OWNER}, "data": kb[1]["callback_data"], "message": {"chat": {"id": OWNER}}})
+        await asyncio.sleep(1.5)
+        check("No cancels and nothing reboots", flag["reboot"] == 0)
+        msg(OWNER, "/reboot")
+        await wait(lambda: len([s for s in sent if "Reboot the laptop" in s["text"]]) >= 2)
+        kb = [s for s in sent if "Reboot the laptop" in s["text"]][-1]["reply_markup"]["inline_keyboard"][0]
+        update(callback_query={"id": "cb10", "from": {"id": OWNER}, "data": kb[0]["callback_data"], "message": {"chat": {"id": OWNER}}})
+        check("Yes runs it", await wait(lambda: flag["reboot"] == 1))
+        msg(OWNER, "/news")
+        check("an ask command becomes a brain request from its template", await wait(lambda: any(
+            m.get("cmd") == "ask" and m["text"] == "Top news right now, 5 short items." for m in daemon_in)))
+        msg(OWNER, "/news ai chips")
+        check("with arguments the template changes", await wait(lambda: any(
+            m.get("cmd") == "ask" and m["text"] == "Top news right now about ai chips, 5 short items." for m in daemon_in)))
+        msg(OWNER, "/define")
+        check("a command missing its argument explains itself", await wait(lambda: any(t.startswith("Usage:") for t in texts(OWNER))))
+        msg(OWNER, "/nonsense")
+        check("an unknown command says so", await wait(lambda: any("don't know that one" in t for t in texts(OWNER))))
+        msg(OWNER, "/get ~/.ssh/id_rsa")
+        check("/get refuses keys and credentials", await wait(lambda: any("never keys or credentials" in t for t in texts(OWNER))))
+        keep = Path.home() / ".cache" / "martin-tg-test.txt"
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        keep.write_text("hello")
+        n_docs = len([1 for m, _ in uploads if m == "sendDocument"])
+        msg(OWNER, f"/get {keep}")
+        check("/get sends a file from the home folder", await wait(lambda: len([1 for m, _ in uploads if m == "sendDocument"]) > n_docs))
+        keep.unlink()
+        msg(OWNER, "/get /etc/passwd")
+        check("/get stays inside the home folder", await wait(lambda: sum("home folder" in t for t in texts(OWNER)) >= 1))
+        files["PHOTO1"] = b"\xff\xd8\xff" + b"1" * 200
+        msg(OWNER, photo=[{"file_id": "PHOTOSMALL", "width": 10}, {"file_id": "PHOTO1", "width": 800}], caption="what is this?")
+        check("a photo is saved on the laptop and handed to the brain", await wait(lambda: any(
+            m.get("cmd") == "ask" and "saved at" in m["text"] and "what is this?" in m["text"] for m in daemon_in)))
+        check("the saved photo exists", any(p.read_bytes().startswith(b"\xff\xd8\xff") for p in (TMP / "shots").glob("*")))
+        sent_n = len(daemon_in)
+
+        # 7d. quick wins: brain controls, ADHD tools, voice, webhook, reactions
+        TC.INBOX, TC.PARKED, TC.WINS, TC.GOAL = TMP / "inbox.md", TMP / "parked.md", TMP / "wins.md", TMP / "goal.md"
+        msg(OWNER, "/think high")
+        check("/think sets the effort on the daemon", await wait(lambda: any(
+            m.get("cmd") == "set" and m.get("key") == "effort" and m.get("value") == "high" for m in daemon_in)))
+        msg(OWNER, "/model opus")
+        check("/model sets the model on the daemon", await wait(lambda: any(
+            m.get("cmd") == "set" and m.get("key") == "model" and m.get("value") == "opus" for m in daemon_in)))
+        msg(OWNER, "/model gpt9")
+        check("/model refuses unknown names", await wait(lambda: any(t.startswith("Usage: /model") for t in texts(OWNER))))
+        msg(OWNER, "/fast off")
+        check("/fast turns the quick lane off", await wait(lambda: any(
+            m.get("cmd") == "set" and m.get("key") == "fast_lane" and m.get("value") is False for m in daemon_in)))
+        msg(OWNER, "/dump call the bank, idea for intake")
+        check("/dump captures instantly", await wait(lambda: TC.INBOX.exists() and "call the bank" in TC.INBOX.read_text()))
+        msg(OWNER, "/park voice orders for Horus")
+        check("/park keeps the tangent safe", await wait(lambda: TC.PARKED.exists() and "voice orders" in TC.PARKED.read_text()))
+        msg(OWNER, "/win sent the invoice")
+        check("/win logs and celebrates", await wait(lambda: any("1 today" in t for t in texts(OWNER))))
+        msg(OWNER, "/goal ship the intake fix")
+        check("/goal stores the one goal", await wait(lambda: TC.GOAL.exists() and "intake fix" in TC.GOAL.read_text()))
+        msg(OWNER, "/bd 12 the report")
+        def _n_rem():
+            with T.store() as _d2:
+                return len(_d2.get("reminders", []))
+        check("body doubling schedules check-ins", await wait(lambda: _n_rem() >= 3))
+        msg(OWNER, "/now")
+        check("/now asks the brain for ONE thing", await wait(lambda: any(m.get("cmd") == "ask" and "one thing I should do right now" in m["text"] for m in daemon_in)))
+        msg(OWNER, "/begin the invoice email")
+        check("/begin asks for the smallest first step", await wait(lambda: any(m.get("cmd") == "ask" and "smallest first step" in m["text"] for m in daemon_in)))
+        msg(OWNER, "/voice on")
+        check("/voice on is remembered", await wait(lambda: any("Voice replies on" in t for t in texts(OWNER))))
+        with T.store() as _d:
+            check("the voice setting is persisted", _d.get("settings", {}).get("voice") is True)
+        n_voice = len([1 for m_, _ in uploads if m_ == "sendVoice"])
+        bridge.synth_ogg = lambda text: str(png)                       # no real TTS in the test
+        await conns[-1].send(json.dumps({"type": "chat_reply", "text": "Done. Two meetings.", "chat": "telegram"}))
+        check("with /voice on, an answer also arrives as a voice note", await wait(lambda: len([1 for m_, _ in uploads if m_ == "sendVoice"]) > n_voice))
+        msg(OWNER, "/voice off")
+        check("a typed message gets an eyes reaction, an answer a thumbs-up", await wait(lambda: any(
+            n == "setMessageReaction" and p_["reaction"][0]["emoji"] == "\U0001F44D" for n, p_ in calls)) and any(
+            n == "setMessageReaction" and p_["reaction"][0]["emoji"] == "\U0001F440" for n, p_ in calls))
+        # webhook
+        hook_task = asyncio.create_task(T.hook_server(bridge))
+        await asyncio.sleep(0.5)
+        import urllib.request as _ur, urllib.error as _ue
+        def _hit(path, body=None, token=None):
+            rq = _ur.Request(f"http://127.0.0.1:{T.HOOK_PORT}{path}", data=json.dumps(body).encode() if body is not None else None,
+                             headers={"Authorization": f"Bearer {token}"} if token else {})
+            try:
+                return _ur.urlopen(rq, timeout=5).status
+            except _ue.HTTPError as e:
+                return e.code
+        tok = T.hook_token()
+        check("the webhook refuses a missing or wrong token", await asyncio.to_thread(_hit, "/hooks/notify", {"body": "x"}) == 401
+              and await asyncio.to_thread(_hit, "/hooks/notify", {"body": "x"}, "nope") == 401)
+        check("a webhook notify reaches Telegram", await asyncio.to_thread(_hit, "/hooks/notify", {"title": "Deploy failed", "body": "horusrepair main", "urgency": "urgent"}, tok) == 200
+              and await wait(lambda: any("Heads up: Deploy failed" in t and "horusrepair main" in t for t in texts(OWNER))))
+        check("a webhook ask goes to the brain", await asyncio.to_thread(_hit, "/hooks/ask", {"text": "summarize the failing deploy"}, tok) == 202
+              and await wait(lambda: any(m.get("cmd") == "ask" and m["text"] == "summarize the failing deploy" and m.get("untrusted") for m in daemon_in)))
+        hook_task.cancel()
+        # doctor
+        from martin import doctor as _doc
+        check("doctor produces a readable report", "daemon" in _doc.text() or "Telegram" in _doc.text())
 
         # 8. groups and commands
         n_before = len([m for m in daemon_in if m.get("cmd") == "ask"])

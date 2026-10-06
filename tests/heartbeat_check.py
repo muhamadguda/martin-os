@@ -37,7 +37,7 @@ class FakeJobs:
     def __init__(self):
         self.jobs, self.started = {}, []
 
-    def start(self, title, instructions, kind="job", model=None, effort=None, watch=None):
+    def start(self, title, instructions, kind="job", model=None, effort=None, watch=None, connectors=False):
         j = {"id": f"job{len(self.started)}", "title": title, "kind": kind, "watch": watch}
         self.started.append(j)
         return j
@@ -286,6 +286,32 @@ check("presence: on a call in a meeting", m.attention.presence()["status"] == "c
 m.focus.win = None
 m.last_talk = 0.0
 check("presence: away when you have not been around", m.attention.presence()["status"] == "away")
+
+# ---- the nightly dream: once a day, only when it is time and he is away ----
+m.cfg["dream_at"] = "00:00"
+m.jobs.started.clear()
+hb.state.pop("dream_day", None)
+m.last_talk = 0.0
+hb.maybe_dream()
+check("the dream job starts once the slot has passed", [j["title"] for j in m.jobs.started] == ["Dream: tidy memory"])
+hb.maybe_dream()
+check("and only once a day", len(m.jobs.started) == 1)
+m.cfg["dream"] = False; hb.state.pop("dream_day", None); hb.maybe_dream()
+check("it can be switched off", len(m.jobs.started) == 1)
+m.cfg["dream"] = True
+hb.state["dream_day"] = "1999-01-01"; m.last_talk = time.time(); m.cfg["quiet_hours"] = "23:00-23:01"; m.is_locked = False
+hb.maybe_dream()
+check("it waits while he is around and it is not the night", len(m.jobs.started) == 1)
+m.cfg["quiet_hours"] = "23:00-07:00"; m.last_talk = 0.0
+
+# ---- the user's week: sleep, shift, wind-down, weekend ----
+m.cfg.update(quiet_hours="02:30-13:30", shift="16:00-01:00", shift_days="mon,tue,wed,thu,fri", social_hours="01:00-02:00")
+def _shift(y, mo, d, h, mi): return m.attention.on_shift(_dt(y, mo, d, h, mi))
+check("on shift weekday evening, off just before it", _shift(2026, 10, 6, 17, 0) and not _shift(2026, 10, 6, 15, 59))
+check("a shift runs past midnight and ends at 01:00", _shift(2026, 10, 7, 0, 30) and not _shift(2026, 10, 7, 1, 0))
+check("Friday's shift ends early Saturday; no shift Saturday evening or on the weekend's nights",
+      _shift(2026, 10, 10, 0, 30) and not _shift(2026, 10, 10, 17, 0) and not _shift(2026, 10, 11, 0, 30) and not _shift(2026, 10, 12, 0, 30))
+m.cfg.pop("shift"); m.cfg.pop("social_hours"); m.cfg["quiet_hours"] = "23:00-07:00"
 
 # ---- the read-only check gate (cli.py gate-hook under MARTIN_CHECK) ----
 def gate(tool, inp, check_dir):

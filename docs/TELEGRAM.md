@@ -25,6 +25,22 @@ Opt-in; nothing runs until you give it a bot token and pair.
   answer only when the screen is unlocked.
 - Commands: /status /stop /quiet [minutes] /engaged /help.
 
+## Commands (166)
+Type `/` in the chat for the menu, `/commands` for all of them, `/help` for the short guide. Highlights:
+- **Focus (ADHD-friendly):** `/now` the ONE thing to do, `/begin <task>` smallest first step, `/unstuck <what>`, `/breakdown <task>`,
+  `/dump <anything>` instant capture, `/park <tangent>`, `/bd 25 <task>` body-double check-ins, `/win <what>`, `/break`, `/goal <text>`.
+- **Machine (instant, free):** `/sys /battery /temp /mem /disk /top /net /updates /shot /vol 40 /lock /get <file> /clip /open <url>`.
+- **MARTIN:** `/think high`, `/model opus`, `/fast off`, `/usage`, `/doctor`, `/voice on`, `/jobs`, `/watches`, `/loop 30m <task>`, `/quiet 90`, `/brain codex`.
+- **Time:** `/remind in 20m tea`, `/timer 25`, `/pomodoro`, `/note`, `/todo`, `/todos`.
+- **Know / Build / Write / Think / Learn / Fun:** `/news`, `/weather`, `/fx`, `/define`, `/translate`, `/code`, `/email`, `/startup`, `/decide`, `/course`, `/roast`...
+Plain phrasing works too: "how's the battery?" or "what's eating my cpu?" runs the free command with no model (commandmatch.py:
+regexes first, embeddings second, strict guards). Photos and files you send are saved on the laptop and handed to the brain.
+Replies get a 👀 when seen and a 👍 when answered; `/voice on` adds voice notes.
+
+## Webhooks
+`martin hook notify "Deploy failed" --title Vercel --urgent` or `martin hook ask "summarize the failing deploy"`.
+HTTP: `POST http://127.0.0.1:47802/hooks/notify|ask` with `Authorization: Bearer $(martin hook token)`. Local only; expose it with your own tunnel.
+
 ## Status: how he looks from your phone
 Telegram bots can't show a real "online" dot, so MARTIN shows his status three ways:
 - A **pinned status card** at the top of your chat, edited in place (silently) whenever it changes and

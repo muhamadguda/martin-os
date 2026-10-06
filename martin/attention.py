@@ -31,7 +31,7 @@ import json
 import re
 import subprocess
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 STATE = Path.home() / "Martin" / "memory" / "attention.json"
@@ -63,6 +63,13 @@ def _hours(text: str):
     for a, b in re.findall(r"(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})", text or ""):
         return a, b
     return "23:00", "07:00"
+
+
+_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def _in_window(now: str, a: str, b: str) -> bool:
+    return (a <= now or now < b) if a > b else (a <= now < b)
 
 
 class Attention:
@@ -135,7 +142,7 @@ class Attention:
 
     # ---- context: what the user is in the middle of ----
     def context(self, playing: bool = False) -> dict:
-        c = {"locked": self.m.locked(), "night": self._night(), "meeting": False, "video": False,
+        c = {"locked": self.m.locked(), "night": self._night(), "shift": self.on_shift(), "meeting": False, "video": False,
              "fullscreen": False, "playing": False, "app": ""}
         w = None
         try:
@@ -152,9 +159,37 @@ class Attention:
         return c
 
     def _night(self) -> bool:
+        """Sleeping (config quiet_hours: your sleep, e.g. "02:30-13:30")."""
         a, b = _hours(str(self.m.cfg.get("quiet_hours", "23:00-07:00")))
-        now = datetime.now().strftime("%H:%M")
-        return (a <= now or now < b) if a > b else (a <= now < b)
+        return _in_window(datetime.now().strftime("%H:%M"), a, b)
+
+    def on_shift(self, when: datetime | None = None) -> bool:
+        """At work: config shift = "16:00-01:00" on shift_days ("mon,tue,wed,thu,fri"). A shift that runs past
+        midnight belongs to the day it started, so Friday's shift ends early Saturday."""
+        shift = str(self.m.cfg.get("shift", ""))
+        if not shift:
+            return False
+        a, b = _hours(shift)
+        when = when or datetime.now()
+        hhmm = when.strftime("%H:%M")
+        if not _in_window(hhmm, a, b):
+            return False
+        started = when - timedelta(days=1) if (a > b and hhmm < b) else when
+        days = [d.strip()[:3].lower() for d in str(self.m.cfg.get("shift_days", "mon,tue,wed,thu,fri")).split(",")]
+        return _DAYS[started.weekday()] in days
+
+    def social(self) -> bool:
+        """The wind-down hour after work (config social_hours = "01:00-02:00"), when you may be out with friends."""
+        s = str(self.m.cfg.get("social_hours", ""))
+        if not s:
+            return False
+        a, b = _hours(s)
+        return _in_window(datetime.now().strftime("%H:%M"), a, b)
+
+    def chat_quiet(self, urgency: str) -> bool:
+        """Should a Telegram ping arrive without a sound? Anything that is not urgent, while you sleep, work
+        or are winding down."""
+        return urgency != "urgent" and (self._night() or self.on_shift() or self.social())
 
     # ---- the follow-up window ----
     def classify(self, heard: str, reply: str, route: str, options: bool = False) -> str:
@@ -254,7 +289,7 @@ class Attention:
             return "show" if urgency == "urgent" else "hold"
         if urgency == "low":
             return "show"
-        if ctx["night"] or ctx["video"] or (ctx["playing"] and urgency == "normal" and not self.recently_talked()):
+        if ctx["night"] or ctx["shift"] or ctx["video"] or (ctx["playing"] and urgency == "normal" and not self.recently_talked()):
             return "show" if urgency == "normal" else "speak"
         return "speak"
 
@@ -273,6 +308,9 @@ class Attention:
         if mode == "quiet":
             until = datetime.fromtimestamp(self.until).strftime("%H:%M") if self.until else ""
             return {"status": "busy", "detail": "Quiet mode" + (f" until {until}" if until else "") + ", urgent only"}
+        if ctx["shift"] and not jobs:
+            b = _hours(str(self.m.cfg.get("shift", "")))[1]
+            return {"status": "work", "detail": f"On shift until {b}. Only urgent things get through"}
         if jobs:
             n = len(jobs)
             return {"status": "working", "detail": f"Working on {n} task{'s' if n != 1 else ''}" + (f" ({where})" if away else "")}

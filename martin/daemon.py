@@ -91,6 +91,7 @@ DEFAULTS = {
     # System 1: a small local decision model (Laya, martin-decision.service). It only ever acts when it is
     # very sure and otherwise MARTIN does what he did before; `martin decision stats` shows what it saved.
     "decision": True,
+    "command_match": True,         # "how's the battery?" runs a free local command instead of asking a model
     "chat_push": True,             # MARTIN may message you on Telegram on his own
     "chat_push_always": True,      # ...also when you are at the laptop (False: only when away, locked or urgent)
     "chat_when_locked": True,      # chat requests are answered while the screen is locked
@@ -2005,7 +2006,10 @@ class Martin:
             switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
                 text = self._pending_choice
-            local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text) or (decided_intent(text) if self.cfg.get("decision", True) else None))
+            local = None if (switched or shown) else (
+                self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text)
+                or (decided_intent(text) if self.cfg.get("decision", True) else None)
+                or self.command_intent(text, source))
             label = None if (switched or local or shown) else fast_path(text)
             clip = None if (switched or local or label or shown) else self.clip.about(text)
             if untrusted or (clip and clip.get("ask")):
@@ -2213,6 +2217,30 @@ class Martin:
         ok = self.chat_confirms.pop(cid, {}).get("ok", False)
         return bool(ok and ev.is_set())
 
+    def command_intent(self, text: str, source: str = "") -> str | None:
+        """"how's the battery?", "what's eating the CPU", "am I online": a free local command answers it, no model
+        (commandmatch.py: example phrasings + guards; telegram_commands.py has the commands)."""
+        if not self.cfg.get("command_match", True):
+            return None
+        try:
+            from martin import commandmatch as CM, telegram_commands as TC
+            hit = CM.match(text)
+            if not hit:
+                return None
+            name, score, margin = hit
+            cmd = TC.lookup(name)
+            res = TC.handler(cmd.spec)("") if cmd and cmd.kind == "local" else None
+            if not isinstance(res, str) or not res.strip():
+                return None
+            log({"event": "command-match", "cmd": name, "score": round(score, 2), "margin": round(margin, 2), "source": source})
+            decision.record("command", cmd=name, score=round(score, 2), saved_tokens=decision.TOKENS_PER_QUICK_CALL + 800)
+            if source == "voice":                      # spoken: a few plain lines, not a card
+                res = " ".join(l.strip() for l in res.splitlines()[:3] if l.strip())
+            return res
+        except Exception as e:
+            print("command match:", repr(e), flush=True)
+            return None
+
     def push_presence(self, force: bool = False):
         """Tell chat bridges how MARTIN looks right now (online / working / call / busy / away), when it changes."""
         if not self.chat_clients:
@@ -2231,7 +2259,8 @@ class Martin:
         """MARTIN reaches out on his own to the paired chat (the user is away, or it can't wait)."""
         if not self.chat_clients or not self.cfg.get("chat_push", True):
             return False
-        self.push({"type": "chat_push", "title": title, "body": body, "urgency": urgency, "actions": actions or []})
+        self.push({"type": "chat_push", "title": title, "body": body, "urgency": urgency, "actions": actions or [],
+                   "quiet": self.attention.chat_quiet(urgency)})
         log({"event": "chat-push", "title": title[:80], "urgency": urgency})
         return True
 
@@ -2897,6 +2926,21 @@ class Martin:
                     self.cfg["presence"] = cmd["value"]
                     save_setting("presence", cmd["value"])
                     self.push()
+                elif c == "set" and cmd.get("key") in ("model", "effort", "fast_lane", "command_match", "decision", "chat_push",
+                                                       "chat_push_always", "chat_when_locked"):
+                    k, v = cmd["key"], cmd.get("value")
+                    ok = ((k == "model" and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9.\-\[\]]{3,40}", v))
+                          or (k == "effort" and v in ("low", "medium", "high", "xhigh", "max"))
+                          or (k not in ("model", "effort") and isinstance(v, bool)))
+                    if ok:
+                        self.cfg[k] = v
+                        save_setting(k, v)
+                        if k in ("model", "effort"):
+                            try:
+                                self.brain.reset()          # the warm session restarts on the next ask with the new setting
+                            except Exception as e:
+                                print("set:", repr(e), flush=True)
+                        self.push()
                 elif c == "set" and cmd.get("key") in ("wake_word", "clap_wake", "immersive", "chime", "notify"):
                     self.cfg[cmd["key"]] = bool(cmd.get("value"))
                     save_setting(cmd["key"], self.cfg[cmd["key"]])
