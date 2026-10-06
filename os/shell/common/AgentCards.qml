@@ -27,6 +27,16 @@ Column {
             expire.restart()
         }
     }
+    Connections {
+        target: Notifs
+        function onLatestChanged() {
+            const e = Notifs.latest
+            if (!e) return
+            ac.shown = ac.shown.concat([e]).slice(-3)
+            ac.shell.sound("focus")
+            expire.restart()
+        }
+    }
     Timer { id: expire; interval: 7000; onTriggered: { ac.shown = ac.shown.slice(1); if (ac.shown.length) restart() } }
 
     Repeater {
@@ -45,8 +55,9 @@ Column {
             title: modelData.title
             body: modelData.body
             tone: modelData.kind === "fail" ? Theme.neg : modelData.kind === "alert" ? Theme.accent2 : modelData.kind === "done" ? Theme.pos : Theme.accent
-            glyph: modelData.kind === "done" ? "\u{F012C}" : modelData.kind === "made" ? "\u{F0219}" : modelData.kind === "alert" ? "\u{F009A}" : modelData.kind === "fail" ? "\u{F0159}" : "\u{F0E1E}"
-            actions: modelData.kind === "made" ? [["Open", () => Brain.showArtifact(modelData.ref)]] : []
+            glyph: modelData.kind === "notify" ? "\u{F009A}" : modelData.kind === "done" ? "\u{F012C}" : modelData.kind === "made" ? "\u{F0219}" : modelData.kind === "alert" ? "\u{F009A}" : modelData.kind === "fail" ? "\u{F0159}" : "\u{F0E1E}"
+            actions: modelData.kind === "made" ? [["Open", () => Brain.showArtifact(modelData.ref)]]
+                   : modelData.kind === "notify" && modelData.notif ? modelData.notif.actions.slice(0, 2).map(a => [a.text, () => a.invoke()]) : []
         }
     }
 

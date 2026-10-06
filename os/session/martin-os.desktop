@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=MARTIN OS
+Comment=The agentic OS: intent, missions, and MARTIN (Hyprland engine + MARTIN shell)
+Exec=/home/guda/src/martin/os/bin/martin-os-session
+Type=Application
+DesktopNames=MARTIN;Hyprland

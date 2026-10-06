@@ -1,0 +1,5 @@
+[Unit]
+Description=MARTIN OS session (pulls in graphical-session.target for MARTIN's services)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target

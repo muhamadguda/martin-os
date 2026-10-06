@@ -1,0 +1,11 @@
+#!/bin/sh
+# MARTIN OS session entry (picked at the login screen). Hyprland is only the engine;
+# the experience is MARTIN's shell (os/shell). Plasma stays installed as a separate session.
+export MARTIN_OS_SESSION=1
+export XDG_CURRENT_DESKTOP=MARTIN:Hyprland
+export XDG_SESSION_DESKTOP=martin
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORMTHEME=kde
+export QT_STYLE_OVERRIDE=kvantum
+export MOZ_ENABLE_WAYLAND=1
+exec start-hyprland -- -c "$HOME/src/martin/os/hypr/hyprland.conf"
