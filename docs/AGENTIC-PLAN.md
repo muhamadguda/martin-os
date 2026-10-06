@@ -45,7 +45,27 @@ checks (Island under KWin, Magic Lamp, titlebar glow, Chromium), stronger safety
 (per-job permission scopes, a visible audit of what each job touched), KRunner inline answers,
 Arabic ASR.
 
-## CHECKPOINT 2026-10-06 (paused by the user; resume here)
+## CHECKPOINT 2026-10-06 18:15 — MARTIN OS visual pass (paused by the user; resume here first)
+
+Done (on `martin-os`): b3e7afb Codex's seven-realm redesign verified and committed; d4ff4b4 audit
+fixes (picker, scrims, guide, Halo width, XDG warning); 38101b1 Observatory native sheets
+(os/shell/realms/Sky.qml via shell.realmSheet: Chart / Orbits / Atmosphere); 540101e corners
+(threads, mission, Now hide in screen corners, hover reveals). Audit captures:
+~/diagnostics/martin-visual-audit (sheets/, sky/, corners/).
+
+Next, in order:
+1. Realm-matched clipboard manager + screenshot tool (user request), Observatory first.
+   martin/clipwatch.py (daemon clipboard watcher) already exists; reuse it.
+2. Native sheets for the other six realms (Atlas, Tide, Vanguard, Monolith, Solace, Halo),
+   one by one, following Sky.qml; then per-realm lock screens.
+3. Port os/hypr/hyprland.conf + identity/themes/*/hypr/theme.conf (forge/hypr.py) to Lua
+   before Hyprland 0.57 drops .conf.
+4. RustDesk remote access: blocked by the auto-mode classifier; waits for the user's decision
+   (Wayland/Hyprland likely needs a share prompt per connection).
+Manual checks still the user's: physical Alt+Tab, fresh SDDM login, real unlock.
+Ping the user on Telegram after each subtask: `martin hook notify "2-3 lines" --title "..."`.
+
+## CHECKPOINT 2026-10-06 morning (earlier; see the newer checkpoint above)
 Everything below is committed on `martin-os` (last: 566f79b) and live, except the items under "Next".
 Built and live today: voice speedups (early end of turn, phrase-by-phrase transcription, CPU priority), local decision model (narrow),
 Telegram bridge (166 commands, presence card, streaming replies, voice notes, files, groups via /here, webhooks, the call = escalating
