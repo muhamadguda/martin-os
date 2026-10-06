@@ -23,7 +23,7 @@ from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="martin-tg-"))
 PORT_API, PORT_WS = 47951, 47952
-os.environ.update(MARTIN_TELEGRAM_HOME=str(TMP), MARTIN_TELEGRAM_API=f"http://127.0.0.1:{PORT_API}",
+os.environ.update(MARTIN_HOOK_PORT="47953", MARTIN_TELEGRAM_HOME=str(TMP), MARTIN_TELEGRAM_API=f"http://127.0.0.1:{PORT_API}",
                   MARTIN_DAEMON_WS=f"ws://127.0.0.1:{PORT_WS}")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from martin import telegram_bridge as T  # noqa: E402
