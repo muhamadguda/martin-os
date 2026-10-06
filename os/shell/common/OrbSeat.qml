@@ -10,6 +10,10 @@ MouseArea {
     signal talk()
     width: size; height: size
     hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    Accessible.role: Accessible.Button
+    Accessible.name: "Martin: ask, open apps, or arrange your space"
+    Accessible.onPressAction: activated()
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
     onClicked: m => m.button === Qt.MiddleButton ? seat.talk() : seat.activated()
     readonly property color tint: Brain.state === "thinking" ? Theme.accent2 : Theme.accent
@@ -25,12 +29,13 @@ MouseArea {
     Rectangle {
         anchors.fill: parent
         radius: Theme.id === "vanguard" ? 3 : width / 2
-        color: Theme.id === "solace" ? "#1f1915" : Qt.rgba(0.02, 0.03, 0.07, 0.92)
+        color: Theme.view
         border.width: 1
-        border.color: Brain.live ? seat.tint : seat.containsMouse ? Theme.a(Theme.accent, 0.7) : Qt.rgba(1, 1, 1, 0.14)
+        border.color: Brain.live ? seat.tint : seat.containsMouse ? Theme.a(Theme.accent, 0.7) : Theme.a(Theme.line, 0.14)
         Behavior on border.color { ColorAnimation { duration: Theme.base } }
     }
     Orb {
+        themeColors: Theme.c
         anchors.centerIn: parent
         width: seat.size * 1.16; height: width
         mode: Brain.online ? Brain.link.state : "idle"

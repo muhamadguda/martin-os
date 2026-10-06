@@ -8,7 +8,9 @@ import Quickshell.Services.Notifications
 Singleton {
     id: ns
     property var latest: null
-    NotificationServer {
+    LazyLoader {
+        active:Quickshell.env("MARTIN_OS_TEST")!=="1"
+        NotificationServer {
         id: server
         keepOnReload: false
         actionsSupported: true
@@ -18,6 +20,7 @@ Singleton {
             n.tracked = true
             ns.latest = { ts: new Date().toISOString(), kind: "notify", title: (n.appName ? n.appName + " · " : "") + n.summary,
                           body: n.body || "", ref: "", notif: n }
+        }
         }
     }
 }

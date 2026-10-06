@@ -358,6 +358,7 @@ Window {
     // centre stage; on the way out it lands back in the widget before we hide.
     Orb {
         id: orb
+        themeColors: link.realmColors
         readonly property real dx: win.dock ? win.dock.x : stage.x
         readonly property real dy: win.dock ? win.dock.y : stage.y
         readonly property real dw: win.dock ? win.dock.w : stage.width

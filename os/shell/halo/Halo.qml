@@ -12,10 +12,8 @@
     Shape changes are springs (lightly underdamped), so it moves like one living object.
 */
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Widgets
 import ".."
 import "../common"
 import "../services"
@@ -44,7 +42,7 @@ PanelWindow {
     readonly property string mode: intent ? "intent" : live ? "live" : "rest"
 
     // ---------------- size per mode ----------------
-    readonly property real targetW: mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 40)
+    readonly property real targetW: mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 76)
     readonly property real targetH: mode === "intent" ? (q ? Math.min(560, restH + 22 + results.contentHeight + (results.count ? 14 : 0)) : restH + brief.implicitHeight + 34)
                                   : mode === "live" ? Math.min(300, restH + 26 + liveText.paintedHeight + 18) : restH
     Item {
@@ -86,7 +84,7 @@ PanelWindow {
                 id: seat
                 x: 7; anchors.verticalCenter: parent.verticalCenter
                 size: 40
-                onActivated: win.intent ? win.closeIntent() : win.openIntent()
+                onActivated:win.shell.openIntent()
                 onTalk: Brain.listen()
             }
             // rest: his sentence
@@ -176,7 +174,7 @@ PanelWindow {
                     font: field.font; color: Theme.faint
                 }
                 Keys.onPressed: e => {
-                    if (e.key === Qt.Key_Escape) { if (field.text) field.text = ""; else win.closeIntent(); e.accepted = true }
+                    if (e.key === Qt.Key_Escape) { win.closeIntent(); e.accepted = true }
                     else if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier))) { results.decrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) { results.incrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { win.run(results.currentIndex); e.accepted = true }
@@ -268,14 +266,8 @@ PanelWindow {
     readonly property string q: field.text.trim()
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
-    readonly property var commands: [
-        { kind: "cmd", title: "Lock", sub: "Lock the screen", glyph: "\u{F033E}", run: () => win.shell.lock() },
-        { kind: "cmd", title: "Quiet mode", sub: "Martin won't speak up for an hour", glyph: "\u{F075F}", run: () => Brain.setMode("quiet") },
-        { kind: "cmd", title: "Listening mode", sub: "Keep listening after each reply", glyph: "\u{F036C}", run: () => Brain.setMode("engaged") },
-        { kind: "cmd", title: "Change experience", sub: "Halo · Monolith · Solace · Vanguard", glyph: "\u{F0E09}", run: () => win.shell.openPicker() },
-        { kind: "cmd", title: "Missions", sub: "See every mission", glyph: "\u{F0570}", run: () => win.shell.openMissions() },
-        { kind: "cmd", title: "Sleep", sub: "Suspend", glyph: "\u{F0904}", run: () => Quickshell.execDetached(["systemctl", "suspend"]) },
-        { kind: "cmd", title: "Log out", sub: "End the session", glyph: "\u{F0425}", run: () => Quickshell.execDetached(["hyprctl", "dispatch", "exit"]) }]
+    IntentModel { id:sharedIntent; shell:win.shell }
+    readonly property var commands:sharedIntent.commands
     readonly property var items: {
         const out = []
         if (!q) {

@@ -12,18 +12,26 @@ QtObject {
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
     readonly property var commands: [
+        { kind: "cmd", title: "Open apps", sub: "Find an app and open it", run: () => im.shell.openApps() },
+        { kind: "cmd", title: "Your space", sub: "Help, files, and power actions", run: () => im.shell.openExplore() },
+        { kind: "cmd", title: "Your open windows", sub: "See, return, or move apps between missions", run: () => im.shell.openWindows() },
+        { kind: "cmd", title: "Getting started", sub: "A short guide to your space", run: () => im.shell.openGuide() },
         { kind: "cmd", title: "Lock", sub: "Lock the screen", glyph: "\u{F033E}", run: () => im.shell.lock() },
         { kind: "cmd", title: "Quiet mode", sub: "Martin won't speak up", glyph: "\u{F075F}", run: () => Brain.setMode("quiet") },
         { kind: "cmd", title: "Listening mode", sub: "Keep listening after each reply", glyph: "\u{F036C}", run: () => Brain.setMode("engaged") },
         { kind: "cmd", title: "Auto mode", sub: "Martin decides when to listen", glyph: "\u{F0E09}", run: () => Brain.setMode("auto") },
-        { kind: "cmd", title: "Change realm", sub: "Halo · Monolith · Solace · Vanguard", glyph: "\u{F0E09}", run: () => im.shell.openPicker() },
+        { kind: "cmd", title: "Change realm", sub: "Seven ways to inhabit your work", glyph: "\u{F0E09}", run: () => im.shell.openPicker() },
         { kind: "cmd", title: "Missions", sub: "See every mission", glyph: "\u{F0570}", run: () => im.shell.openMissions() },
-        { kind: "cmd", title: "Now", sub: "Today, what's next, controls", glyph: "\u{F0954}", run: () => im.shell.openNow() },
-        { kind: "cmd", title: "Sleep", sub: "Suspend", glyph: "\u{F0904}", run: () => Quickshell.execDetached(["systemctl", "suspend"]) },
-        { kind: "cmd", title: "Log out", sub: "End the session", glyph: "\u{F0425}", run: () => Quickshell.execDetached(["hyprctl", "dispatch", "exit"]) }]
+        { kind: "cmd", title: "Connections & controls", sub: "Wi-Fi, Bluetooth, network, sound, brightness, battery", glyph: "\u{F0954}", run: () => im.shell.openControls() },
+        { kind: "cmd", title: "Sleep", sub: "Lock and put the computer to sleep", glyph: "\u{F0904}", run: () => im.shell.sleep() },
+        { kind: "cmd", title: "Log out", sub: "Save your work, then leave your space", glyph: "\u{F0425}", run: () => im.shell.openExplore() },
+        { kind: "cmd", title: "Wi-Fi", sub:"Wireless networks", run:()=>im.shell.openControls() },
+        { kind: "cmd", title: "Bluetooth", sub:"Pair and connect devices", run:()=>im.shell.openControls() },
+        { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() }]
+    readonly property var paths: [commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]
     readonly property var items: {
         const out = []
-        if (!q) return out
+        if (!q) return paths
         const ql = q.toLowerCase()
         const apps = Apps.search(q)
         const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)

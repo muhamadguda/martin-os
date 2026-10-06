@@ -11,7 +11,6 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Widgets
 import ".."
 import "../common"
 import "../services"
@@ -101,7 +100,7 @@ Scope {
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "martin-corner"
-        OrbSeat { id: seat; anchors.centerIn: parent; size: 38; onActivated: letter.toggle(); onTalk: Brain.listen() }
+        OrbSeat { id: seat; anchors.centerIn: parent; size: 38; onActivated:calm.shell.openIntent(); onTalk: Brain.listen() }
         Timer {
             interval: 3000; running: true; repeat: true; triggeredOnStart: true
             onTriggered: Brain.link.reportAnchor({ kind: "panel", x: 16 + 5, y: corner.screen.height - 16 - 48 + 5, w: 38,
@@ -150,5 +149,6 @@ Scope {
 
     // ---------------- a letter to him ----------------
     Letter { id: letter; screen: calm.screen; shell: calm.shell }
+    function closeIntent() { letter.open = false }
     function openIntent() { letter.toggle() }
 }

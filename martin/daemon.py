@@ -1605,7 +1605,9 @@ class Martin:
 
     # ---- broadcasting (thread-safe) ----
     def snapshot(self):
+        from martin.realm import palette
         return {"type": "state", "remoteSafe": True, "remoteLocked": self.locked(), "state": self.state, "level": round(self.level, 3), "heard": self.heard,
+                "realmColors": palette(),
                 "partial": self.partial, "reply": self.reply, "activity": self.activity,
                 "wake": bool(self.cfg["wake_word"]), "claps": bool(self.cfg["clap_wake"]), "immersive": bool(self.cfg["immersive"]),
                 "presence": self.presence, "island": bool(self.islands), "greeting": self.boot_greeting, "lockLines": self.lock_lines, "voiceUnlock": self.voice_unlock_state(), "upcoming": self.upcoming(), "presenceMode": self.cfg.get("presence", "adaptive"), "attention": self.attention_state(), "tasks": self.task_list(), "jobs": self.jobs.list() if hasattr(self, "jobs") else [],
@@ -3382,6 +3384,8 @@ class Martin:
                         self.speak(text)
                         self.set_state("idle")
                     threading.Thread(target=speak, daemon=True).start()
+                elif c == "theme_changed":
+                    self.push()
                 elif c == "status":
                     await ws.send(json.dumps(self.snapshot()))
 

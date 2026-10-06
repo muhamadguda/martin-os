@@ -10,7 +10,7 @@ from .util import out_dir
 HERE = Path(__file__).resolve().parent
 QSB = "/usr/lib/qt6/bin/qsb"
 QML = "/usr/lib/qt6/bin/qml"
-SEEDS = {"halo": 3.0, "monolith": 2.0, "solace": 5.0, "vanguard": 7.0}
+SEEDS = {"halo": 3.0, "monolith": 2.0, "solace": 5.0, "vanguard": 7.0, "atlas": 11.0, "tide": 13.0, "observatory": 17.0}
 
 
 def compile_shader(name, dest):
@@ -37,6 +37,9 @@ def build(t, sizes=((1920, 1080), (3840, 2160))):
     for w, h in sizes:
         render(qsb, img / f"{w}x{h}.png", w, h, SEEDS[t["id"]])
     render(qsb, pkg / "contents" / "screenshot.png", 480, 270, SEEDS[t["id"]])
+    # Shell glass samples a static blur, so it never needs continuous GPU blur.
+    subprocess.run(["magick", str(img / "1920x1080.png"), "-blur", "0x28",
+                    str(out_dir(t, "wallpaper") / "frost.png")], check=True)
     (pkg / "metadata.json").write_text(json.dumps({"KPlugin": {
         "Authors": [{"Name": "MARTIN OS"}], "Id": t["kname"], "License": "CC-BY-SA-4.0",
         "Name": f"MARTIN OS · {t['name']}"}}, indent=2))

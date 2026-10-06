@@ -1,0 +1,27 @@
+[Icon Theme]
+Name=MARTIN OS · Observatory
+Comment=A constellation of things becoming.
+Inherits=breeze-dark,breeze,hicolor
+DisplayDepth=32
+Directories=places/scalable,apps/scalable,devices/scalable
+
+[places/scalable]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Places
+
+[apps/scalable]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Applications
+
+[devices/scalable]
+Size=64
+MinSize=8
+MaxSize=512
+Type=Scalable
+Context=Devices

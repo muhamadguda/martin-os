@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+[[ ${MARTIN_OS_SESSION:-0} == 1 && ${MARTIN_OS_TEST:-0} != 1 ]] || exit 0
+systemctl --user stop martin-os-session.target graphical-session.target
+systemctl --user unset-environment MARTIN_OS_SESSION MARTIN_OS

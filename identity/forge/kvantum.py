@@ -201,7 +201,7 @@ def build_svg(t):
     rm = s["dialog"] if tid != "vanguard" else 5
     rm = min(rm, 12)
     Fm = max(5, rm)
-    mal = {"halo": 0.86, "solace": 0.97, "monolith": 1.0, "vanguard": 0.96}[tid]
+    mal = {"halo": 0.86, "solace": 0.97, "monolith": 1.0, "vanguard": 0.96}.get(tid, m["alpha"])
     k.frame("menu", "normal", Fm, BG if dark else c["surface"], mal, LINE, line_a, r=rm, corners=cham2, spec=spec)
     for st in ("focused", "pressed", "toggled"):
         k.frame("menuitem", st, max(3, min(ri, 7)), wash, 0.22 if not mono else 0.14, None, 0, r=min(ri, 7), left_bar=bar)
@@ -281,7 +281,7 @@ def build_svg(t):
             ch = 4
             shape = f"M0,{ch} L{ch},0 H{S} V{S} H0 Z"
         else:
-            rr = {"halo": 4.5, "solace": 5, "monolith": 0}[tid]
+            rr = {"halo": 4.5, "solace": 5, "monolith": 0}.get(tid, s["check"])
             shape = (f"M{rr},0 H{S - rr} A{rr},{rr} 0 0 1 {S},{rr} V{S - rr} A{rr},{rr} 0 0 1 {S - rr},{S} H{rr} "
                      f"A{rr},{rr} 0 0 1 0,{S - rr} V{rr} A{rr},{rr} 0 0 1 {rr},0 Z") if rr else f"M0,0 H{S} V{S} H0 Z"
         if checked or tri:

@@ -12,7 +12,7 @@ HYPR = {
                  blur=(True, 10, 3, 0.22), shadow=(True, 32, 3, "rgba(03040c88)"), dim=0.0,
                  beziers=["liquid, 0.22, 1, 0.36, 1", "overshoot, 0.34, 1.32, 0.64, 1", "glide, 0.4, 0, 0.2, 1"],
                  anims=["windows, 1, 5, overshoot, popin 88%", "windowsOut, 1, 4, glide, popin 92%", "border, 1, 10, liquid",
-                        "borderangle, 1, 60, liquid, loop", "fade, 1, 5, liquid", "workspaces, 1, 6, liquid, slidefade 18%",
+                        "fade, 1, 5, liquid", "workspaces, 1, 6, liquid, slidefade 18%",
                         "layers, 1, 4, liquid, popin 94%"]),
     "monolith": dict(rounding=0, gaps_in=4, gaps_out=8, border=1,
                      active="rgba(f2f2f2dd)", inactive="rgba(ffffff1c)",
@@ -52,6 +52,15 @@ void main() {
 """
 
 
+from copy import deepcopy
+for realm, source, accent in [("atlas", "halo", "66e3c4"), ("tide", "solace", "176754"), ("observatory", "halo", "d7adff")]:
+    HYPR[realm] = deepcopy(HYPR[source])
+    HYPR[realm]["active"] = "rgba(" + accent + "cc)"
+HYPR["atlas"].update(rounding=12, gaps_out=18, gaps_in=8)
+HYPR["tide"].update(rounding=28, gaps_out=28, gaps_in=12)
+HYPR["observatory"].update(rounding=16, gaps_out=20, gaps_in=8)
+
+
 def build(t):
     h = HYPR[t["id"]]
     d = out_dir(t, "hypr")
@@ -67,6 +76,8 @@ def build(t):
              f"        passes = {max(1, passes)}", f"        vibrancy = {vib}", "        new_optimizations = true", "    }",
              "    shadow {", f"        enabled = {'true' if sh_on else 'false'}", f"        range = {max(1, rng)}",
              f"        render_power = {max(1, power)}", f"        color = {col}", "        offset = 0 8", "    }"]
+    if not h.get("shader"):
+        lines.append("    screen_shader =")
     if h.get("shader"):
         (d / h["shader"]).write_text(CRT)
         lines.append(f"    screen_shader = {d / h['shader']}")

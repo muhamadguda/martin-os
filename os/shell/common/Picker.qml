@@ -15,7 +15,7 @@ Scope {
     property var shell
     property bool open: false
     function toggle() { open = !open; shell.sound(open ? "open" : "close") }
-    readonly property string base: Quickshell.env("HOME") + "/src/martin/identity/themes/"
+    readonly property string base: Theme.root + "/identity/themes/"
     readonly property var realms: [
         { id: "halo", kname: "MartinOS-Halo", how: "Talk. Everything is a conversation.",
           lines: ["One floating halo is the whole interface", "Ask, open, or begin a mission in one line", "Liquid glass; the light rises when he speaks"] },
@@ -24,7 +24,10 @@ Scope {
         { id: "solace", kname: "MartinOS-Solace", how: "Nothing, until it matters.",
           lines: ["A sentence and the time; the rest waits", "Warm paper, serif voice, soft motion", "Protects your focus; counts interruptions"] },
         { id: "vanguard", kname: "MartinOS-Vanguard", how: "Your agents are crew. You give the orders.",
-          lines: ["Crew channels with live telemetry", "Dispatch missions, clear approvals", "Amber phosphor, cut corners, command line"] }]
+          lines: ["Crew channels with live telemetry", "Dispatch missions, clear approvals", "Amber phosphor, cut corners, command line"] },
+        { id:"atlas", kname:"MartinOS-Atlas", how:"Your work has a geography.", lines:["Drag missions into a personal map", "Live apps inside each place", "Cartographic light; teal and brass"] },
+        { id:"tide", kname:"MartinOS-Tide", how:"One intention. Room to breathe.", lines:["A quiet interval for your current goal", "Activity gathers at the shore", "Sea glass, soft horizons, serif type"] },
+        { id:"observatory", kname:"MartinOS-Observatory", how:"A constellation of things becoming.", lines:["Travel between mission stars", "Hover to read their purpose", "Violet night; warm celestial signals"] }]
 
     LazyLoader {
         active: pk.open
@@ -43,7 +46,7 @@ Scope {
             function apply(i) {
                 const r = pk.realms[i]
                 pk.shell.sound("launch")
-                Quickshell.execDetached([Quickshell.env("HOME") + "/src/martin/os/bin/martin-experience", r.id])
+                Quickshell.execDetached([Theme.root + "/os/bin/martin-experience", r.id])
                 pk.open = false
             }
 
@@ -77,19 +80,20 @@ Scope {
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Four realms. Hover to step inside, Enter to move there. Everything changes: the shell, the motion, the light, the sound."
+                        text: "Seven ways to inhabit your work. Click a realm to move there. Your apps stay open."
                         font.family: "Geist"; font.pixelSize: 13
                         color: Qt.rgba(1, 1, 1, 0.72)
                     }
                 }
-                Row {
+                Grid {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    columns:4
                     spacing: 22
                     Repeater {
                         model: pk.realms
                         delegate: Poster {
                             width: Math.min(280, (win.width - 160) / 4)
-                            height: Math.min(420, win.height - 230)
+                            height: Math.min(270, (win.height - 240)/2)
                             realm: modelData
                             idx: index
                             selected: win.sel === index
@@ -107,13 +111,16 @@ Scope {
                     color: Qt.rgba(1, 1, 1, 0.55)
                 }
             }
+            ActionButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20; text: "Close"; onClicked: pk.open=false }
             Item {
                 id: keys
                 focus: true
                 Keys.onPressed: e => {
                     if (e.key === Qt.Key_Escape) pk.open = false
-                    else if (e.key === Qt.Key_Right) { win.sel = (win.sel + 1) % 4; pk.shell.sound("select") }
-                    else if (e.key === Qt.Key_Left) { win.sel = (win.sel + 3) % 4; pk.shell.sound("select") }
+                    else if (e.key === Qt.Key_Right) { win.sel = (win.sel + 1) % pk.realms.length; pk.shell.sound("select") }
+                    else if (e.key === Qt.Key_Left) { win.sel = (win.sel + pk.realms.length-1) % pk.realms.length; pk.shell.sound("select") }
+                    else if (e.key === Qt.Key_Down) win.sel=Math.min(pk.realms.length-1,win.sel+4)
+                    else if (e.key === Qt.Key_Up) win.sel=Math.max(0,win.sel-4)
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) win.apply(win.sel)
                     e.accepted = true
                 }
@@ -174,7 +181,7 @@ Scope {
             // a glimpse of each realm's interface, in its own language
             Loader {
                 anchors.fill: parent
-                sourceComponent: p.realm.id === "halo" ? haloGlimpse : p.realm.id === "monolith" ? monoGlimpse : p.realm.id === "solace" ? solaceGlimpse : vanguardGlimpse
+                sourceComponent: ["atlas","tide","observatory"].indexOf(p.realm.id)>=0 ? newGlimpse : p.realm.id === "halo" ? haloGlimpse : p.realm.id === "monolith" ? monoGlimpse : p.realm.id === "solace" ? solaceGlimpse : vanguardGlimpse
             }
             Column {
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -183,6 +190,8 @@ Scope {
                 Text {
                     text: p.realm.id === "monolith" || p.realm.id === "vanguard" ? (p.tk.name || "").toUpperCase() : p.tk.name || ""
                     font.family: p.ty.display || "Geist"
+                    width: parent.width
+                    fontSizeMode: Text.Fit; minimumPixelSize: 20
                     font.pixelSize: p.realm.id === "monolith" ? 40 : p.realm.id === "vanguard" ? 30 : 34
                     font.weight: p.realm.id === "halo" ? Font.DemiBold : p.realm.id === "monolith" ? Font.Black : Font.Normal
                     font.letterSpacing: p.realm.id === "vanguard" ? 4 : p.realm.id === "halo" ? -0.8 : 0
@@ -223,6 +232,25 @@ Scope {
             Behavior on border.color { ColorAnimation { duration: 200 } }
         }
 
+        Component {
+            id:newGlimpse
+            Canvas {
+                anchors.fill:parent
+                onPaint: {
+                    const g=getContext("2d");g.reset();g.strokeStyle=p.c.accent || "#fff";g.fillStyle=g.strokeStyle;g.lineWidth=1;g.globalAlpha=0.55
+                    if(p.realm.id==="atlas") {
+                        const pts=[[30,40],[110,68],[210,35],[150,100]]
+                        g.beginPath();pts.forEach((a,i)=>i===0 ? g.moveTo(a[0],a[1]) : g.lineTo(a[0],a[1]));g.stroke()
+                        pts.forEach(a=>g.strokeRect(a[0]-12,a[1]-8,24,16))
+                    } else if(p.realm.id==="tide") {
+                        for(let n=0;n<4;n++){g.beginPath();for(let x=0;x<width;x+=4){const y=42+n*14+Math.sin(x/70+n*0.6)*9; x===0 ? g.moveTo(x,y) : g.lineTo(x,y)}g.stroke()}
+                    } else {
+                        const x=width/2,y=64;g.beginPath();g.ellipse(x-44,y-44,88,88);g.stroke()
+                        for(let n=0;n<5;n++){const a=n*Math.PI*2/5;g.beginPath();g.ellipse(x+Math.cos(a)*44-2,y+Math.sin(a)*44-2,4,4);g.fill()}
+                    }
+                }
+            }
+        }
         Component {
             id: haloGlimpse
             Item {

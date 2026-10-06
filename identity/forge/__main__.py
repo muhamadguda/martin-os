@@ -18,7 +18,8 @@ def check(t):
     rows = [("ink/bg", c["ink"], c["bg"], 4.5), ("ink/view", c["ink"], c["view"], 4.5),
             ("soft/bg", c["soft"], c["bg"], 4.5), ("dim/bg", c["dim"], c["bg"], 3.0),
             ("selectInk/select", c["selectInk"], c["select"], 4.5), ("ink/button", c["ink"], c["button"], 4.5),
-            ("accent/bg", c["accent"], c["bg"], 3.0), ("onAccent/accent", c["onAccent"], c["accent"], 3.0)]
+            ("accent/bg", c["accent"], c["bg"], 4.5), ("accent/surface", c["accent"], c["surface"], 4.5),
+            ("accent/hover", c["accent"], c["surface2"], 4.5), ("onAccent/accent", c["onAccent"], c["accent"], 4.5)]
     bad = 0
     for name, fg, bg, need in rows:
         r = contrast(fg, bg)

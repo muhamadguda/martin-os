@@ -1,5 +1,5 @@
 [Unit]
-Description=MARTIN OS session (pulls in graphical-session.target for MARTIN's services)
+Description=MARTIN OS graphical session
 BindsTo=graphical-session.target
-Wants=graphical-session-pre.target
+Wants=graphical-session-pre.target martin.service martin-overlay.service martin-os-shell.service martin-os-polkit.service
 After=graphical-session-pre.target

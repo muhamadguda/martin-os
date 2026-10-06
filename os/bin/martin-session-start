@@ -1,0 +1,17 @@
+#!/bin/bash
+# One ordered startup transaction. Nested previews never touch the host user bus.
+set -euo pipefail
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+if [[ ${MARTIN_OS_SESSION:-0} != 1 || ${MARTIN_OS_TEST:-0} == 1 ]]; then
+    exec quickshell -p "$ROOT/os/shell"
+fi
+export MARTIN_OS_SESSION=1
+export XDG_CURRENT_DESKTOP=MARTIN:Hyprland XDG_SESSION_DESKTOP=martin XDG_SESSION_TYPE=wayland
+vars=(MARTIN_OS_SESSION WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE)
+for optional in XDG_SESSION_ID DISPLAY; do
+    [[ -v $optional ]] && vars+=("$optional")
+done
+dbus-update-activation-environment --systemd "${vars[@]}"
+systemctl --user import-environment "${vars[@]}"
+# No theme rebuild or app restyle on the critical startup path.
+systemctl --user start martin-os-session.target

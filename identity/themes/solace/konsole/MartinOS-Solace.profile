@@ -7,7 +7,7 @@ UseFontLineChararacters=true
 [Cursor Options]
 CursorShape=1
 UseCustomCursorColor=true
-CustomCursorColor=224,98,63
+CustomCursorColor=169,70,47
 
 [General]
 Name=MARTIN OS Solace

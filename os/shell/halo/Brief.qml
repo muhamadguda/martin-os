@@ -14,6 +14,23 @@ Column {
     signal done()
     signal ask(string text)
     spacing: 18
+    IntentModel { id: paths; shell: br.shell }
+    Flow {
+        width: br.width; spacing: 12
+        Repeater {
+            model: paths.paths
+            MouseArea {
+                id: path
+                required property var modelData
+                width: pathLabel.implicitWidth; height: 34
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                Accessible.role: Accessible.Button; Accessible.name: modelData.title
+                Accessible.onPressAction: { br.done(); paths.run(path.modelData) }
+                onClicked: { br.done(); paths.run(path.modelData) }
+                Text { id: pathLabel; anchors.verticalCenter: parent.verticalCenter; text: path.modelData.title; font.family: Theme.ui; font.pixelSize: 13; color: Theme.accent; font.underline: path.containsMouse }
+            }
+        }
+    }
     // stagger in
     property real t: 0
     onVisibleChanged: if (visible) { t = 0; rise.restart() }

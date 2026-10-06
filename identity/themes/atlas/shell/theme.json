@@ -1,0 +1,85 @@
+{
+ "id": "atlas",
+ "name": "Atlas",
+ "tagline": "Your work has a geography.",
+ "dark": true,
+ "layout": "map",
+ "thickness": 58,
+ "icon": 36,
+ "c": {
+  "bg": "#0b1d24",
+  "surface": "#102830",
+  "surface2": "#19363e",
+  "view": "#07161c",
+  "button": "#102830",
+  "ink": "#ecf5ef",
+  "soft": "#c0d7d0",
+  "dim": "#90b7ac",
+  "faint": "#557e73",
+  "accent": "#66e3c4",
+  "accent2": "#eac184",
+  "onAccent": "#092820",
+  "select": "#66e3c4",
+  "selectInk": "#092820",
+  "pos": "#5fe0a6",
+  "neu": "#ffc56b",
+  "neg": "#ff7d8c",
+  "link": "#a6b4ff",
+  "visited": "#cfaaff",
+  "line": "#a5d7c8",
+  "shadow": "#031015"
+ },
+ "shape": {
+  "corner": "round",
+  "window": 12,
+  "dialog": 16,
+  "button": 9,
+  "field": 9,
+  "item": 8,
+  "tooltip": 10,
+  "panel": 16,
+  "check": 6
+ },
+ "material": {
+  "alpha": 0.8,
+  "panelAlpha": 0.92,
+  "rim": 0.12,
+  "spec": 0.2,
+  "topAccent": 0.0,
+  "brackets": false,
+  "shadow": 30,
+  "winShadow": 22,
+  "blur": 9,
+  "menuOpacity": 74,
+  "noise": 2
+ },
+ "type": {
+  "ui": "Space Grotesk",
+  "display": "Space Grotesk",
+  "mono": "IBM Plex Mono",
+  "size": 10,
+  "displayWeight": 500,
+  "labelCase": "none",
+  "labelSpacing": 0.2,
+  "termSize": 11
+ },
+ "motion": {
+  "factor": 0.85,
+  "wobbly": false,
+  "magiclamp": true,
+  "materialize": false,
+  "spring": {
+   "stiffness": 4.0,
+   "damping": 0.55
+  },
+  "fast": 140,
+  "base": 280,
+  "slow": 480
+ },
+ "deco": {
+  "buttons": "orbs",
+  "title": "center"
+ },
+ "wallpaper": "MartinOS-Atlas/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/atlas"
+}

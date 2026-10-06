@@ -24,6 +24,9 @@ HUES = {
     "monolith": ["#f2f2f2"] * 6,
     "vanguard": ["#ffb000", "#ffb000", "#4fd1c5", "#ff8a5c", "#ffb000", "#ffcf80"],
 }
+HUES.update(atlas=["#66e3c4", "#eac184", "#89baff", "#e3a0c9", "#a8dd93", "#9ececc"],
+            tide=["#176754", "#53735c", "#986045", "#68517c", "#286b73", "#365d8d"],
+            observatory=["#d7adff", "#efca8f", "#97b9fa", "#e3a0c9", "#91d7b4", "#95d9ed"])
 # icon -> (glyph, hue index)
 PLACES = {
     "folder": (None, 0), "inode-directory": (None, 0), "folder-documents": ("docs", 0),
@@ -167,7 +170,7 @@ def browser(t):
         p1 = (32 + 17 * math.cos(math.radians(a1)), 33 + 17 * math.sin(math.radians(a1)))
         arcs += (f'<path d="M{p0[0]:.2f},{p0[1]:.2f} A17,17 0 0 1 {p1[0]:.2f},{p1[1]:.2f}" fill="none" '
                  f'stroke="{col}" stroke-width="6" stroke-linecap="{"round" if t["id"] in ("halo", "solace") else "butt"}"/>')
-    face = {"halo": "#1b2040", "monolith": "#141414", "solace": "#fffaf3", "vanguard": "#18150f"}[t["id"]]
+    face = {"halo": "#1b2040", "monolith": "#141414", "solace": "#fffaf3", "vanguard": "#18150f"}.get(t["id"], t["c"]["surface"])
     shape = (f'{sq(4, 4, 56, 56, 15)} fill="{face}"/>' if t["id"] in ("halo", "solace") else
              '<circle cx="32" cy="32" r="28" fill="#141414"/><circle cx="32" cy="32" r="27.5" fill="none" stroke="#fff" stroke-opacity="0.28"/>'
              if t["id"] == "monolith" else f'<path d="{mi.chamfer(4, 4, 56, 56, 12)}" fill="{face}" stroke="{cols[0]}" stroke-opacity="0.55" stroke-width="1.6"/>')

@@ -7,7 +7,10 @@ PAL = {   # Color0..7 normal; intense/faint derived
     "solace": ["#3b302a", "#c2402f", "#3f8a5c", "#b57a12", "#3d6f9e", "#87559c", "#2f8a86", "#e8ddd0"],
     "vanguard": ["#2a241b", "#ff4d2e", "#9bd46a", "#ffb000", "#6fb6c9", "#ff8a5c", "#4fd1c5", "#e0d2b8"],
 }
-OPACITY = {"halo": 0.78, "monolith": 1.0, "solace": 0.96, "vanguard": 0.9}
+OPACITY = {"halo": 0.78, "monolith": 1.0, "solace": 0.96, "vanguard": 0.9, "atlas": 0.92, "tide": 0.98, "observatory": 0.90}
+PAL.update(atlas=["#17323b", "#ff8d9a", "#66e3c4", "#eac184", "#89baff", "#c8a0ed", "#84d4d9", "#c0d7d0"],
+           tide=["#153b34", "#b33f39", "#176754", "#8b5828", "#365d8d", "#68517c", "#286b73", "#dce8e0"],
+           observatory=["#22223a", "#ff8f9f", "#91d7b4", "#efca8f", "#97b9fa", "#d7adff", "#95d9ed", "#d2c6e4"])
 
 
 def build(t):

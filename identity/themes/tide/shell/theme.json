@@ -1,0 +1,86 @@
+{
+ "id": "tide",
+ "name": "Tide",
+ "tagline": "One intention. Room to breathe.",
+ "dark": false,
+ "layout": "shore",
+ "thickness": 58,
+ "icon": 34,
+ "c": {
+  "bg": "#e9f1ed",
+  "surface": "#f6faf7",
+  "surface2": "#dce8e0",
+  "view": "#f9fcfa",
+  "button": "#f6faf7",
+  "ink": "#153b34",
+  "soft": "#355b51",
+  "dim": "#557369",
+  "faint": "#94afa4",
+  "accent": "#176754",
+  "accent2": "#986045",
+  "onAccent": "#ffffff",
+  "select": "#176754",
+  "selectInk": "#ffffff",
+  "pos": "#176754",
+  "neu": "#8b5828",
+  "neg": "#b33f39",
+  "link": "#176754",
+  "visited": "#68517c",
+  "line": "#315c4f",
+  "shadow": "#163d32"
+ },
+ "shape": {
+  "corner": "round",
+  "window": 28,
+  "dialog": 30,
+  "button": 12,
+  "field": 12,
+  "item": 10,
+  "tooltip": 12,
+  "panel": 40,
+  "check": 6
+ },
+ "material": {
+  "alpha": 0.94,
+  "panelAlpha": 0.86,
+  "rim": 0.09,
+  "spec": 0.55,
+  "topAccent": 0.0,
+  "brackets": false,
+  "shadow": 30,
+  "winShadow": 26,
+  "blur": 7,
+  "menuOpacity": 92,
+  "noise": 1,
+  "shadowAlpha": 0.2
+ },
+ "type": {
+  "ui": "Instrument Sans",
+  "display": "Fraunces",
+  "mono": "IBM Plex Mono",
+  "size": 10,
+  "displayWeight": 300,
+  "labelCase": "none",
+  "labelSpacing": 0.3,
+  "termSize": 11
+ },
+ "motion": {
+  "factor": 1.0,
+  "wobbly": true,
+  "magiclamp": true,
+  "materialize": false,
+  "spring": {
+   "stiffness": 3.0,
+   "damping": 0.6
+  },
+  "fast": 180,
+  "base": 320,
+  "slow": 700
+ },
+ "deco": {
+  "buttons": "dots",
+  "title": "center"
+ },
+ "wallpaper": "MartinOS-Tide/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/tide"
+}

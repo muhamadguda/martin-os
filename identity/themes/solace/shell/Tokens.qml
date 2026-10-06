@@ -15,7 +15,7 @@ QtObject {
     readonly property color soft: "#4f433c"
     readonly property color dim: "#76675d"
     readonly property color faint: "#b2a499"
-    readonly property color accent: "#e0623f"
+    readonly property color accent: "#a9462f"
     readonly property color accent2: "#f0a35e"
     readonly property color accentInk: "#ffffff"
     readonly property color select: "#c6502f"

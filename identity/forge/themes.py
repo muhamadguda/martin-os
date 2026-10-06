@@ -103,7 +103,7 @@ theme({
     "c": {
         "bg": "#f4eee6", "surface": "#fbf7f1", "surface2": "#ebe2d6", "view": "#fffcf8",
         "button": "#fffaf4", "ink": "#2a211d", "soft": "#4f433c", "dim": "#76675d",
-        "faint": "#b2a499", "accent": "#e0623f", "accent2": "#f0a35e", "onAccent": "#ffffff",
+        "faint": "#b2a499", "accent": "#a9462f", "accent2": "#f0a35e", "onAccent": "#ffffff",
         "select": "#c6502f", "selectInk": "#ffffff", "pos": "#3f8a5c", "neu": "#b57a12",
         "neg": "#c2402f", "link": "#b4452a", "visited": "#87559c", "line": "#3a2a20",
         "shadow": "#5a3a24",
@@ -153,6 +153,43 @@ theme({
     "wallpaper": "terrain",
     "deco": {"buttons": "plates", "title": "left"},
 })
+
+
+from copy import deepcopy
+
+atlas = deepcopy(THEMES["halo"])
+atlas.update(id="atlas", name="Atlas", kname="MartinOS-Atlas", tagline="Your work has a geography.", wallpaper="atlas", sound="glass")
+atlas["c"].update(bg="#0b1d24", surface="#102830", surface2="#19363e", view="#07161c", button="#102830",
+                  ink="#ecf5ef", soft="#c0d7d0", dim="#90b7ac", faint="#557e73", accent="#66e3c4", accent2="#eac184",
+                  onAccent="#092820", select="#66e3c4", selectInk="#092820", line="#a5d7c8", shadow="#031015")
+atlas["type"].update(ui="Space Grotesk", display="Space Grotesk", mono="IBM Plex Mono", displayWeight=500)
+atlas["shell"].update(layout="map", thickness=58, icon=36)
+atlas["shape"].update(window=12, panel=16, dialog=16)
+atlas["motion"].update(fast=140, base=280, slow=480)
+theme(atlas)
+
+tide = deepcopy(THEMES["solace"])
+tide.update(id="tide", name="Tide", kname="MartinOS-Tide", tagline="One intention. Room to breathe.", wallpaper="tide", sound="wood")
+tide["c"].update(bg="#e9f1ed", surface="#f6faf7", surface2="#dce8e0", view="#f9fcfa", button="#f6faf7",
+                 ink="#153b34", soft="#355b51", dim="#557369", faint="#94afa4", accent="#176754", accent2="#986045",
+                 onAccent="#ffffff", select="#176754", selectInk="#ffffff", line="#315c4f", shadow="#163d32",
+                 pos="#176754", neu="#8b5828", neg="#b33f39", link="#176754", visited="#68517c")
+tide["type"].update(ui="Instrument Sans", display="Fraunces", mono="IBM Plex Mono", displayWeight=300)
+tide["shell"].update(layout="shore", thickness=58, icon=34)
+tide["shape"].update(window=28, panel=40, dialog=30)
+tide["motion"].update(fast=180, base=320, slow=700)
+theme(tide)
+
+observatory = deepcopy(THEMES["halo"])
+observatory.update(id="observatory", name="Observatory", kname="MartinOS-Observatory", tagline="A constellation of things becoming.", wallpaper="observatory", sound="glass")
+observatory["c"].update(bg="#0c0c18", surface="#171728", surface2="#22223a", view="#080812", button="#171728",
+                        ink="#f5f0e9", soft="#d2c6e4", dim="#a79bbd", faint="#605774", accent="#d7adff", accent2="#efca8f",
+                        onAccent="#21122f", select="#d7adff", selectInk="#21122f", line="#c2a5df", shadow="#02020a")
+observatory["type"].update(ui="Geist", display="Fraunces", mono="Space Mono", displayWeight=400)
+observatory["shell"].update(layout="constellation", thickness=58, icon=32)
+observatory["shape"].update(window=16, panel=28)
+observatory["motion"].update(fast=140, base=260, slow=600)
+theme(observatory)
 
 
 def get(tid):

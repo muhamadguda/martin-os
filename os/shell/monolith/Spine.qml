@@ -71,7 +71,7 @@ PanelWindow {
             x: (sp.rail - 38) / 2; y: timeCol.y + timeCol.height + 22
             spacing: 6
             Repeater {
-                model: Missions.list
+                model: Missions.preview(Math.max(1, Math.min(4, Math.floor((sp.height - 400) / 44))))
                 MouseArea {
                     id: key
                     readonly property bool here: modelData === Missions.current
@@ -92,6 +92,7 @@ PanelWindow {
                     Text {
                         x: 48; anchors.verticalCenter: parent.verticalCenter
                         opacity: body.width > 200 ? 1 : 0
+                        width: Math.max(0, body.width - 76); elide: Text.ElideRight
                         text: Missions.label(modelData).toUpperCase() + "   " + Missions.windowsOf(modelData).length
                         font.family: Theme.mono; font.pixelSize: 11; font.letterSpacing: 1.6
                         color: key.here ? Theme.ink : Theme.soft
@@ -112,7 +113,7 @@ PanelWindow {
             id: day
             x: 0; width: parent.width
             y: keys.y + keys.height + 26
-            height: parent.height - y - 80
+            height: Math.max(0, parent.height - y - 80)
             readonly property real t0: 6 * 60
             readonly property real t1: 24 * 60
             function yAt(mins) { return Math.max(0, Math.min(1, (mins - t0) / (t1 - t0))) * height }
@@ -182,14 +183,14 @@ PanelWindow {
             x: (sp.rail - size) / 2
             anchors.bottom: parent.bottom; anchors.bottomMargin: 14
             size: 42
-            onActivated: command.toggle()
+            onActivated:sp.shell.openIntent()
             onTalk: Brain.listen()
         }
         Text {
             anchors.left: seat.right; anchors.leftMargin: 14
             anchors.verticalCenter: seat.verticalCenter
             opacity: body.width > 200 ? 1 : 0
-            text: Brain.waiting.length ? Brain.waiting.length + " WAITING ON YOU" : Brain.jobs.length ? Brain.jobs.length + " JOB" + (Brain.jobs.length > 1 ? "S" : "") + " RUNNING" : "SUPER+SPACE  COMMAND"
+            text: Brain.waiting.length ? Brain.waiting.length + " WAITING ON YOU" : Brain.jobs.length ? Brain.jobs.length + " JOB" + (Brain.jobs.length > 1 ? "S" : "") + " RUNNING" : "CLICK THE ORB / CHOOSE A DIRECTION"
             font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 1.6
             color: Brain.waiting.length ? sp.red : Theme.dim
         }
@@ -198,6 +199,7 @@ PanelWindow {
         Command { id: command; anchors.fill: parent; shell: sp.shell; rail: sp.rail }
     }
 
+    function closeIntent() { command.open = false }
     function openIntent() { command.toggle() }
 
     Timer {

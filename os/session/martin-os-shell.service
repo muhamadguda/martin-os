@@ -1,0 +1,11 @@
+[Unit]
+Description=MARTIN OS realm shell
+PartOf=martin-os-session.target graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=MARTIN_OS_SESSION=1
+
+[Service]
+ExecStart=/usr/bin/quickshell -p %h/src/martin/os/shell
+Restart=on-failure
+RestartSec=2
+

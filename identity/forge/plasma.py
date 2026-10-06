@@ -292,6 +292,7 @@ PANEL = {   # layout -> (radius, margins, fill alpha key, rim, top)
 def build(t):
     c, s, m = t["c"], t["shape"], t["material"]
     lay = t["shell"]["layout"]
+    lay = {"map": "dock", "shore": "pill", "constellation": "dock"}.get(lay, lay)
     cham = s["corner"] == "chamfer"
     spec = ("#ffffff", m["spec"]) if m["spec"] > 0 else None
     accent_top = (ACC, m["topAccent"]) if m["topAccent"] > 0 else None

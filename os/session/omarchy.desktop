@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Omarchy
+Comment=The original Omarchy desktop, as your fallback
+Exec=uwsm start -e -D Hyprland /usr/share/wayland-sessions/hyprland.desktop
+TryExec=uwsm
+Type=Application

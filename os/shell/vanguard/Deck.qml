@@ -23,6 +23,7 @@ Scope {
     required property var shell
     readonly property color amber: Theme.accent
     readonly property color alert: Theme.accent2
+    function closeIntent() { cmdBar.active = false }
     function openIntent() { cmdBar.focusPrompt() }
 
     component Chamfer: Canvas {
@@ -73,7 +74,7 @@ Scope {
             id: callsign
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            OrbSeat { anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated: deck.openIntent(); onTalk: Brain.listen() }
+            OrbSeat { anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated:deck.shell.openIntent(); onTalk: Brain.listen() }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 0
@@ -145,11 +146,11 @@ Scope {
                 x: 8; height: parent.height
                 spacing: 3
                 Repeater {
-                    model: Missions.list
+                    model: Missions.preview(Math.max(1, Math.floor((cmdBar.width * 0.6 - 56) / 203)))
                     MouseArea {
                         id: ch
                         readonly property bool here: modelData === Missions.current
-                        width: Math.min(200, lab.implicitWidth + 40); height: 32
+                        width: 200; height: 32
                         anchors.verticalCenter: parent.verticalCenter
                         hoverEnabled: true
                         onClicked: { deck.shell.sound("select"); Missions.go(modelData) }
@@ -157,6 +158,7 @@ Scope {
                         Text {
                             id: lab
                             anchors.centerIn: parent
+                            width: parent.width - 20; elide: Text.ElideRight
                             text: Now.pad(index + 1) + "  " + Missions.label(modelData).toUpperCase() + "  " + Missions.windowsOf(modelData).length
                             font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 1.4
                             color: ch.here ? Theme.ink : Theme.soft
@@ -181,6 +183,7 @@ Scope {
                 Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: ">"; font.family: Theme.display; font.pixelSize: 15; color: deck.amber }
                 TextInput {
                     id: prompt
+                    clip: true
                     x: 30; width: parent.width - 40
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: Theme.display; font.pixelSize: 14; font.letterSpacing: 0.8
@@ -190,25 +193,29 @@ Scope {
                     Text { visible: !prompt.text; text: cmdBar.active ? "DISPATCH, OPEN, OR ASK…" : "SUPER+SPACE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.6; color: Theme.faint }
                     Keys.onPressed: e => {
                         if (e.key === Qt.Key_Escape) { cmdBar.focusPrompt(); e.accepted = true }
-                        else if (e.key === Qt.Key_Up || e.key === Qt.Key_Tab) { cmdBar.sel = Math.min(cmdBar.sel + 1, im.items.length - 1); e.accepted = true }
+                        else if (e.key === Qt.Key_Up || e.key === Qt.Key_Tab) { cmdBar.sel = Math.max(0, Math.min(cmdBar.sel + 1, im.items.length - 1)); e.accepted = true }
                         else if (e.key === Qt.Key_Down) { cmdBar.sel = Math.max(0, cmdBar.sel - 1); e.accepted = true }
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[cmdBar.sel]; cmdBar.active = false; im.run(it); e.accepted = true }
                     }
                 }
             }
         }
-        Column {
+        ListView {
             id: results
-            visible: cmdBar.active && im.q
+            visible: cmdBar.active
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.bottom: bar.top; anchors.bottomMargin: 6
             width: Math.min(520, parent.width * 0.4)
             spacing: 2
-            Repeater {
-                model: im.items.slice(0, 7).reverse()
-                MouseArea {
+            height: Math.min(contentHeight, 300)
+            clip: true
+            verticalLayoutDirection: ListView.BottomToTop
+            currentIndex: cmdBar.sel
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            model: im.items
+            delegate: MouseArea {
                     id: rr
-                    readonly property int realIndex: Math.min(im.items.length, 7) - 1 - index
+                    readonly property int realIndex: index
                     readonly property bool on: cmdBar.sel === realIndex
                     width: results.width; height: 36
                     hoverEnabled: true
@@ -224,7 +231,6 @@ Scope {
                         color: rr.on ? Theme.accentInk : Theme.ink
                     }
                 }
-            }
         }
     }
 

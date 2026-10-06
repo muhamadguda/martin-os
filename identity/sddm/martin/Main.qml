@@ -33,16 +33,16 @@ Rectangle {
     readonly property string userName: userModel.data(userModel.index(userIndex, 0), Qt.UserRole + 1) || userModel.lastUser
     readonly property string realName: userModel.data(userModel.index(userIndex, 0), Qt.UserRole + 2) || userName
 
-    // Plasma (Wayland) by default: this machine is MARTIN OS.
+    // MARTIN OS first, Omarchy as the fallback. No Linux knowledge required.
     // SDDM's SessionModel roles: UserRole+2 = file, UserRole+4 = name.
     function sessionField(i, role) { return (sessionModel.data(sessionModel.index(i, 0), role) || "").toString() }
     function sessionLabel(i) { return sessionField(i, Qt.UserRole + 4) || sessionField(i, Qt.DisplayRole) || sessionField(i, Qt.UserRole + 2) }
     property int sessionIndex: {
-        let fallback = sessionModel.lastIndex
+        let fallback = 0
         for (let i = 0; i < sessionModel.rowCount(); i++) {
             const id = sessionField(i, Qt.UserRole + 2) + " " + sessionLabel(i)
-            if (/plasma/i.test(id) && !/x11/i.test(id)) return i
-            if (/plasma/i.test(id)) fallback = i
+            if (/martin-os|MARTIN OS/i.test(id)) return i
+            if (/omarchy/i.test(id)) fallback = i
         }
         return fallback
     }

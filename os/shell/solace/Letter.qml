@@ -36,9 +36,9 @@ Scope {
             Item {
                 id: paper
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: parent.height * 0.22 + (1 - win.t) * 20
+                y: Math.max(24, (parent.height - height) / 2) + (1 - win.t) * 20
                 opacity: win.t
-                width: 640; height: col.implicitHeight + 70
+                width: Math.min(640, parent.width - 48); height: col.implicitHeight + 70
                 RectangularShadow { anchors.fill: parent; radius: 26; blur: 60; offset.y: 20; spread: -10; color: Qt.rgba(0.35, 0.22, 0.14, 0.30) }
                 Rectangle { anchors.fill: parent; radius: 26; color: "#fffaf3"; border.width: 1; border.color: Qt.rgba(0.23, 0.16, 0.12, 0.08) }
                 MouseArea { anchors.fill: parent }
@@ -52,20 +52,27 @@ Scope {
                         width: parent.width
                         font.family: Theme.display; font.pixelSize: 26
                         color: Theme.ink
-                        wrapMode: TextInput.Wrap
+                        clip: true
                         onTextChanged: { im.text = text; win.sel = 0; lt.shell.sound("type") }
                         Text { visible: !input.text; text: "what do you need?"; font: input.font; color: Theme.faint }
                         Keys.onPressed: e => {
                             if (e.key === Qt.Key_Escape) { lt.open = false; e.accepted = true }
-                            else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { win.sel = Math.min(win.sel + 1, im.items.length - 1); e.accepted = true }
+                            else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { win.sel = Math.max(0, Math.min(win.sel + 1, im.items.length - 1)); e.accepted = true }
                             else if (e.key === Qt.Key_Up) { win.sel = Math.max(0, win.sel - 1); e.accepted = true }
                             else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[win.sel]; lt.open = false; im.run(it); e.accepted = true }
                         }
                     }
                     Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.ink, 0.10) }
-                    Repeater {
-                        model: im.q ? im.items.slice(0, 5) : []
-                        MouseArea {
+                    ListView {
+                        id: suggestions
+                        width: col.width
+                        height: Math.min(contentHeight, Math.max(80, win.height - 330))
+                        clip: true
+                        spacing: 8
+                        model: im.items
+                        currentIndex: win.sel
+                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                        delegate: MouseArea {
                             id: r
                             width: col.width; height: 40
                             hoverEnabled: true

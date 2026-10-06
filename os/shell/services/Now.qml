@@ -72,7 +72,7 @@ Singleton {
     }
     Timer { interval: 15000; running: true; repeat: true; triggeredOnStart: true; onTriggered: nm.running = true }
     property real brightness: 1
-    Process { id: brGet; command: ["sh", "-c", "brightnessctl -m | cut -d, -f4"]; stdout: StdioCollector { onStreamFinished: n.brightness = parseInt(text) / 100 } }
+    Process { id: brGet; command: ["sh", "-c", "brightnessctl -m | cut -d, -f4"]; stdout: StdioCollector { onStreamFinished: { const value = parseInt(text); if (isFinite(value)) n.brightness = Math.max(0, Math.min(1, value / 100)) } } }
     function setBrightness(v) { n.brightness = v; Quickshell.execDetached(["brightnessctl", "-q", "set", Math.round(Math.max(0.03, v) * 100) + "%"]) }
     Component.onCompleted: brGet.running = true
 

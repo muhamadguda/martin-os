@@ -10,8 +10,8 @@ or a lit amber edge with cut-corner accents (Vanguard). Buttons per theme:
 """
 from .util import csv, mix, out_dir
 
-TITLE = {"halo": 34, "monolith": 28, "solace": 38, "vanguard": 30}
-BTN = {"halo": 18, "monolith": 18, "solace": 16, "vanguard": 20}
+TITLE = {"halo": 34, "monolith": 28, "solace": 38, "vanguard": 30, "atlas": 32, "tide": 38, "observatory": 36}
+BTN = {"halo": 18, "monolith": 18, "solace": 16, "vanguard": 20, "atlas": 18, "tide": 16, "observatory": 18}
 
 
 def build(t):

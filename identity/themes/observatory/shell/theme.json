@@ -1,0 +1,85 @@
+{
+ "id": "observatory",
+ "name": "Observatory",
+ "tagline": "A constellation of things becoming.",
+ "dark": true,
+ "layout": "constellation",
+ "thickness": 58,
+ "icon": 32,
+ "c": {
+  "bg": "#0c0c18",
+  "surface": "#171728",
+  "surface2": "#22223a",
+  "view": "#080812",
+  "button": "#171728",
+  "ink": "#f5f0e9",
+  "soft": "#d2c6e4",
+  "dim": "#a79bbd",
+  "faint": "#605774",
+  "accent": "#d7adff",
+  "accent2": "#efca8f",
+  "onAccent": "#21122f",
+  "select": "#d7adff",
+  "selectInk": "#21122f",
+  "pos": "#5fe0a6",
+  "neu": "#ffc56b",
+  "neg": "#ff7d8c",
+  "link": "#a6b4ff",
+  "visited": "#cfaaff",
+  "line": "#c2a5df",
+  "shadow": "#02020a"
+ },
+ "shape": {
+  "corner": "round",
+  "window": 16,
+  "dialog": 18,
+  "button": 9,
+  "field": 9,
+  "item": 8,
+  "tooltip": 10,
+  "panel": 28,
+  "check": 6
+ },
+ "material": {
+  "alpha": 0.8,
+  "panelAlpha": 0.92,
+  "rim": 0.12,
+  "spec": 0.2,
+  "topAccent": 0.0,
+  "brackets": false,
+  "shadow": 30,
+  "winShadow": 22,
+  "blur": 9,
+  "menuOpacity": 74,
+  "noise": 2
+ },
+ "type": {
+  "ui": "Geist",
+  "display": "Fraunces",
+  "mono": "Space Mono",
+  "size": 10,
+  "displayWeight": 400,
+  "labelCase": "none",
+  "labelSpacing": 0.2,
+  "termSize": 11
+ },
+ "motion": {
+  "factor": 0.85,
+  "wobbly": false,
+  "magiclamp": true,
+  "materialize": false,
+  "spring": {
+   "stiffness": 4.0,
+   "damping": 0.55
+  },
+  "fast": 140,
+  "base": 260,
+  "slow": 600
+ },
+ "deco": {
+  "buttons": "orbs",
+  "title": "center"
+ },
+ "wallpaper": "MartinOS-Observatory/contents/images/1920x1080.png",
+ "home": "/home/guda/src/martin/identity/themes/observatory"
+}

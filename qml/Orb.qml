@@ -13,6 +13,8 @@ Item {
     property bool showHud: true
     property bool showBars: false     // equalizer ring (off by request; sphere + glow still react to sound)
     property real sphereScale: 0.46   // sphere radius as a fraction of half the short side
+    // Optional realm tokens. Empty keeps the original identity in older consumers.
+    property var themeColors: ({})
     property string shaderSource: Qt.resolvedUrl("orb.frag.qsb")
 
     implicitWidth: 240
@@ -28,7 +30,19 @@ Item {
         error:     { a: "#2a0710", b: "#9f1239", c: "#fecdd3", g: "#fb7185", energy: 0.6,  hud: 0.6,  bars: 0.3,  glow: 0.9,  sweep: 0 },
         offline:   { a: "#101216", b: "#2a2f3a", c: "#6b7280", g: "#4b5563", energy: 0.15, hud: 0.25, bars: 0.0,  glow: 0.35, sweep: 0 }
     })
-    readonly property var pal: palettes[mode] || palettes.idle
+    readonly property var pal: {
+        const base = palettes[mode] || palettes.idle
+        if (!themeColors.accent || mode === "offline") return base
+        const primary = themeColors.accent
+        const secondary = themeColors.accent2 || primary
+        const signal = mode === "error" ? (themeColors.neg || "#fb7185") : mode === "thinking" ? secondary : primary
+        return Object.assign({}, base, {
+            a: themeColors.view || themeColors.bg || base.a,
+            b: Qt.darker(signal, mode === "speaking" ? 1.5 : 2.4),
+            c: Qt.lighter(mode === "listening" ? primary : signal, 1.35),
+            g: signal
+        })
+    }
 
     // ---- eased state -----------------------------------------------------------
     property color cA: pal.a

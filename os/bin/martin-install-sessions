@@ -1,0 +1,15 @@
+#!/bin/bash
+# Configure the two requested login choices. Never restart the display manager.
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo "Run with root privileges." >&2; exit 1; }
+ROOT=/home/guda/src/martin
+BACKUP=/var/lib/martin/session-backups/$(date +%Y%m%d-%H%M%S)
+install -d -m 755 "$BACKUP" /usr/local/share/martin/wayland-sessions /usr/local/share/martin/xsessions
+for file in /etc/sddm.conf.d/zzz-martin-sessions.conf /usr/share/sddm/themes/martin/Main.qml; do
+    [[ ! -f $file ]] || cp --parents -- "$file" "$BACKUP/"
+done
+install -m 644 "$ROOT/os/session/martin-os.desktop" /usr/local/share/martin/wayland-sessions/martin-os.desktop
+install -m 644 "$ROOT/os/session/omarchy.desktop" /usr/local/share/martin/wayland-sessions/omarchy.desktop
+install -m 644 "$ROOT/os/session/sddm-martin.conf" /etc/sddm.conf.d/zzz-martin-sessions.conf
+install -m 644 "$ROOT/identity/sddm/martin/Main.qml" /usr/share/sddm/themes/martin/Main.qml
+echo "Login choices: MARTIN OS (default), Omarchy. Backup: $BACKUP"

@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MARTIN"
+            }
+        ],
+        "Category": "",
+        "Description": "MARTIN OS Atlas: Your work has a geography.",
+        "EnabledByDefault": true,
+        "Id": "MartinOS-Atlas",
+        "License": "LGPL",
+        "Name": "MARTIN OS \u00b7 Atlas",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}

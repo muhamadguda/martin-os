@@ -18,7 +18,9 @@ Singleton {
         if (!e) return
         const u = Object.assign({}, uses); u[e.id] = (u[e.id] || 0) + 1; uses = u
         f.setText(JSON.stringify(uses))
-        e.execute()
+        // Give real apps their own systemd scope, so a shell restart preserves work.
+        if(Quickshell.env("MARTIN_OS_TEST")==="1")e.execute()
+        else Quickshell.execDetached(["uwsm","app","--",e.id.endsWith(".desktop") ? e.id : e.id+".desktop"])
     }
     readonly property var frequent: all.slice().sort((x, y) => (uses[y.id] || 0) - (uses[x.id] || 0)).slice(0, 8)
     function search(q) {

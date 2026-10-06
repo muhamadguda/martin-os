@@ -9,6 +9,7 @@ Singleton {
     id: th
     property var t: ({})
     readonly property string home: Quickshell.env("HOME")
+    readonly property string root: Quickshell.env("MARTIN_ROOT") || home + "/src/martin"
     FileView {
         id: file
         path: th.home + "/.config/martin/os/theme.json"
