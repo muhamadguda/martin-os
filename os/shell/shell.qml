@@ -10,8 +10,9 @@ pragma ComponentBehavior: Bound
       stream     what your agents did and what they need from you, as cards; decisions wait
       the light  the wallpaper is alive with MARTIN: it rises when he listens and speaks
 
-    Four experiences (Super+T picks, live): Halo (conversation), Monolith (the day as a
-    spine), Solace (calm), Vanguard (operator deck). Theme.qml reads the active one.
+    Seven experiences (Super+T picks, live): Halo (conversation), Monolith (the day as a
+    spine), Solace (calm), Vanguard (operator deck), Atlas, Tide and Observatory. Theme.qml
+    reads the active one. A realm can claim missions/windows/controls via realmSheet.
 */
 import QtQuick
 import QtMultimedia
@@ -48,17 +49,21 @@ ShellRoot {
     signal intentDismissed()
     property var orbOrigin:null
     property var orbTestGeometry:({})
-    function openIntent(origin) { orbOrigin=origin || null;missions.open = false; now.open = false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; intentRequested() }
+    // a realm may draw missions, windows and controls in its own language (Observatory: the sky)
+    property var realmSheet: null
+    readonly property bool realmSheetOpen: !!realmSheet && realmSheet.mode !== ""
+    function realmRoute(mode, opts) { const was=realmSheet.mode===mode; dismiss(); if (!was || (opts && opts.create)) realmSheet.show(mode, opts) }
+    function openIntent(origin) { orbOrigin=origin || null; if (realmSheet) realmSheet.hide(); missions.open = false; now.open = false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; intentRequested() }
     // one view at a time
-    function openMissions() { const was=missions.open; dismiss(); if (!was) missions.toggle() }
-    function createMission() { dismiss(); missions.create() }
+    function openMissions() { if (realmSheet) return realmRoute("missions"); const was=missions.open; dismiss(); if (!was) missions.toggle() }
+    function createMission() { if (realmSheet) return realmRoute("missions", { create: true }); dismiss(); missions.create() }
     function openNow() { const was=now.open; dismiss(); if (!was) now.toggle() }
     function openPicker() { const was=picker.open; dismiss(); if (!was) picker.toggle() }
-    function dismiss() { intentDismissed(); missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false }
-    function openExplore() { const was=explore.open; dismiss(); if (!was) explore.toggle() }
+    function dismiss() { if (realmSheet) realmSheet.hide(); intentDismissed(); missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false }
+    function openExplore() { if (realmSheet) return realmRoute("controls"); const was=explore.open; dismiss(); if (!was) explore.toggle() }
     function openApps() { dismiss(); explore.toggle(); explore.page="apps" }
-    function openControls() { const was=controls.open; dismiss(); if(!was)controls.toggle() }
-    function openWindows(filter) { dismiss(); windows.toggle();windows.filter=filter || "all" }
+    function openControls() { if (realmSheet) return realmRoute("controls"); const was=controls.open; dismiss(); if(!was)controls.toggle() }
+    function openWindows(filter) { if (realmSheet) return realmRoute("windows"); dismiss(); windows.toggle();windows.filter=filter || "all" }
     function openGuide() { dismiss(); guide.open=true }
     function previewSplash() { dismiss(); entry.preview=true; entry.begin() }
     function lock() { dismiss(); locker.request() }
@@ -70,7 +75,7 @@ ShellRoot {
     Guide { id: guide }
     Explore { id: explore; shell: sh }
     WindowSheet { id: windows }
-    WindowFrames { shell:sh;enabled:!locker.locked && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
+    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
     SystemControls { id:controls; shell:sh }
 
     Variants {
@@ -80,7 +85,7 @@ ShellRoot {
                 id: perScreen
                 required property var modelData
                 Wallpaper { modelData: perScreen.modelData }
-                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
+                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
                 LazyLoader {
                     active: Theme.id === "halo"
                     Scope {
@@ -140,7 +145,7 @@ ShellRoot {
         function intent(): void { sh.openIntent() }
         function missions(): void { sh.openMissions() }
         function create():void { sh.createMission() }
-        function missionForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(missions.testGeometry) : "{}" }
+        function missionForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.realmSheet ? sh.realmSheet.testGeometry : missions.testGeometry) : "{}" }
         function now(): void { sh.openNow() }
         function picker(): void { sh.openPicker() }
         function lock(): void { sh.lock() }

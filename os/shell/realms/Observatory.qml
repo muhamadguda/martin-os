@@ -15,6 +15,7 @@ Scope {
     function closeIntent() { intent.open=false }
     RealmSeat { id:edgeSeat;screenModel:sky.screenModel; shell:sky.shell; visible:!intent.open; onActivated:origin=>sky.shell.openIntent(origin) }
     RealmIntent { id:intent; screenModel:sky.screenModel; shell:sky.shell }
+    Sky { screenModel:sky.screenModel; shell:sky.shell }
     Timer { interval:200;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:sky.shell.orbTestGeometry={desktop:{x:chart.x+chart.width/2,y:chart.y+chart.height/2},edge:edgeSeat.orbPoint(),portal:intent.testGeometry,open:intent.open} }
     PanelWindow {
         id:window
