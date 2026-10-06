@@ -27,15 +27,16 @@ Scope {
             Rectangle {
                 id: card
                 anchors.centerIn: parent
-                width: Math.min(650,parent.width-48); height: Math.min(620,parent.height-48)
+                width: Math.min(650,parent.width-48); height: Math.min(content.implicitHeight+footer.height+84,parent.height-48)
                 radius: Theme.upper ? 2 : 24; color: Theme.surface
                 border.width: 1; border.color: Theme.a(Theme.line,0.25)
                 focus: true
                 Component.onCompleted: forceActiveFocus()
                 Keys.onEscapePressed: guide.finish()
                 Flickable {
-                    anchors.fill: parent; anchors.margins: 30
-                    contentHeight: content.implicitHeight; clip: true
+                    id: flick
+                    anchors { top: parent.top; left: parent.left; right: parent.right; bottom: footer.top; margins: 30; bottomMargin: 18 }
+                    contentHeight: content.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
                     Column {
                         id: content; width: parent.width; spacing: 20
                         Text { text: "Welcome to your space."; color: Theme.ink; font.family: Theme.display; font.pixelSize: 30 }
@@ -54,9 +55,16 @@ Scope {
                             }
                         }
                         Text { width: parent.width; text: "Optional shortcuts: Alt + Tab moves through open windows; release Alt to return. Windows key + W shows all windows; + Space asks Martin; + Tab opens missions; + T changes realm; + L locks."; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.ui; font.pixelSize: 12 }
-                        ActionButton { text: "Let's begin"; primary: true; onClicked: guide.finish() }
                     }
                 }
+                // more below: a soft fade says so
+                Rectangle {
+                    anchors { left: flick.left; right: flick.right; bottom: flick.bottom }
+                    height: 48; visible: flick.contentY + flick.height < flick.contentHeight - 4
+                    gradient: Gradient { GradientStop { position: 0; color: Theme.a(Theme.surface, 0) } GradientStop { position: 1; color: Theme.surface } }
+                }
+                ActionButton { id: footer; anchors { left: parent.left; bottom: parent.bottom; margins: 30 }
+                    text: "Let's begin"; primary: true; onClicked: guide.finish() }
             }
         }
     }

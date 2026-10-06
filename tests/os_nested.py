@@ -66,6 +66,7 @@ def prepare(size):
         line = line.replace('~/src/martin', str(root))
         lines.append(line)
     conf = dest / 'hyprland.conf'
+    lines.append('misc { disable_watchdog_warning = true }  # the harness launches Hyprland directly')
     conf.write_text('\n'.join(lines) + '\n')
     return dest, conf, env
 

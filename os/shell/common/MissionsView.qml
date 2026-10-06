@@ -43,7 +43,7 @@ Scope {
             onCountChanged: sel = Math.min(sel, count - 1)
             readonly property int count: Missions.list.length + 1
 
-            Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.55 : 0.3); opacity: win.t }
+            Rectangle { anchors.fill: parent; color: Theme.a(Theme.bg, 0.95); opacity: win.t }
             MouseArea { anchors.fill: parent; onClicked: mv.open = false }
 
             Column {

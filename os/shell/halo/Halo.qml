@@ -24,7 +24,7 @@ PanelWindow {
     required property var shell
     screen: modelData
     anchors.bottom: true
-    implicitWidth: 1000
+    implicitWidth: Math.min(1000, (modelData ? modelData.width : 1000) - 24)
     implicitHeight: 640
     exclusiveZone: gap + restH + 8
     color: "transparent"
@@ -42,7 +42,7 @@ PanelWindow {
     readonly property string mode: intent ? "intent" : live ? "live" : "rest"
 
     // ---------------- size per mode ----------------
-    readonly property real targetW: mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 76)
+    readonly property real targetW: Math.min(win.width - 16, mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 76))
     readonly property real targetH: mode === "intent" ? (q ? Math.min(560, restH + 22 + results.contentHeight + (results.count ? 14 : 0)) : restH + brief.implicitHeight + 34)
                                   : mode === "live" ? Math.min(300, restH + 26 + liveText.paintedHeight + 18) : restH
     Item {

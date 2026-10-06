@@ -1,4 +1,4 @@
-// The picker (Super+T): choose how you live with MARTIN. Four realms as posters, each in
+// The picker (Super+T): choose how you live with MARTIN. Seven realms as posters, each in
 // its own type and light. Hovering one turns the whole screen into it (its wallpaper, its
 // sound); Enter or a click moves the OS there, live (shell, engine physics, apps).
 import QtQuick
@@ -106,6 +106,13 @@ Scope {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(900, win.width - 120); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                    text: pk.realms[win.sel].lines.join("   ·   ")
+                    font.family: "Geist"; font.pixelSize: 14
+                    color: Qt.rgba(1, 1, 1, 0.86)
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: "← →  choose     Enter  move there     Esc  stay"
                     font.family: "Geist Mono"; font.pixelSize: 11; font.letterSpacing: 1
                     color: Qt.rgba(1, 1, 1, 0.55)
@@ -140,6 +147,7 @@ Scope {
         property var tk: ({})
         readonly property var c: tk.c || ({})
         readonly property var ty: tk.type || ({})
+        function fade(a) { const b = Qt.lighter(c.bg || "#000", 1); return Qt.rgba(b.r, b.g, b.b, a) }
         FileView {
             path: pk.base + p.realm.id + "/shell/theme.json"
             onLoaded: { try { p.tk = JSON.parse(text()) } catch (e) { } }
@@ -174,16 +182,18 @@ Scope {
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: "transparent" }
                     GradientStop { position: p.realm.id === "monolith" ? 0.3 : 0.45; color: Qt.rgba(0, 0, 0, 0) }
-                    GradientStop { position: 0.62; color: p.realm.id === "solace" ? Qt.rgba(0.96, 0.93, 0.9, 0.7) : Qt.rgba(0, 0, 0, p.realm.id === "monolith" ? 0.85 : 0.5) }
-                    GradientStop { position: 1.0; color: p.realm.id === "solace" ? Qt.rgba(0.96, 0.93, 0.9, 0.94) : Qt.rgba(0, 0, 0, 0.82) }
+                    GradientStop { position: 0.6; color: p.fade(p.realm.id === "monolith" ? 0.85 : 0.72) }
+                    GradientStop { position: 1.0; color: p.fade(0.96) }
                 }
             }
             // a glimpse of each realm's interface, in its own language
             Loader {
-                anchors.fill: parent
+                anchors { top: parent.top; left: parent.left; right: parent.right; bottom: info.top; bottomMargin: 6 }
+                clip: true
                 sourceComponent: ["atlas","tide","observatory"].indexOf(p.realm.id)>=0 ? newGlimpse : p.realm.id === "halo" ? haloGlimpse : p.realm.id === "monolith" ? monoGlimpse : p.realm.id === "solace" ? solaceGlimpse : vanguardGlimpse
             }
             Column {
+                id: info
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                 anchors.margins: 22
                 spacing: 8
@@ -204,16 +214,6 @@ Scope {
                     font.italic: p.realm.id === "solace"
                     font.pixelSize: 14
                     color: p.c.accent || "#fff"
-                }
-                Repeater {
-                    model: p.realm.lines
-                    Text {
-                        width: parent.width; wrapMode: Text.WordWrap
-                        text: (p.realm.id === "monolith" ? "— " : p.realm.id === "vanguard" ? "› " : "· ") + modelData
-                        font.family: p.realm.id === "monolith" || p.realm.id === "vanguard" ? (p.ty.mono || "Geist Mono") : (p.ty.ui || "Geist")
-                        font.pixelSize: p.realm.id === "monolith" || p.realm.id === "vanguard" ? 10 : 12
-                        color: p.c.soft || "#ccc"
-                    }
                 }
                 Text {
                     visible: p.current
@@ -245,7 +245,7 @@ Scope {
                     } else if(p.realm.id==="tide") {
                         for(let n=0;n<4;n++){g.beginPath();for(let x=0;x<width;x+=4){const y=42+n*14+Math.sin(x/70+n*0.6)*9; x===0 ? g.moveTo(x,y) : g.lineTo(x,y)}g.stroke()}
                     } else {
-                        const x=width/2,y=64;g.beginPath();g.ellipse(x-44,y-44,88,88);g.stroke()
+                        const x=width/2,y=Math.max(30,height/2);g.beginPath();g.ellipse(x-44,y-44,88,88);g.stroke()
                         for(let n=0;n<5;n++){const a=n*Math.PI*2/5;g.beginPath();g.ellipse(x+Math.cos(a)*44-2,y+Math.sin(a)*44-2,4,4);g.fill()}
                     }
                 }
@@ -255,8 +255,8 @@ Scope {
             id: haloGlimpse
             Item {
                 Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter; y: 150
-                    width: 200; height: 36; radius: 18
+                    anchors.centerIn: parent
+                    width: Math.min(200, parent.width - 28); height: 36; radius: 18
                     color: Qt.rgba(0.06, 0.07, 0.12, 0.7)
                     border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.18)
                     Rectangle { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 12; color: "#3b5bdb"; border.width: 1; border.color: p.c.accent || "#9aaaff" }
@@ -269,12 +269,12 @@ Scope {
         Component {
             id: monoGlimpse
             Item {
-                Rectangle { x: 18; y: 18; width: 2; height: 200; color: Qt.rgba(1, 1, 1, 0.5) }
+                Rectangle { x: 18; y: 18; width: 2; height: parent.height - 18; color: Qt.rgba(1, 1, 1, 0.5) }
                 Repeater {
                     model: [[30, 1], [60, 1], [92, 2], [130, 0], [170, 0]]
                     Rectangle { x: 15; y: 18 + modelData[0]; width: 8; height: 8; radius: 4; color: modelData[1] === 2 ? "#ff3b30" : modelData[1] ? "#f2f2f2" : "transparent"; border.width: 1; border.color: "#f2f2f2" }
                 }
-                Text { x: 34; y: 104; text: "NOW"; font.family: "Space Mono"; font.pixelSize: 9; font.letterSpacing: 1.5; color: "#ff3b30" }
+                Text { x: 34; y: 105; text: "NOW"; font.family: "Space Mono"; font.pixelSize: 9; font.letterSpacing: 1.5; color: "#ff3b30" }
                 Text { x: 34; y: 18; text: "08\n42"; font.family: "Doto"; font.pixelSize: 26; font.weight: Font.Black; lineHeight: 0.8; color: "#f2f2f2"; visible: false }
             }
         }
@@ -282,9 +282,9 @@ Scope {
             id: solaceGlimpse
             Item {
                 Column {
-                    x: 22; y: 40
+                    x: 22; anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
-                    Text { text: "8:42"; font.family: "Fraunces"; font.pixelSize: 54; font.weight: Font.Light; color: "#2a211d" }
+                    Text { text: "8:42"; font.family: "Fraunces"; font.pixelSize: 46; font.weight: Font.Light; color: "#2a211d" }
                     Text { text: "A quiet morning. Nothing needs you."; font.family: "Fraunces"; font.italic: true; font.pixelSize: 12; color: "#4f433c" }
                 }
             }
@@ -296,7 +296,7 @@ Scope {
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#ffb000" }
                     Row { x: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 12
                         Repeater { model: ["CLAUDE ●", "CODEX ○", "JOBS 02", "WATCH 13:50"]; Text { text: modelData; font.family: "IBM Plex Mono"; font.pixelSize: 8; font.letterSpacing: 1; color: index === 0 ? "#ffb000" : "#cdbfa6" } } } }
-                Text { x: 14; y: 150; text: "> dispatch horus-audit_"; font.family: "Share Tech Mono"; font.pixelSize: 13; color: "#ffb000" }
+                Text { x: 14; anchors.bottom: parent.bottom; anchors.bottomMargin: 6; text: "> dispatch horus-audit_"; font.family: "Share Tech Mono"; font.pixelSize: 13; color: "#ffb000" }
             }
         }
     }
