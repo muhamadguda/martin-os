@@ -66,7 +66,7 @@ def checks(deep: bool = False) -> list[tuple[str, str, str]]:
     for key, why in (("quiet_hours", "your sleep hours"), ("shift", "your shift"), ("connectors", "claude.ai connectors in the brain")):
         add(OK if key in cfg else WARN, f"config {key} = {cfg.get(key, 'not set')}", "" if key in cfg else f"set {key} in ~/.config/martin/config.toml ({why})")
     if cfg.get("connectors") not in ("true", "True"):
-        add(WARN, "connectors are off for the brain", "set connectors = true so Gmail, Vercel, Supabase work for him")
+        add(OK, "connectors run in the helper, not the conversation", "by design: saves ~16k tokens a session; martin helper \"<task>\"")
     # Telegram
     try:
         from martin import telegram_bridge as T
