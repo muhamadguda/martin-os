@@ -37,6 +37,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+
+def _nice(cmd):
+    """Background jobs run at low priority so the voice loop (ears, transcription, speech) always wins the CPU."""
+    n = shutil.which("nice")
+    return [n, "-n", "10", *cmd] if n else cmd
+
 from martin.job_talk import JobTalk
 
 HOME = Path.home()
@@ -282,7 +288,7 @@ class Jobs(JobTalk):
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
         j.brain = "claude"
         try:
-            p = subprocess.Popen(cmd, cwd=HOME / "Martin", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            p = subprocess.Popen(_nice(cmd), cwd=HOME / "Martin", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env, start_new_session=True)
         except OSError:
             return None
@@ -385,9 +391,9 @@ class Jobs(JobTalk):
         out = j.dir / "codex-last.txt"
         try:
             # Writes stay inside the job's own folder; it can still read MARTIN's persona and memory.
-            p = subprocess.Popen([codex, "exec", "-C", str(j.dir), "-s", "workspace-write",
+            p = subprocess.Popen(_nice([codex, "exec", "-C", str(j.dir), "-s", "workspace-write",
                                   "-c", "sandbox_workspace_write.network_access=true",
-                                  "--skip-git-repo-check", "-o", str(out), "--json", prompt],
+                                  "--skip-git-repo-check", "-o", str(out), "--json", prompt]),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=open(j.dir / "codex.err", "w"),
                                  text=True, bufsize=1, start_new_session=True, env=dict(os.environ, MARTIN_JOB=j.id))
         except OSError:

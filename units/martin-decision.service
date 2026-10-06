@@ -1,0 +1,16 @@
+[Unit]
+Description=MARTIN decision model (Laya, local, CPU) - System 1
+After=martin.service
+
+[Service]
+Type=simple
+Environment=MARTIN_DECISION_THREADS=2
+ExecStart=%h/.local/share/martin/laya-venv/bin/python %h/src/martin/martin/decision_server.py
+Restart=on-failure
+RestartSec=10
+Nice=10
+CPUWeight=20
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target

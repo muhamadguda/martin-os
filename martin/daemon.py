@@ -31,7 +31,7 @@ import tomllib
 import wave
 from datetime import datetime
 
-from martin import phrases
+from martin import phrases, decision
 from martin.usage import TurnCapture  # Usage capture: numeric metadata only.
 from pathlib import Path
 
@@ -87,6 +87,14 @@ DEFAULTS = {
     # and quick questions in about a second; anything else goes to the full brain.
     "fast_lane": True,
     "fast_model": "sonnet",
+    # System 1: a small local decision model (Laya, martin-decision.service). It only ever acts when it is
+    # very sure and otherwise MARTIN does what he did before; `martin decision stats` shows what it saved.
+    "decision": True,
+    "segment_asr": True,           # transcribe each finished phrase while you are still talking
+    "early_endpoint": True,        # end the turn as soon as the punctuated transcript says you are done
+    # Routing with it costs ~0.25 s on every quick-lane request for a near-certain verdict on only ~7% of
+    # them (benchmark, 2026-10-06), so it is off until it has been fine-tuned on MARTIN's own requests.
+    "decision_route": False,
     "session_idle_minutes": 30,
     "greet": True,
     "notify": True,
@@ -310,7 +318,11 @@ class Voice:
         from piper.config import SynthesisConfig
         self.id = voice_id or cfg["voice"]
         self.voice = PiperVoice.load(str(DATA / "voices" / f"{self.id}.onnx"))
-        self.syn = SynthesisConfig(length_scale=1.0 / max(0.5, float(cfg["speech_rate"])))
+        # Piper's defaults (0.667 / 0.8) read as flat and metronomic. A little more variation in pitch and in
+        # phoneme timing sounds more like a person; keep it modest or the voice starts to wobble.
+        self.syn = SynthesisConfig(length_scale=1.0 / max(0.5, float(cfg["speech_rate"])),
+                                   noise_scale=float(cfg.get("voice_variation", 0.75)),
+                                   noise_w_scale=float(cfg.get("voice_rhythm", 0.95)))
         self.rate = self.voice.config.sample_rate
         self.on_level = on_level
         self.stop_flag = threading.Event()
@@ -891,7 +903,28 @@ def local_intent(text: str):
         n = max(0, min(100, int(m.group(4))))
         _sh("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{n}%")
         return f"Volume {n} percent."
-    rules = [
+    rules = LOCAL_RULES
+    for pat, act, reply in rules:
+        if re.fullmatch(pat, t):
+            act()
+            return reply or phrases.ack()
+    if re.fullmatch(r"(what('s| is) the time|what time is it|time|the time|tell me the time)", t):
+        return _say_time()
+    if re.fullmatch(r"(what('s| is) (the )?(date|day)( today)?|what day is (it|today)|today's date)", t):
+        return _say_date()
+    return None
+
+
+def _say_time():
+    return "It's " + datetime.now().strftime("%-I:%M %p").replace("AM", "a.m.").replace("PM", "p.m.")
+
+
+def _say_date():
+    return "It's " + datetime.now().strftime("%A, %B %-d") + "."
+
+
+# (pattern, action, reply). A whole short utterance matching `pattern` runs `action` with no model.
+LOCAL_RULES = [
         (r"(turn (it|the volume|the sound) up|volume up|louder|raise the volume|increase the volume)",
          lambda: (_accel("kmix", "increase_volume"), _accel("kmix", "increase_volume")), "Louder."),
         (r"(turn (it|the volume|the sound) down|volume down|quieter|softer|lower the volume|decrease the volume)",
@@ -911,15 +944,40 @@ def local_intent(text: str):
         (r"(dimmer|darker|brightness down|decrease (the )?brightness|turn (the )?brightness down|dim (it|the screen))",
          lambda: (_accel("org_kde_powerdevil", "Decrease Screen Brightness"),), "Dimmer."),
     ]
-    for pat, act, reply in rules:
-        if re.fullmatch(pat, t):
-            act()
-            return reply or phrases.ack()
-    if re.fullmatch(r"(what('s| is) the time|what time is it|time|the time|tell me the time)", t):
-        return "It's " + datetime.now().strftime("%-I:%M %p").replace("AM", "a.m.").replace("PM", "p.m.")
-    if re.fullmatch(r"(what('s| is) (the )?(date|day)( today)?|what day is (it|today)|today's date)", t):
-        return "It's " + datetime.now().strftime("%A, %B %-d") + "."
-    return None
+
+# The same rules by name, for the decision model to choose from (decision_questions.ACTION).
+ACTION_RULE = {"volume_up": 0, "volume_down": 1, "mute": 2, "unmute": 3, "pause": 4, "play": 5, "next": 6,
+               "previous": 7, "brighter": 8, "dimmer": 9}
+
+
+def decided_intent(text: str):
+    """The local actions again, for phrasings the regexes miss ("it's too loud", "skip this one").
+    Laya picks one of them for a short, plain utterance only when it's sure (0.95); anything else returns None
+    and goes the way it always did."""
+    if not decision.action_ok(text) or not decision.available():
+        return None
+    r = decision.ask(text, ["action"], timeout=0.5)
+    if not r:
+        return None
+    a = r["answers"]["action"]
+    sc = a.get("probabilities") or {}
+    conf = max(sc.values()) if sc else 0.0
+    name = a.get("choice")
+    # Brightness is left to the regexes: the model reads "it's too bright" as "brighter" even at 0.99.
+    if conf < 0.95 or name in (None, "none", "brighter", "dimmer"):
+        return None
+    decision.record("action", text_len=len(text.split()), action=name, conf=round(conf, 2), ms=r["ms"],
+                    saved_tokens=decision.TOKENS_PER_QUICK_CALL + 600)
+    if name == "time":
+        return _say_time()
+    if name == "date":
+        return _say_date()
+    i = ACTION_RULE.get(name)
+    if i is None:
+        return None
+    _, act, reply = LOCAL_RULES[i]
+    act()
+    return reply or phrases.ack()
 
 
 # Where each brain lives on the network; checked before asking it (cached).
@@ -1018,6 +1076,7 @@ class Ears:
         self.followup_window = False
         self.followup_secs = 8.0       # how long an open follow-up waits for you (attention.py)
         self.spec = None
+        self.segs, self.cut, self.tail_voiced0 = [], 0, 0.0      # phrases already transcribed while you talk
         # utterance capture
         self.capturing = False
         self.buf = []
@@ -1116,6 +1175,7 @@ class Ears:
         self.in_speech = False
         self.last_words = []
         self.spec = None
+        self.segs, self.cut, self.tail_voiced0 = [], 0, 0.0
         self.buf = [preroll] if preroll else []
         self.heard_speech = False
         self.voiced = 0.0
@@ -1174,23 +1234,48 @@ class Ears:
             # "…the Wikipedia page of" + a pause to remember a name: wait longer.
             pause = 2.5 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.75
             # Speculative transcription: start during the pause; if you resume, discard it.
-            if self.heard_speech and not speaking and self.silence_for > 0.3 and self.spec is None:
-                snap, spec = b"".join(self.buf), {"voiced": self.voiced, "text": None, "done": threading.Event()}
+            # Snapshot at a 0.3 s pause, or at a 0.18 s breath once you have been talking for 4 s straight.
+            snap_after = 0.18 if self.voiced - self.tail_voiced0 >= 4.0 else 0.3
+            if self.heard_speech and not speaking and self.silence_for > snap_after and self.spec is None:
+                snap = b"".join(self.buf[self.cut:])
+                spec = {"voiced": self.voiced, "text": None, "done": threading.Event(), "end": len(self.buf)}
                 self.spec = spec
                 def _run(snap=snap, spec=spec):
                     spec["text"] = self.m.transcribe(snap)
                     spec["done"].set()
                 threading.Thread(target=_run, daemon=True).start()
             if self.spec is not None and (speaking or rms > max(self.noise * 3, 0.015)):
+                sp = self.spec
+                # You paused, then carried on. A phrase of a second and a half or more is finished: keep its
+                # transcript (it was started 0.3 s into the pause) and only what follows is left for the end.
+                if self.m.cfg.get("segment_asr", True) and sp["voiced"] - self.tail_voiced0 >= 1.5:
+                    self.segs.append(sp)
+                    self.cut, self.tail_voiced0 = sp["end"], sp["voiced"]
                 self.spec = None                 # anything after the snapshot: re-transcribe
-            if (self.heard_speech and self.silence_for > pause) or elapsed > 30:
+            # Early end of turn: Parakeet punctuates. If the speculative transcript (started 0.3 s into the
+            # pause) already ends in . ? or ! on a word that can end a sentence, you are done: go now instead
+            # of waiting out the full pause. Resuming speech clears self.spec, so this never cuts you off
+            # more than a normal pause would.
+            early = False
+            sp = self.spec
+            if sp is not None and not speaking and self.heard_speech and self.silence_for > 0.55 \
+                    and sp["done"].is_set() and self.m.cfg.get("early_endpoint", True):
+                tx = (sp["text"] or "").strip()
+                ws = tx.rstrip(".?!\u2026\"' ").split()
+                prior = sum(len((g["text"] or "").split()) for g in self.segs)
+                if tx[-1:] in (".", "?", "!") and ws and ws[-1].lower() not in UNFINISHED \
+                        and len(ws) + prior >= (2 if tx[-1] == "?" else 3):
+                    early = True
+            if (self.heard_speech and self.silence_for > pause) or early or elapsed > 30:
                 self.capturing = False
                 audio = b"".join(self.buf)
+                tail = b"".join(self.buf[self.cut:])
+                segs = list(self.segs)
                 self.buf = []
                 keep = self.voiced >= 0.25
                 spec = self.spec if (self.spec and self.voiced <= self.spec["voiced"] + 0.05) else None
-                self._diag(("kept" + (" (speculative transcript)" if spec else "")) if keep else "dropped: too little voice", elapsed)
-                self.m.utterance_done(audio if keep else None, spec=spec)
+                self._diag(("kept" + (" (speculative transcript)" if spec else "") + (" (early end of turn)" if early else "")) if keep else "dropped: too little voice", elapsed)
+                self.m.utterance_done(audio if keep else None, spec=spec, segs=segs, tail=tail)
             elif not self.heard_speech and self.m.greet_if_silent and elapsed > 1.3:
                 # "Martin." and nothing else: greet instead of waiting in silence.
                 self.capturing = False
@@ -1799,7 +1884,7 @@ class Martin:
         self.state = "idle"
         self.wake()
 
-    def utterance_done(self, audio, spec=None):
+    def utterance_done(self, audio, spec=None, segs=None, tail=None):
         self.after_speech = False
         self.ears.ensure()
         if audio is None and self.confirm_pending:
@@ -1811,13 +1896,25 @@ class Martin:
             if self.state == "listening":
                 self.set_state("idle", partial="")
             return
-        threading.Thread(target=self._handle_audio, args=(audio, spec), daemon=True).start()
+        threading.Thread(target=self._handle_audio, args=(audio, spec, segs or [], tail), daemon=True).start()
 
-    def _handle_audio(self, audio: bytes, spec=None):
+    def _handle_audio(self, audio: bytes, spec=None, segs=(), tail=None):
         self.set_state("thinking", activity="Transcribing")
         t0 = time.monotonic()
         text = ""
-        if spec and spec["done"].wait(3):
+        if segs:
+            # Phrases finished while you were still talking were transcribed then; only the last one is left.
+            parts, ok = [g["text"] or "" for g in segs if g["done"].wait(3)], True
+            ok = len(parts) == len(segs)
+            if ok and spec:
+                ok = spec["done"].wait(3)
+                parts.append(spec["text"] or "")
+            elif ok and tail:
+                parts.append(self.transcribe(tail))
+            if ok:
+                text = " ".join(x for x in parts if x).strip()
+                print(f"asr: {len(segs)} phrase(s) transcribed while you spoke", flush=True)
+        elif spec and spec["done"].wait(3):
             text = spec["text"] or ""
         if not text:
             text = self.transcribe(audio)
@@ -1892,7 +1989,7 @@ class Martin:
             switched = None if shown else (self.brain_intent(text) or self.stage_intent(text) or self.session_intent(text))
             if self._pending_choice:
                 text = self._pending_choice
-            local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text))
+            local = None if (switched or shown) else (self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text) or (decided_intent(text) if self.cfg.get("decision", True) else None))
             label = None if (switched or local or shown) else fast_path(text)
             clip = None if (switched or local or label or shown) else self.clip.about(text)
             if untrusted or (clip and clip.get("ask")):
@@ -2400,6 +2497,12 @@ class Martin:
             from martin import router
             skip, p = router.needs_brain(text)     # local classifier, ~10 ms, no tokens
             if skip:
+                self.quick_mark = "routed"
+                return False
+        if self.cfg.get("decision", True) and self.cfg.get("decision_route", False):
+            verdict, p, ms = decision.route(text, 0.9)     # only a near-certain "needs the brain" counts
+            if verdict == "brain":
+                decision.record("route", verdict=verdict, p=round(p, 2), ms=ms, saved_tokens=decision.TOKENS_PER_QUICK_CALL)
                 self.quick_mark = "routed"
                 return False
         return reachable(BRAIN_HOSTS["claude"])

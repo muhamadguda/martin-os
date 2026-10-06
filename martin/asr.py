@@ -44,7 +44,13 @@ class ASR:
             return False
         try:
             import onnx_asr
-            m = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", str(PARAKEET), quantization="int8")
+            import onnxruntime as ort
+            # Measured on this 4-core laptop: 2 threads transcribe 10 s of speech in 1.5 s, 4 threads in 2.0 s
+            # (and 4 also starve the ears and the voice), so pin it.
+            so = ort.SessionOptions()
+            so.intra_op_num_threads = int(os.environ.get("MARTIN_ASR_THREADS", "2"))
+            so.inter_op_num_threads = 1
+            m = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", str(PARAKEET), quantization="int8", sess_options=so)
             m.recognize(np.zeros(8000, dtype=np.float32), sample_rate=16000)     # warm-up
             with self._lock:
                 self._engine, self.name = m, "parakeet"

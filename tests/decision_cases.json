@@ -1,0 +1,492 @@
+[
+{
+"text": "hey how's it going",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "tell me a fun fact about cats",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "what's the speed of light",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "who discovered penicillin",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "explain what an API is in one sentence",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "what's 48 divided by 6",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "how do you say good evening in Spanish",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "give me a word that means tired",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "is it healthy to drink coffee after dinner",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "what's the tallest mountain on earth",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "thanks Martin that was helpful",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "ok cool",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "what's the plural of octopus",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "why do cats purr",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "define inflation simply",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "كم عدد أيام السنة",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "ما معنى كلمة صبر",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "من كتب رواية الحرب والسلام",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "شكرا جزيلا",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "هل القهوة مفيدة",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "are you listening",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "you did well",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "what's a good name for a goldfish",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "how many minutes in a day",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "what's the opposite of generous",
+"intent": "chat",
+"needs_brain": false
+},
+{
+"text": "open the file manager",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "close all browser windows",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "turn the volume up a little",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "mute the microphone",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "dim the screen",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "switch to the next workspace",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "take a screenshot of this window",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "pause the music",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "start Spotify",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "launch the terminal",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "turn bluetooth off",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "put the laptop to sleep in ten minutes",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "maximize this window",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "connect to my home wifi",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "افتح التطبيق",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "اخفض الصوت",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "اغلق النافذة",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "شغل الأغنية التالية",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "switch to dark theme",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "kill the frozen app",
+"intent": "desktop",
+"needs_brain": true
+},
+{
+"text": "what's the weather in Alexandria tomorrow",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "who won the match last night",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "what's the current dollar rate in Egypt",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "latest news about the Mars mission",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "how much does the iPhone 17 cost in Cairo",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "find me a good pizza place near me",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "what time does the pharmacy on Tahrir close",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "is the Cairo metro running today",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "what's trending on GitHub today",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "search the web for Rust async tutorials",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "ما هو سعر الذهب اليوم",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "اخبار اليوم",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "ابحث عن مطاعم قريبة",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "look up the release date of the new Zelda",
+"intent": "web",
+"needs_brain": true
+},
+{
+"text": "do I have any meetings this afternoon",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "did anyone email me about the invoice",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "read my last email from Ahmed",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "what's on my calendar tomorrow",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "find the contract I downloaded last week",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "what did we decide about the Horus database yesterday",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "remind me to call the plumber at six",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "what's in my downloads folder",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "save a note that the router password is in the drawer",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "how much free disk space do I have",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "what am I working on right now",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "remember that I prefer window seats",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "هل لدي اجتماعات اليوم",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "ذكرني بالاتصال بأمي الساعة السابعة",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "اين ملف العقد",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "how many unread emails do I have",
+"intent": "personal",
+"needs_brain": true
+},
+{
+"text": "research the best standing desks and tell me when it's done",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "in the background compare three VPN providers and write it up",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "put together a full report on electric scooters in Egypt, I'll check later",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "go through my notes and draft a weekly summary, let me know when finished",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "analyze this repo and list the top ten refactors, take your time",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "keep an eye on the Horus build and tell me if it fails",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "every morning check the dollar rate and tell me if it moves",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "investigate why my laptop gets hot and report back when you know",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "ابحث بالتفصيل عن افضل الهواتف واخبرني عندما تنتهي",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "watch the price of this laptop and let me know if it drops",
+"intent": "job",
+"needs_brain": true
+},
+{
+"text": "be quiet for an hour",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "keep listening",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "switch to Codex",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "change your voice to Ryan",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "what are you working on",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "cancel that job",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "what are you watching",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "stop listening",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "undo that",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "do not disturb me for thirty minutes",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "I'm back",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "how much have I spent on tokens today",
+"intent": "self",
+"needs_brain": false
+},
+{
+"text": "are you using Claude or Codex",
+"intent": "self",
+"needs_brain": false
+}
+]
