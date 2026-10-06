@@ -2245,7 +2245,7 @@ class Martin:
             off = len(so_far[0]) + (1 if so_far[0] else 0)
             so_far[0] = (so_far[0] + " " + sentence).strip()
             self.reply = so_far[0]
-            self.push({"type": "reply", "reply": self.reply})
+            self.push({"type": "reply", "reply": self.reply, "chat": self.turn_chat})
             if len(self.reply) > 260:
                 self.promote("long reply")
             q.put((sentence, off))

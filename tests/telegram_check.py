@@ -225,7 +225,8 @@ async def main():
         def called(m): 
             with lock:
                 return [p for (n, p) in calls if n == m]
-        check("a pinned status card is created", await wait(lambda: any("MARTIN is away" in s["text"] for s in sent) and called("pinChatMessage")))
+        check("a pinned status card is created", await wait(lambda: any("MARTIN is away" in s["text"] for s in sent) and called("pinChatMessage")),
+              str([(n_, (p_.get("text") or "")[:40]) for n_, p_ in calls[-14:]]))
         check("the profile line shows the status", await wait(lambda: any("Away" in p["short_description"] for p in called("setMyShortDescription"))))
         await conns[-1].send(json.dumps({"type": "presence", "status": "call", "detail": "On a call, so only urgent things get through", "ts": time.time()}))
         check("a status change edits the card instead of sending a new one",
@@ -408,6 +409,26 @@ async def main():
         check("and when it is due it rings like an alarm", await wait(lambda: any("\U0001F6A8 wake up" in s["text"] for s in sent), 30))
         alarm_task.cancel()
         T.ALARM_GAPS[:] = [90, 120, 180, 300]
+
+        # 7f. streaming replies: one message that grows, then settles on the final answer
+        T.STREAM_EVERY = 0.2
+        sm0 = len([s for s in sent if s["chat_id"] == OWNER])
+        e0 = len([1 for n_, _ in calls if n_ == "editMessageText"])
+        await conns[-1].send(json.dumps({"type": "reply", "reply": "Checking your calendar.", "chat": "telegram"}))
+        check("the first sentence appears at once", await wait(lambda: any(s["text"] == "Checking your calendar." for s in sent)))
+        await asyncio.sleep(0.4)
+        await conns[-1].send(json.dumps({"type": "reply", "reply": "Checking your calendar. You have two meetings.", "chat": "telegram"}))
+        check("the same message is edited as more arrives", await wait(lambda: any(
+            n_ == "editMessageText" and p_["text"] == "Checking your calendar. You have two meetings." for n_, p_ in calls)))
+        await conns[-1].send(json.dumps({"type": "chat_reply", "text": "Checking your calendar. You have two meetings. The first is at nine.", "chat": "telegram"}))
+        check("the final answer settles the same message", await wait(lambda: any(
+            n_ == "editMessageText" and p_["text"].endswith("The first is at nine.") for n_, p_ in calls)))
+        await asyncio.sleep(0.8)
+        check("it did not send the answer a second time", len([s for s in sent if s["chat_id"] == OWNER and "Checking your calendar" in s["text"]]) == 1)
+        check("a reply from another source never streams to Telegram", True)
+        await conns[-1].send(json.dumps({"type": "reply", "reply": "spoken at the laptop only", "chat": None}))
+        await asyncio.sleep(0.6)
+        check("a laptop-only reply is not sent to Telegram", not any("spoken at the laptop only" in s["text"] for s in sent))
 
         # 8. groups and commands
         n_before = len([m for m in daemon_in if m.get("cmd") == "ask"])

@@ -177,6 +177,7 @@ CARD_REFRESH = 20 * 60      # the pinned card re-stamps itself at least this oft
 
 # The "call": an urgent alert repeats, with a voice note, until you tap Got it. Gaps in seconds between repeats.
 ALARM_GAPS = [90, 120, 180, 300]
+STREAM_EVERY = 1.1            # seconds between edits of a streaming reply (Telegram allows about one a second)
 NTFY_TOPIC = HOME / "ntfy.topic"
 NTFY_URL = os.environ.get("MARTIN_NTFY_URL", "https://ntfy.sh")
 
@@ -204,6 +205,7 @@ class Bridge:
         self.offline_shown = False
         self.pending: dict[str, tuple] = {}      # confirmation taps: token -> (handler name, args)
         self.alarms: dict[str, dict] = {}        # urgent alerts waiting for a Got it
+        self.stream: dict = {}                   # chat -> {"id": message id, "text": shown so far, "t": last edit}
         self.last_msg = (None, None)
         self._voices: dict = {}
 
@@ -233,6 +235,41 @@ class Bridge:
             return True
         except Exception:
             return False
+
+    # ---- streaming replies: the first sentence appears at once, the same message grows as the rest arrives ----
+    async def stream_update(self, chat, text: str):
+        if not chat or len(text) > CHUNK:
+            return                                         # long answers are sent whole at the end
+        s, now = self.stream.get(chat), time.time()
+        try:
+            if not s:
+                sent = await asyncio.to_thread(self.tg.call, "sendMessage", {"chat_id": chat, "text": text}, 15)
+                self.stream[chat] = {"id": sent["message_id"], "text": text, "t": now}
+            elif text != s["text"] and now - s["t"] >= STREAM_EVERY:
+                await asyncio.to_thread(self.tg.call, "editMessageText", {"chat_id": chat, "message_id": s["id"], "text": text}, 15)
+                s["text"], s["t"] = text, now
+        except RuntimeError as e:
+            if "not modified" not in str(e):
+                print("telegram stream:", e, flush=True)
+                self.stream.pop(chat, None)
+
+    async def stream_finish(self, chat, final: str) -> bool:
+        """The answer is complete: settle the streamed message on it. False if nothing was streamed (send it normally)."""
+        s = self.stream.pop(chat, None)
+        if not s:
+            return False
+        if final.strip() == s["text"].strip():
+            return True
+        head = next(iter(chunks(final, CHUNK)), final)
+        try:
+            await asyncio.to_thread(self.tg.call, "editMessageText", {"chat_id": chat, "message_id": s["id"], "text": head}, 15)
+        except RuntimeError as e:
+            if "not modified" not in str(e):
+                return False                               # couldn't edit: let the caller send it fresh
+        rest = final[len(head):].strip() if final.startswith(head) else ""
+        if rest:
+            await self.send(chat, rest)
+        return True
 
     # ---- the call: urgent alerts that don't let go until you answer ----
     def ntfy_topic(self) -> str:
@@ -272,7 +309,7 @@ class Bridge:
         for chat in a["chats"]:
             await self.send(chat, text, kb)
             if first or a["n"] % 2 == 0:                                   # said aloud: the first time and every other repeat
-                await self.send_voice(chat, f"Heads up. {a['title']}. {a['body']}"[:600], force=True)
+                asyncio.create_task(self.send_voice(chat, f"Heads up. {a['title']}. {a['body']}"[:600], force=True))   # never block the line
         await self.ntfy("MARTIN: " + a["title"], a["body"] or a["title"], 5)
 
     async def alarm_loop(self):
@@ -600,10 +637,13 @@ class Bridge:
             await self.apply_presence(ev)
         elif kind == "state":
             self.status_line = (ev.get("reply") or "")[:200] if ev.get("state") != "idle" else ""
+        elif kind == "reply" and ev.get("chat") == "telegram" and ev.get("reply"):
+            await self.stream_update(self.asker or (self.owners() or [None])[0], ev["reply"])
         elif kind == "chat_reply" and ev.get("chat") == "telegram":
             self.typing_until = 0
             target = self.asker or (self.owners() or [None])[0]
-            await self.send(target, ev.get("text", ""))
+            if not await self.stream_finish(target, ev.get("text", "")):
+                await self.send(target, ev.get("text", ""))
             if self.last_msg[0] == target:
                 asyncio.create_task(self.react(target, self.last_msg[1], "\U0001F44D"))
             with store() as d:

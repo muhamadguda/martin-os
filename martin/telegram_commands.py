@@ -492,6 +492,38 @@ def h_job(a):
     return _clip(run(["martin", "job", "log", a.strip()], 15) or "No such job.")
 
 
+def running_jobs() -> list[tuple[str, str]]:
+    """[(id, title)] of jobs that are running or waiting on you."""
+    out = []
+    for line in run("martin job list").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) >= 2 and parts[0] in ("running", "waiting", "queued"):
+            out.append((parts[1], parts[2][:60] if len(parts) > 2 else parts[1]))
+    return out
+
+
+def h_steer(a):
+    """Redirect a running job without stopping it: /steer also check the German sources, or /steer research: skip Reddit."""
+    text = a.strip()
+    jobs = running_jobs()
+    if not jobs:
+        return "Nothing is running right now. /jobs lists what finished."
+    ref = None
+    if ":" in text:
+        head, _, rest = text.partition(":")
+        hits = [j for j in jobs if head.strip().lower() in (j[0] + " " + j[1]).lower()]
+        if len(hits) == 1:
+            ref, text = hits[0][0], rest.strip()
+        elif len(hits) > 1:
+            return "That matches several jobs: " + "; ".join(j[1] for j in hits) + ". Use a more specific name before the colon."
+    if ref is None:
+        if len(jobs) > 1:
+            return "More than one job is running. Say which: /steer <part of its name>: <what to change>\n" + "\n".join(f"- {j[1]}" for j in jobs)
+        ref = jobs[0][0]
+    out = run(["martin", "job", "tell", ref, text], 20)
+    return out or f"Passed to the job: {text}"
+
+
 def h_canceljob(a):
     return run(["martin", "job", "cancel", a.strip()], 15) or "Cancelled."
 
@@ -846,6 +878,7 @@ CMDS: list[Cmd] = [
     C("jobs", "MARTIN", "Background jobs", "local", "h_jobs"),
     C("job", "MARTIN", "Follow a job", "local", "h_job", "req", "/job <id>"),
     C("canceljob", "MARTIN", "Cancel a job", "local", "h_canceljob", "req", "/canceljob <id>"),
+    C("steer", "MARTIN", "Redirect a running job: /steer skip Reddit", "local", "h_steer", "req", "/steer research: also check the Arabic sources"),
     C("do", "MARTIN", "Run a task in the background", "ask", "Run this as a background job and tell me when it's done: {args}", "req", "/do compare 3 laptops for me"),
     C("watches", "MARTIN", "Everything I'm watching for you", "local", "h_watches"),
     C("runwatch", "MARTIN", "Run a watch now", "local", "h_runwatch", "req", "/runwatch world news"),
