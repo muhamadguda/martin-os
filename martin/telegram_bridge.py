@@ -175,6 +175,12 @@ PROFILE_EVERY = 45          # seconds between profile-line updates (Telegram rat
 CARD_REFRESH = 20 * 60      # the pinned card re-stamps itself at least this often, so you can see I'm alive
 
 
+# The "call": an urgent alert repeats, with a voice note, until you tap Got it. Gaps in seconds between repeats.
+ALARM_GAPS = [90, 120, 180, 300]
+NTFY_TOPIC = HOME / "ntfy.topic"
+NTFY_URL = os.environ.get("MARTIN_NTFY_URL", "https://ntfy.sh")
+
+
 HELP = ("I'm MARTIN. Talk to me like you would at the laptop: text or voice notes.\n"
         "/status  what I'm doing\n/stop  stop what I'm doing\n/quiet [minutes]  no pings unless urgent\n"
         "/engaged  back to normal\n/help  this")
@@ -197,6 +203,7 @@ class Bridge:
         self.down_since = 0.0
         self.offline_shown = False
         self.pending: dict[str, tuple] = {}      # confirmation taps: token -> (handler name, args)
+        self.alarms: dict[str, dict] = {}        # urgent alerts waiting for a Got it
         self.last_msg = (None, None)
         self._voices: dict = {}
 
@@ -227,10 +234,67 @@ class Bridge:
         except Exception:
             return False
 
+    # ---- the call: urgent alerts that don't let go until you answer ----
+    def ntfy_topic(self) -> str:
+        try:
+            return NTFY_TOPIC.read_text().strip()
+        except OSError:
+            return ""
+
+    async def ntfy(self, title: str, body: str, priority: int = 5):
+        """Optional second channel: the free ntfy app, where priority 5 rings like an alarm (set it to override Do Not Disturb)."""
+        topic = self.ntfy_topic()
+        if not topic:
+            return
+        req = urllib.request.Request(f"{NTFY_URL}/{topic}", data=(body or title).encode(), method="POST",
+                                     headers={"Title": title[:200].encode("ascii", "ignore").decode() or "MARTIN", "Priority": str(priority),
+                                              "Tags": "rotating_light"})
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(urllib.request.urlopen, req, None, 10)
+
+    async def escalate(self, title: str, body: str = "", actions=None, chats=None):
+        aid = secrets.token_hex(3)
+        self.alarms[aid] = {"title": title, "body": body, "n": 0, "acked": False, "chats": chats or self.owners(),
+                            "next": time.time() + ALARM_GAPS[0], "actions": actions or []}
+        await self.alarm_send(aid, first=True)
+
+    async def alarm_send(self, aid: str, first: bool = False):
+        a = self.alarms.get(aid)
+        if not a:
+            return
+        head = "\U0001F6A8 " if first else f"\U0001F514 Still waiting ({a['n']}/{len(ALARM_GAPS)}): "
+        text = head + a["title"] + (("\n" + a["body"]) if first and a["body"] else "")
+        kb = [{"text": "\u2705 Got it", "callback_data": f"al:{aid}:ack"}, {"text": "\U0001F634 10 min", "callback_data": f"al:{aid}:snz"}]
+        for act in a["actions"][:2]:
+            token = f"a:{secrets.token_hex(4)}"
+            self.buttons[token] = act.get("request", "")
+            kb.append({"text": act.get("label", "Do it")[:24], "callback_data": token})
+        for chat in a["chats"]:
+            await self.send(chat, text, kb)
+            if first or a["n"] % 2 == 0:                                   # said aloud: the first time and every other repeat
+                await self.send_voice(chat, f"Heads up. {a['title']}. {a['body']}"[:600], force=True)
+        await self.ntfy("MARTIN: " + a["title"], a["body"] or a["title"], 5)
+
+    async def alarm_loop(self):
+        while True:
+            now = time.time()
+            for aid, a in list(self.alarms.items()):
+                if a["acked"] or now < a["next"]:
+                    continue
+                a["n"] += 1
+                if a["n"] > len(ALARM_GAPS):
+                    self.alarms.pop(aid, None)
+                    for chat in a["chats"]:
+                        await self.send(chat, f"I'll stop calling. Still unresolved: {a['title']}")
+                    continue
+                a["next"] = now + ALARM_GAPS[min(a["n"], len(ALARM_GAPS) - 1)]
+                await self.alarm_send(aid)
+            await asyncio.sleep(2)
+
     # ---- voice replies (/voice on): my answers as voice notes, in my own Piper voice ----
-    async def send_voice(self, chat, text: str):
+    async def send_voice(self, chat, text: str, force: bool = False):
         text = re.sub(r"https?://\S+|[*_`#>]+", "", text).strip()
-        if not text or len(text) > 900:
+        if not text or (len(text) > 900 and not force):
             return                                   # long answers stay text
         try:
             ogg = await asyncio.to_thread(self.synth_ogg, text)
@@ -464,7 +528,8 @@ class Bridge:
         steps = spec.get("seq") or [spec]
         with store() as d:
             for st in steps:
-                d.setdefault("reminders", []).append({"at": st["at"], "text": st["text"], "id": secrets.token_hex(3)})
+                d.setdefault("reminders", []).append({"at": st["at"], "text": st["text"], "id": secrets.token_hex(3),
+                                                      "alarm": bool(st.get("alarm") or spec.get("alarm"))})
 
     async def remind_loop(self):
         while True:
@@ -475,6 +540,9 @@ class Bridge:
                 d["reminders"] = [r for r in rs if r["at"] > now]
             for r in due:
                 late = now - r["at"] > 300
+                if r.get("alarm"):
+                    await self.escalate(r["text"], "It's the time you asked me to call you." + (" (late: I was offline)" if late else ""))
+                    continue
                 for chat in self.owners():
                     await self.send(chat, "\u23f0 " + r["text"] + (" (late: I was offline)" if late else ""))
             await asyncio.sleep(10)
@@ -493,6 +561,18 @@ class Bridge:
             _, cid, ans = data.split(":", 2)
             await self.to_daemon({"cmd": "confirm_answer", "id": cid, "ok": ans == "y"})
             await self.send(chat, "Going ahead." if ans == "y" else "Okay, I won't.")
+        elif data.startswith("al:"):                      # al:<id>:ack|snz
+            _, aid, what = data.split(":", 2)
+            a = self.alarms.get(aid)
+            if a and what == "ack":
+                a["acked"] = True
+                self.alarms.pop(aid, None)
+                await self.send(chat, "Okay, got it. I'll leave it with you.")
+            elif a and what == "snz":
+                a["next"], a["n"] = time.time() + 600, max(0, a["n"] - 1)
+                await self.send(chat, "Okay, I'll ask again in 10 minutes.")
+            else:
+                await self.send(chat, "That one is already handled.")
         elif data[:3] in ("mo:", "ef:"):                  # a model / effort button
             _, brain, value = data.split(":", 2)
             self.asker = chat
@@ -555,6 +635,8 @@ class Bridge:
             btn = [{"text": "Allow", "callback_data": f"c:{ev['id']}:y"},
                    {"text": "Deny", "callback_data": f"c:{ev['id']}:n"}]
             await self.send(self.asker or (self.owners() or [None])[0], f"Before I go on: I'd like to {ev.get('desc', '')}. Allow?", btn)
+        elif kind == "chat_push" and ev.get("urgency") == "urgent":
+            await self.escalate(ev.get("title", "Urgent"), ev.get("body", ""), ev.get("actions") or [])
         elif kind == "chat_push":
             text = (ev.get("body") or "").replace(" \u2022 ", "\n\u2022 ")           # digests: one item per line
             if text.startswith("\u2022 ") is False and "\n\u2022 " in text:
@@ -714,6 +796,9 @@ async def hook_server(bridge: "Bridge"):
                     urgent = data.get("urgency") == "urgent"
                     if not msg:
                         status, out = 400, {"error": "need title or body"}
+                    elif urgent and data.get("call", True):
+                        await bridge.escalate(title or "Urgent", text)
+                        status, out = 200, {"ok": True, "called": True}
                     else:
                         for chat in bridge.owners():
                             await bridge.send(chat, ("Heads up: " if urgent else "") + msg[:3500], None, silent=not urgent and bool(data.get("quiet")))
@@ -756,7 +841,7 @@ async def serve():
     stop = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
     asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)
-    tasks = [asyncio.create_task(c) for c in (b.poll_loop(), b.ws_loop(), b.typing_loop(), b.remind_loop(), hook_server(b))]
+    tasks = [asyncio.create_task(c) for c in (b.poll_loop(), b.ws_loop(), b.typing_loop(), b.remind_loop(), b.alarm_loop(), hook_server(b))]
     await stop.wait()
     with contextlib.suppress(Exception):                   # leaving: say so before going quiet
         await asyncio.wait_for(b.apply_presence({"status": "offline", "detail": "MARTIN's Telegram link is restarting or the laptop is shutting down"}, force=True), 8)
@@ -808,6 +893,14 @@ def cli(argv: list[str]) -> int:
             gone = d["allowed"].pop(rest[0] if rest else "", None)
         print("Removed." if gone else "No such Telegram id.")
         return 0 if gone else 1
+    if cmd == "ntfy":
+        if rest:
+            HOME.mkdir(parents=True, exist_ok=True)
+            NTFY_TOPIC.write_text(rest[0].strip() + "\n"); os.chmod(NTFY_TOPIC, 0o600)
+            print(f"Saved. Install the ntfy app on your phone and subscribe to: {rest[0].strip()}  (urgent alerts will ring it too)")
+        else:
+            print("Usage: martin channel ntfy <a long random topic name>. Current: " + (NTFY_TOPIC.read_text().strip() if NTFY_TOPIC.exists() else "none"))
+        return 0
     if cmd == "hook":
         return hook_cli(rest)
     if cmd == "profile":

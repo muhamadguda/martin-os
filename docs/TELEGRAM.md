@@ -58,6 +58,18 @@ Replies get a 👀 when seen and a 👍 when answered; `/voice on` adds voice no
   `/history 10` on Telegram. Raw: ~/Martin/logs/DATE.jsonl, the brain's work in ~/Martin/logs/transcripts, journals in
   ~/Martin/memory/journal, job traces in ~/Martin/jobs/<id>/.
 
+## The call (free)
+Telegram bots can't place real calls (only a user account can, which means automating an account with a second phone number
+and risking a ban). What works, free: an **urgent alert becomes an alarm**. It arrives as a loud message with a voice note
+saying what's wrong, then repeats (after 90 s, 2 min, 3 min, 5 min) until you tap **Got it** (or **10 min** to snooze), and gives up
+politely after the last repeat. `/callme at 14:00 wake up`, `/callme in 30m take the pills` schedule one. `martin hook notify
+"Deploy failed" --urgent` and every urgent heartbeat alert (power cut on low battery, takeover-looking security mail) ring this way.
+Make the phone actually ring (Android, once): Telegram -> your chat with the bot -> Notifications -> Sound: a ringtone; then
+Android Settings -> Apps -> Telegram -> Notifications -> the bot's channel -> Importance "Urgent" and "Override Do Not Disturb".
+Second channel, also free: install the **ntfy** app, subscribe to a long random topic, run `martin channel ntfy <topic>`; urgent
+alerts then also fire an alarm-priority ntfy notification. (Real phone calls cost money: Twilio's trial credit works only for
+numbers you verify and plays a trial message first, so I haven't built that.)
+
 ## Webhooks
 `martin hook notify "Deploy failed" --title Vercel --urgent` or `martin hook ask "summarize the failing deploy"`.
 HTTP: `POST http://127.0.0.1:47802/hooks/notify|ask` with `Authorization: Bearer $(martin hook token)`. Local only; expose it with your own tunnel.

@@ -425,6 +425,15 @@ def h_pomodoro(a):
                  remind={"seq": steps})
 
 
+def h_callme(a):
+    """A reminder that doesn't let go: it repeats, with a voice note, until you tap Got it."""
+    got = parse_when(a)
+    if not got or not got[1]:
+        return "Usage: /callme in 30m take the pills, /callme at 14:00 wake up, /callme tomorrow 9:00 call the bank"
+    at, what = got
+    return Reply(text=f"I'll call you {datetime.fromtimestamp(at):%a %H:%M}: {what}", remind={"at": at, "text": what, "alarm": True})
+
+
 def h_reminders(_a):
     from martin import telegram_bridge as T
     with T.store() as d:
@@ -890,6 +899,7 @@ CMDS: list[Cmd] = [
     C("compact", "MARTIN", "Compact the conversation: /compact, /compact codex", "local", "h_compact", "opt"),
     # --- Notes, time, reminders
     C("remind", "Time", "Reminder: /remind in 20m tea", "local", "h_remind", "req", "/remind at 18:30 tea"),
+    C("callme", "Time", "A reminder that rings until you answer: /callme at 14:00 wake up", "local", "h_callme", "req", "/callme in 30m take the pills", aliases=("call",)),
     C("reminders", "Time", "Pending reminders", "local", "h_reminders"),
     C("unremind", "Time", "Cancel a reminder", "local", "h_unremind", "req"),
     C("timer", "Time", "Timer in minutes: /timer 25", "local", "h_timer", "req", "/timer 25 tea"),

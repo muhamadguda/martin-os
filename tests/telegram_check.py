@@ -23,7 +23,7 @@ from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="martin-tg-"))
 PORT_API, PORT_WS = 47951, 47952
-os.environ.update(MARTIN_HOOK_PORT="47953", MARTIN_TELEGRAM_HOME=str(TMP), MARTIN_TELEGRAM_API=f"http://127.0.0.1:{PORT_API}",
+os.environ.update(MARTIN_NTFY_URL="http://127.0.0.1:47951/ntfy", MARTIN_HOOK_PORT="47953", MARTIN_TELEGRAM_HOME=str(TMP), MARTIN_TELEGRAM_API=f"http://127.0.0.1:{PORT_API}",
                   MARTIN_DAEMON_WS=f"ws://127.0.0.1:{PORT_WS}")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from martin import telegram_bridge as T  # noqa: E402
@@ -31,7 +31,7 @@ from martin import telegram_commands as TC  # noqa: E402
 import websockets  # noqa: E402
 
 OWNER, STRANGER = 1111, 2222
-sent, calls, updates, files, uploads = [], [], [], {}, []
+sent, calls, updates, files, uploads, ntfy_hits = [], [], [], {}, [], []
 lock = threading.Lock()
 fails = []
 
@@ -66,6 +66,10 @@ class Fake(BaseHTTPRequestHandler):
         method = self.path.rsplit("/", 1)[-1]
         n = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(n)
+        if self.path.startswith("/ntfy/"):                                    # the optional ntfy ring
+            with lock:
+                ntfy_hits.append((self.path, dict(self.headers), raw.decode()))
+            return self.reply({"ok": True})
         if "multipart" in self.headers.get("Content-Type", ""):          # sendPhoto / sendDocument
             with lock:
                 uploads.append((method, len(raw)))
@@ -210,8 +214,8 @@ async def main():
         await conns[-1].send(json.dumps({"type": "chat_push", "title": "Build failed", "body": "Horus: 3 tests red.",
                                          "urgency": "urgent", "actions": [{"label": "Show me", "request": "show the failing tests"}]}))
         check("a proactive push reaches the owner", await wait(lambda: any(
-            "Heads up: Build failed" in t and "3 tests red" in t for t in texts(OWNER))))
-        tok = [s for s in sent if "Build failed" in s["text"]][-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+            "Build failed" in t and "3 tests red" in t for t in texts(OWNER))))
+        tok = [b for s in sent if "Build failed" in s["text"] for r_ in s["reply_markup"]["inline_keyboard"] for b in r_ if b["text"] == "Show me"][-1]["callback_data"]
         update(callback_query={"id": "cb3", "from": {"id": OWNER}, "data": tok, "message": {"chat": {"id": OWNER}}})
         check("an alert button runs its request", await wait(lambda: any(
             m.get("cmd") == "ask" and m["text"] == "show the failing tests" for m in daemon_in)))
@@ -365,13 +369,45 @@ async def main():
         check("the webhook refuses a missing or wrong token", await asyncio.to_thread(_hit, "/hooks/notify", {"body": "x"}) == 401
               and await asyncio.to_thread(_hit, "/hooks/notify", {"body": "x"}, "nope") == 401)
         check("a webhook notify reaches Telegram", await asyncio.to_thread(_hit, "/hooks/notify", {"title": "Deploy failed", "body": "horusrepair main", "urgency": "urgent"}, tok) == 200
-              and await wait(lambda: any("Heads up: Deploy failed" in t and "horusrepair main" in t for t in texts(OWNER))))
+              and await wait(lambda: any("Deploy failed" in t and "horusrepair main" in t for t in texts(OWNER))))
         check("a webhook ask goes to the brain", await asyncio.to_thread(_hit, "/hooks/ask", {"text": "summarize the failing deploy"}, tok) == 202
               and await wait(lambda: any(m.get("cmd") == "ask" and m["text"] == "summarize the failing deploy" and m.get("untrusted") for m in daemon_in)))
         hook_task.cancel()
         # doctor
         from martin import doctor as _doc
         check("doctor produces a readable report", "daemon" in _doc.text() or "Telegram" in _doc.text())
+
+        # 7e. the call: urgent alerts repeat until you answer
+        (TMP / "ntfy.topic").write_text("martin-test-topic\n")
+        T.ALARM_GAPS[:] = [1, 1]
+        alarm_task = asyncio.create_task(bridge.alarm_loop())
+        v0 = len([1 for m_, _ in uploads if m_ == "sendVoice"])
+        await conns[-1].send(json.dumps({"type": "chat_push", "title": "Power cut", "body": "Running on battery at 40%.", "urgency": "urgent", "actions": []}))
+        check("an urgent alert arrives as an alarm with Got it / 10 min buttons", await wait(lambda: any(
+            "\U0001F6A8 Power cut" in s["text"] and any(b["text"].endswith("Got it") for r_ in [s["reply_markup"]["inline_keyboard"][0]] for b in r_) for s in sent)))
+        check("it is also said aloud as a voice note", await wait(lambda: len([1 for m_, _ in uploads if m_ == "sendVoice"]) > v0))
+        check("and rings the ntfy app at maximum priority", await wait(lambda: any(h[1].get("Priority") == "5" and "Power cut" in h[1].get("Title", "") for h in ntfy_hits)))
+        check("it does not let go: a reminder follows", await wait(lambda: any("Still waiting (1/2): Power cut" in t_ for t_ in texts(OWNER)), 10))
+        al = [s for s in sent if "\U0001F6A8 Power cut" in s["text"]][-1]["reply_markup"]["inline_keyboard"][0]
+        update(callback_query={"id": "al1", "from": {"id": OWNER}, "data": al[0]["callback_data"], "message": {"chat": {"id": OWNER}}})
+        check("Got it stops it", await wait(lambda: any("Okay, got it" in t_ for t_ in texts(OWNER))))
+        n_wait = sum("Still waiting" in t_ for t_ in texts(OWNER))
+        await asyncio.sleep(4)
+        check("...for good", sum("Still waiting" in t_ for t_ in texts(OWNER)) == n_wait)
+        await conns[-1].send(json.dumps({"type": "chat_push", "title": "Server down", "body": "", "urgency": "urgent", "actions": []}))
+        await wait(lambda: any("\U0001F6A8 Server down" in s["text"] for s in sent))
+        al = [s for s in sent if "\U0001F6A8 Server down" in s["text"]][-1]["reply_markup"]["inline_keyboard"][0]
+        update(callback_query={"id": "al2", "from": {"id": OWNER}, "data": al[1]["callback_data"], "message": {"chat": {"id": OWNER}}})
+        check("10 min snoozes it", await wait(lambda: any("again in 10 minutes" in t_ for t_ in texts(OWNER))))
+        await asyncio.sleep(4)
+        check("a snoozed alarm stays quiet", not any("Still waiting" in t_ and "Server down" in t_ for t_ in texts(OWNER)))
+        await conns[-1].send(json.dumps({"type": "chat_push", "title": "Backup failed", "body": "", "urgency": "urgent", "actions": []}))
+        check("an alarm nobody answers gives up politely after its repeats", await wait(lambda: any("I'll stop calling. Still unresolved: Backup failed" in t_ for t_ in texts(OWNER)), 15))
+        msg(OWNER, "/callme in 1s wake up")
+        check("/callme schedules a call", await wait(lambda: any("I'll call you" in t_ and "wake up" in t_ for t_ in texts(OWNER))))
+        check("and when it is due it rings like an alarm", await wait(lambda: any("\U0001F6A8 wake up" in s["text"] for s in sent), 30))
+        alarm_task.cancel()
+        T.ALARM_GAPS[:] = [90, 120, 180, 300]
 
         # 8. groups and commands
         n_before = len([m for m in daemon_in if m.get("cmd") == "ask"])
