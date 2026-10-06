@@ -45,6 +45,43 @@ checks (Island under KWin, Magic Lamp, titlebar glow, Chromium), stronger safety
 (per-job permission scopes, a visible audit of what each job touched), KRunner inline answers,
 Arabic ASR.
 
+## CHECKPOINT 2026-10-06 (paused by the user; resume here)
+Everything below is committed on `martin-os` (last: 566f79b) and live, except the items under "Next".
+Built and live today: voice speedups (early end of turn, phrase-by-phrase transcription, CPU priority), local decision model (narrow),
+Telegram bridge (166 commands, presence card, streaming replies, voice notes, files, groups via /here, webhooks, the call = escalating
+alarm + ntfy), schedule model (sleep/shift/wind-down), 17 watches + mail triage (label/archive only), Google Tasks two-way (needs the
+user's OAuth client), calendar iCal fallback, context governor + native compaction for both brains, provider-aware model/effort pickers,
+connector helper (`martin helper`), token diet (49k -> 20k baseline), history panel, `martin doctor`, ADHD support (skill + persona + /now /begin /dump /park /bd).
+Tests: `PYTHONPATH=. ~/.local/share/martin/venv/bin/python tests/<name>.py` for telegram_check (98), heartbeat_check, gate_check,
+job_talk_check, machine_check, commandmatch_check, gtasks_check, connect_check, history_check, steer_check, context_check (plain python3).
+Live-only: tests/context_live.py (spends tokens).
+
+### Next (in this order; user asked for all of them)
+1. **KRunner inline answers (#5).** Design decided, not started. The runner is `~/src/omarchy-kde/bin/omarchy-krunner` (D-Bus, system python
+   has dbus but NOT websockets/numpy; separate git repo, symlinked into ~/.local/bin). KRunner calls Match on every keystroke, so: (a) daemon
+   starts a unix socket `$XDG_RUNTIME_DIR/martin-quick.sock` (start next to `self.heartbeat.start()` in daemon.py, ~line 3476): one line in,
+   one JSON line out; it uses `commandmatch.match(text, fast=True)` (add a `fast` flag that skips embeddings) and runs only INSTANT local
+   handlers (battery temp mem disk load uptime todos notes reminders schedule nowplaying top) with a 0.5 s timeout and a 15 s per-command
+   cache; (b) the runner's Match connects with a 0.35 s timeout and, if it gets an answer, inserts it as the FIRST result (title = first line,
+   subtext = the rest, category MARTIN, relevance 1.0); Run on it shows the full answer in a notification. Tests: socket round trip + timeout behaviour.
+2. **Arabic / Egyptian / code-switching ASR (#6).** Plan, model choice, test clips: docs/arabic-asr.md. The conversion may already be installed
+   (`ls ~/.local/share/martin/asr/whisper-egy-cs-small-int8`); if not, see that doc. Benchmark first, then integrate behind the language gate.
+3. **Gmail push triggers.** Cheapest real design: reuse the Google OAuth client of `martin connect google` with extra read-only scopes
+   (gmail.readonly, calendar.readonly) so one consent covers Tasks + Gmail + Calendar for both brains; poll `users.history.list` every ~2 min
+   (free, no model) and run "Mail triage" immediately when new mail arrives instead of waiting 2 h. NOTE: External apps in Testing mode expire
+   refresh tokens after 7 days; publish the consent screen to "In production" (unverified warning is fine for one user). Needs the user's client JSON first.
+4. **Phone camera / screen sharing.** Telegram already takes photos and files (the brain sees them). Live sharing = the PWA (`martin remote`,
+   web/remote/app.js): add "Send camera photo" (input capture) and "Share screen snapshot" (getDisplayMedia, one frame) buttons that upload to
+   the daemon and ask. Continuous streaming is not worth the tokens; snapshots on demand are.
+5. Smaller: `/export-session`, WhatsApp (deferred by the user), per-job permission scopes and an audit of what each job touched (safety rail #4 from the old plan).
+
+### User steps still open
+- Google Cloud OAuth Desktop client -> `~/.config/martin/google_client.json` -> `martin connect google` (Tasks now; Gmail/Calendar when #3 lands).
+- `martin connect calendar` (iCal link) if you prefer not to wait for #3; `martin connect spaceship`.
+- `~/src/martin/tools/install-undo-hook.sh` (undo). Delete leftovers: `~/.local/share/martin/kokoro`, `~/.local/share/martin/asr/parakeet-eou-streaming`, `~/src/martin/martin/stream_asr.py`.
+- Android: loud notification setup for "the call" (docs/TELEGRAM.md); optional ntfy app + `martin channel ntfy <topic>`.
+- Restart the Plasma panel once to see the new "Conversation history" orb menu entry.
+
 ## Log
 - 2026-10-05 job-talk merged (90ed163). attention.py + heartbeat.py (2a07856), task bay and the
   offscreen tests. Not yet restarted: a job was running and the screen was locked.
