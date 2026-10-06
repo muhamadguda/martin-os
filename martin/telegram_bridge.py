@@ -206,6 +206,7 @@ class Bridge:
         self.pending: dict[str, tuple] = {}      # confirmation taps: token -> (handler name, args)
         self.alarms: dict[str, dict] = {}        # urgent alerts waiting for a Got it
         self.stream: dict = {}                   # chat -> {"id": message id, "text": shown so far, "t": last edit}
+        self.username = ""
         self.last_msg = (None, None)
         self._voices: dict = {}
 
@@ -409,8 +410,12 @@ class Bridge:
         if "callback_query" in upd:
             return await self.on_callback(upd["callback_query"])
         msg = upd.get("message")
-        if not msg or msg.get("chat", {}).get("type") != "private":
-            return                                      # groups, channels: not for me
+        if not msg:
+            return
+        if msg.get("chat", {}).get("type") in ("group", "supergroup"):
+            return await self.on_group(msg)
+        if msg.get("chat", {}).get("type") != "private":
+            return                                      # channels: not for me
         uid, chat = str(msg["from"]["id"]), msg["chat"]["id"]
         name = " ".join(x for x in (msg["from"].get("first_name"), msg["from"].get("last_name")) if x)[:60]
         with store() as d:
@@ -457,6 +462,54 @@ class Bridge:
         with contextlib.suppress(RuntimeError):
             await asyncio.to_thread(self.tg.call, "setMessageReaction", {
                 "chat_id": chat, "message_id": message_id, "reaction": [{"type": "emoji", "emoji": emoji}]}, 10)
+
+    # ---- group chats: allow-listed by you, answers only you, only when addressed ----
+    GROUP_OK_CATS = {"Know", "Write", "Think", "Learn", "Fun", "Build", "Meta"}
+
+    async def on_group(self, msg: dict):
+        chat, uid = msg["chat"]["id"], str(msg.get("from", {}).get("id", ""))
+        text = (msg.get("text") or msg.get("caption") or "").strip()
+        title = msg["chat"].get("title", "a group")
+        with store() as d:
+            owner = uid in d["allowed"]
+            groups = d.setdefault("groups", {})
+            known = str(chat) in groups
+            first = re.split(r"[\s@]", text, 1)[0].lower() if text.startswith("/") else ""
+            if owner and first == "/here":
+                if "off" in text.lower().split()[1:2]:
+                    groups.pop(str(chat), None)
+                else:
+                    groups[str(chat)] = {"title": title, "by": uid, "since": time.time()}
+        if first == "/here" and owner:
+            return await self.send(chat, f"Off for '{title}'." if "off" in text.lower().split()[1:2] else
+                                   "I'm here. Mention me or reply to me and I'll answer, but only to you. Others can't give me commands, "
+                                   "and I won't share anything private here. (/here off to remove me.)")
+        if not (known and owner):
+            return                                      # unknown group or a stranger: silence
+        me = f"@{self.username}".lower() if self.username else ""
+        replied_to_me = bool((msg.get("reply_to_message") or {}).get("from", {}).get("is_bot")
+                             and (msg["reply_to_message"]["from"].get("username", "").lower() == self.username.lower()))
+        mentioned = bool(me and me in text.lower())
+        is_cmd = text.startswith("/")
+        if not (mentioned or replied_to_me or is_cmd):
+            return
+        clean = re.sub(rf"(?i){re.escape(me)}", "", text).strip() if me else text
+        self.asker = chat
+        if is_cmd:
+            from martin import telegram_commands as TC
+            cmd = TC.lookup(clean.split()[0].split("@")[0])
+            if cmd is None:
+                return
+            if cmd.cat not in self.GROUP_OK_CATS or (cmd.kind == "local" and cmd.cat != "Fun"):
+                return await self.send(chat, "I only do that in our private chat.")
+            return await self.on_command(chat, clean)
+        quoted = ""
+        r = msg.get("reply_to_message") or {}
+        if r and not r.get("from", {}).get("is_bot"):
+            quoted = f' They are replying to this message from {r.get("from", {}).get("first_name", "someone")}: "{(r.get("text") or "")[:400]}"'
+        note = (f"[This is the group chat '{title}': other people read your reply. Answer only the owner's request, share nothing private "
+                f"(mail, files, tasks, memory, the machine).{quoted}] ")
+        await self.ask(chat, note + clean, "a group chat message")
 
     async def ask(self, chat, text: str, untrusted=None):
         if not self.daemon_ok:
@@ -878,6 +931,7 @@ async def serve():
     print(f"telegram: bot @{me.get('username')} ready", flush=True)
     await asyncio.to_thread(configure_profile, tg)
     b = Bridge(tg)
+    b.username = me.get("username", "")
     stop = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
     asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)
