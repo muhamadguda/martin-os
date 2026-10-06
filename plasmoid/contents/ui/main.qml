@@ -66,6 +66,11 @@ PlasmoidItem {
             onTriggered: exec.run("martin restart --all --now")
         },
         PlasmaCore.Action {
+            text: "Conversation history\u2026"
+            icon.name: "view-history"
+            onTriggered: exec.run("martin history today")
+        },
+        PlasmaCore.Action {
             text: "Show thinking transcript\u2026"
             icon.name: "view-list-text"
             onTriggered: exec.run("konsole -e martin transcript -f")

@@ -126,6 +126,8 @@ def parse_check(raw: str) -> dict:
             actions.append({"label": a.group(1).strip()[:24], "request": a.group(2).strip()})
         else:
             body.append(line)
+    if any(x.strip() and not re.fullmatch(r"\W*nothing\W*", x.strip(), re.I) for x in body):
+        body = [x for x in body if not re.fullmatch(r"\W*nothing\W*", x.strip(), re.I)]     # a stray NOTHING after a real report
     say = re.sub(r"[*_`#>]+", "", " ".join(x.strip() for x in body if x.strip()))
     say = re.sub(r"\s+", " ", say).strip()
     nothing = not say or bool(re.match(r"^\W*(nothing|no news|nothing new|all clear)\W*$", say, re.I))
@@ -217,6 +219,7 @@ class Heartbeat:
         self._sense_jobs()
         self._sense_system()
         self._sense_machine()
+        self._sense_tasks()
         self._sense_mail()
         self._sense_self()
 
@@ -276,6 +279,23 @@ class Heartbeat:
         for f in M.findings(r, self.machine_hist):
             self.alert("machine:" + f["key"], f["title"], f["body"], urgency=f["urgency"], actions=f.get("actions"),
                        speak=f["title"] + "." if f["urgency"] == "urgent" else None, cool=f.get("cool", 3600))
+
+    def _sense_tasks(self):
+        """Google Tasks (what Gemini on the phone saved) -> todo.md, new ones announced. Free: no model."""
+        from martin import gtasks
+        if not gtasks.configured():
+            return
+
+        def new(title, due, notes):
+            self.alert("gtask:" + _hash(title), "New task: " + title, (due + ". " if due else "") + "Saved from your phone.",
+                       urgency="normal", cool=3600,
+                       actions=[{"label": "Get me started", "request": f"Help me start: {title}. Give the smallest first step."}])
+        try:
+            r = gtasks.sync(on_new=new)
+            if r["new"] and r["baseline"]:
+                self.m.log({"event": "gtasks-baseline", "tasks": len(r["new"])})
+        except Exception as e:
+            print("gtasks:", repr(e)[:120], flush=True)
 
     def _sense_mail(self):
         from martin import briefing as B
@@ -396,10 +416,10 @@ class Heartbeat:
             self.watches = disk                     # edited by hand, or by the CLI
 
     def add_watch(self, title, instructions, every=0.0, daily="", at="", until=0.0, notify="change", silent=False,
-                  connectors=False) -> dict:
+                  connectors=False, hours="") -> dict:
         w = {"id": datetime.now().strftime("%m%d%H%M%S") + "-" + (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:24] or "watch"),
              "title": title.strip()[:80], "instructions": instructions.strip(), "created": time.time(),
-             "every": every or 0, "daily": daily or "", "once_at": 0.0, "until": until or 0.0, "notify": notify, "silent": bool(silent), "connectors": bool(connectors),
+             "every": every or 0, "daily": daily or "", "once_at": 0.0, "until": until or 0.0, "notify": notify, "silent": bool(silent), "connectors": bool(connectors), "hours": hours or "",
              "active": True, "last_run": 0.0, "runs": 0, "last_said": "", "last_hash": "", "job": None}
         if at:
             try:
@@ -431,7 +451,8 @@ class Heartbeat:
                 return {"type": "watch_result", "ok": False, "text": "A watch needs instructions."}
             w = self.add_watch(str(cmd.get("title", "Watch")), str(cmd["instructions"]), float(cmd.get("every") or 0),
                                str(cmd.get("daily") or ""), str(cmd.get("at") or ""), float(cmd.get("until") or 0),
-                               str(cmd.get("notify") or "change"), bool(cmd.get("silent")), bool(cmd.get("connectors")))
+                               str(cmd.get("notify") or "change"), bool(cmd.get("silent")), bool(cmd.get("connectors")),
+                               str(cmd.get("hours") or ""))
             self.last_sense = 0                     # evaluate right away
             return {"type": "watch_result", "ok": True, "text": f"Watching: {w['title']} ({self.describe_schedule(w)})", "id": w["id"]}
         w = self.find_watch(str(cmd.get("ref", "")))
@@ -483,6 +504,11 @@ class Heartbeat:
         if w.get("until") and now > w["until"]:
             w["active"] = False
             return False
+        if w.get("hours"):                              # only while he is awake, e.g. "14:00-02:00"
+            a, b = (w["hours"].split("-") + [""])[:2]
+            hhmm = datetime.fromtimestamp(now).strftime("%H:%M")
+            if a and b and not ((a <= hhmm or hhmm < b) if a > b else (a <= hhmm < b)):
+                return False
         if w.get("once_at"):
             return not w["runs"] and now >= w["once_at"]
         if w.get("daily"):

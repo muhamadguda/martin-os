@@ -3,6 +3,7 @@
   martin calendar [today|tomorrow|week|YYYY-MM-DD]   your Google Calendar, read-only, from its private iCal link
   martin connect calendar     save that link (Google Calendar > Settings > your calendar > "Secret address in iCal format")
   martin connect spaceship    save a Spaceship API key and register the Spaceship MCP server with Claude AND Codex
+  martin connect google       sign in to Google Tasks once (see martin/gtasks.py for the 5-minute setup)
   martin connect status       what each brain can reach right now
 
 Why an iCal link for the calendar: Google's calendar tools need an OAuth consent that only claude.ai's own connector
@@ -126,9 +127,13 @@ def connect(argv: list[str]) -> int:
                 print(f"{cmd[0]}: " + ("registered" if r.returncode == 0 else (r.stderr or r.stdout).strip()[:120]))
         print("Spaceship is set up for both brains. Restart MARTIN so the brain picks it up: martin restart")
         return 0
+    if sub == "google":
+        from martin import gtasks
+        return gtasks.setup()
     if sub == "status":
         from martin import doctor
         rows = [("Calendar (iCal, both brains)", configured()), ("Spaceship (both brains)", SPACESHIP_ENV.exists()),
+                ("Google Tasks (two-way, both brains)", __import__("martin.gtasks", fromlist=["x"]).configured()),
                 ("GitHub (gh CLI, both brains)", bool(shutil.which("gh") and subprocess.run(["gh", "auth", "status"], capture_output=True).returncode == 0))]
         out = [f"{'connected' if ok else 'NOT connected':14} {name}" for name, ok in rows]
         cl = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True, timeout=90).stdout

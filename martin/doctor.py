@@ -109,6 +109,17 @@ def checks(deep: bool = False) -> list[tuple[str, str, str]]:
             add(WARN, "the laptop is on battery", "plug it in: it is meant to run 24/7")
     except Exception as e:
         add(WARN, "machine readings failed", str(e)[:80])
+    # Google Tasks
+    try:
+        from martin import gtasks
+        if gtasks.configured():
+            st = gtasks._state()
+            age = (time.time() - st.get("synced", 0)) / 60
+            add(OK if age < 30 else WARN, f"Google Tasks connected, last synced {age:.0f} min ago", "" if age < 30 else "check the heartbeat: martin heartbeat tick")
+        else:
+            add(WARN, "Google Tasks isn't connected", "martin connect google (what Gemini saves on your phone)")
+    except Exception as e:
+        add(WARN, "Google Tasks check failed", str(e)[:80])
     # watches
     try:
         ws = json.loads((HOME / "Martin/memory/watches.json").read_text())

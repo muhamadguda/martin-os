@@ -294,26 +294,52 @@ def _todos():
 
 
 def h_todo(a):
-    _append(TODOS, f"- [ ] {a.strip()}")
-    return f"Added. You have {sum(1 for l in _todos() if '[ ]' in l)} open."
+    from martin import gtasks
+    line = f"- [ ] {a.strip()}"
+    mk = gtasks.add(a) if gtasks.configured() else None             # also lands in Google Tasks (and on your phone)
+    if mk:
+        line += f" <!--gt:{mk}-->"
+    _append(TODOS, line)
+    return f"Added{' (and in Google Tasks)' if mk else ''}. You have {sum(1 for l in _todos() if '[ ]' in l)} open."
 
 
 def h_todos(_a):
+    from martin import gtasks
     items = _todos()
     open_ = [(i + 1, l) for i, l in enumerate(items) if "[ ]" in l]
     if not open_:
         return "Nothing on your list. /todo <text> adds one."
-    return "To do:\n" + "\n".join(f"{i}. {l.replace('- [ ] ', '')}" for i, l in open_)
+    return "To do:\n" + "\n".join(f"{i}. {gtasks.clean(l).replace('- [ ] ', '')}" for i, l in open_)
 
 
 def h_done(a):
+    from martin import gtasks
     items = _todos()
     if not a.strip().isdigit() or not (1 <= int(a) <= len(items)):
         return "Usage: /done <number from /todos>"
     i = int(a) - 1
+    mk = gtasks.marker(items[i])
     items[i] = items[i].replace("[ ]", "[x]", 1)
     TODOS.write_text("\n".join(items) + "\n")
-    return "Done: " + items[i].replace("- [x] ", "")
+    ticked = " Ticked in Google Tasks too." if mk and gtasks.configured() and gtasks.complete(*mk) else ""
+    return "Done: " + gtasks.clean(items[i]).replace("- [x] ", "") + "." + ticked
+
+
+def h_tasks(_a):
+    """Pull Google Tasks now, then show the list."""
+    from martin import gtasks
+    if not gtasks.configured():
+        return "Google Tasks isn't connected yet. On the laptop: martin connect google"
+    try:
+        r = gtasks.sync()
+    except Exception as e:
+        return "I couldn't reach Google Tasks: " + re.sub(r"https?://\S+", "<link>", str(e))[:100]
+    head = f"{len(r['new'])} new from Google Tasks.\n" if r["new"] else ""
+    return head + h_todos("")
+
+
+def h_triage(_a):
+    return run(["martin", "watch", "run", "Mail triage"], 20) or "Triaging now; I'll message you if anything needs you."
 
 
 _UNITS = {"s": 1, "sec": 1, "second": 1, "m": 60, "min": 60, "minute": 60, "h": 3600, "hr": 3600, "hour": 3600,
@@ -679,6 +705,12 @@ def h_helper(a):
     return _clip(run(["martin", "helper", a.strip()], 200) or "The helper didn't answer.")
 
 
+def h_history(a):
+    from martin import history
+    n = int(a) if a.strip().isdigit() else 8
+    return _clip(history.text(min(n, 15)))
+
+
 def h_skills(_a):
     names = []
     for d in SKILL_DIRS:
@@ -826,6 +858,7 @@ CMDS: list[Cmd] = [
     C("btw", "MARTIN", "A side question that won't derail what we're doing", "ask",
       "Side question (answer in two lines, then drop it so we can get back to what we were doing): {args}", "req", "/btw what's the capital of Peru"),
     C("goal", "MARTIN", "Set or show the one goal that matters now", "local", "h_goal", "opt", "/goal ship the intake fix"),
+    C("history", "MARTIN", "The last few exchanges of today: /history 10", "local", "h_history", "opt"),
     C("journal", "MARTIN", "Your journal for today, or /journal 2026-10-05", "local", "h_journal", "opt"),
     C("loop", "MARTIN", "Repeat a check: /loop 30m is the build green", "local", "h_loop", "req"),
     C("skills", "MARTIN", "Skills I have (shared by Claude and Codex)", "local", "h_skills"),
@@ -863,9 +896,11 @@ CMDS: list[Cmd] = [
     C("pomodoro", "Time", "Pomodoros: 25 on, 5 off", "local", "h_pomodoro", "opt"),
     C("note", "Time", "Save a note", "local", "h_note", "req", "/note idea: ..."),
     C("notes", "Time", "Your latest notes", "local", "h_notes", "opt"),
-    C("todo", "Time", "Add a to-do", "local", "h_todo", "req"),
+    C("todo", "Time", "Add a to-do (also in Google Tasks)", "local", "h_todo", "req"),
     C("todos", "Time", "Your to-do list", "local", "h_todos"),
-    C("done", "Time", "Tick off a to-do by number", "local", "h_done", "req"),
+    C("done", "Time", "Tick off a to-do by number (also in Google Tasks)", "local", "h_done", "req"),
+    C("tasks", "Time", "Pull your Google Tasks (what Gemini saved) and show the list", "local", "h_tasks"),
+    C("triage", "Work", "Triage my email now: label, archive, tell me what needs me", "local", "h_triage"),
     C("time", "Time", "The time, or in another place: /time Tokyo", "local", "h_time", "opt"),
     C("remember", "Time", "Teach me something about you", "ask", "Remember this about me, in the right memory file: {args}", "req"),
     C("forget", "Time", "Make me forget something", "ask", "Forget this from your memory: {args}", "req"),

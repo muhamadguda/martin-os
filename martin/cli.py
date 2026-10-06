@@ -12,6 +12,8 @@
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin history [today|yesterday|week|YYYY-MM-DD|search <words>]   conversations by day, in the panel
+  martin tasks [list|add <text>|done <n>]   your to-do list, in sync with Google Tasks (Gemini on your phone)
   martin calendar [today|tomorrow|week]   your calendar, read-only, same for both brains
   martin connect calendar|spaceship|status   set up connectors for both brains
   martin helper "<task>"   run a task in a short session with every connector (the main brain stays lean)
@@ -497,7 +499,7 @@ async def rpc(msg, kind, timeout=10):
 
 async def watch_cmd(rest):
     """martin watch add "<title>" "<instructions>" [--every 1h | --daily 09:00 | --at <ISO>] [--for 3d]
-                        [--notify change|always] [--silent] [--connectors] | list | rm|pause|resume|run <id or words>
+                        [--notify change|always] [--silent] [--connectors] [--hours 14:00-02:00] | list | rm|pause|resume|run <id or words>
     --daily takes "09:00" or a weekday: "mon 09:00", "mon,thu 17:30". --silent: a card and chat message, never spoken."""
     from martin.heartbeat import parse_every
     act = rest[0] if rest else "list"
@@ -517,7 +519,7 @@ async def watch_cmd(rest):
         for a in it:
             if a in ("--silent", "--connectors"):
                 flags[a[2:]] = "1"
-            elif a in ("--every", "--daily", "--at", "--for", "--notify"):
+            elif a in ("--every", "--daily", "--at", "--for", "--notify", "--hours"):
                 flags[a[2:]] = next(it, "")
             else:
                 pos.append(a)
@@ -526,7 +528,7 @@ async def watch_cmd(rest):
         msg = dict(cmd="watch", action="add", title=pos[0], instructions=" ".join(pos[1:]),
                    every=parse_every(flags.get("every", "")), daily=flags.get("daily", ""), at=flags.get("at", ""),
                    until=time.time() + parse_every(flags["for"]) if flags.get("for") else 0,
-                   notify=flags.get("notify", "change"), silent=bool(flags.get("silent")), connectors=bool(flags.get("connectors")))
+                   notify=flags.get("notify", "change"), silent=bool(flags.get("silent")), connectors=bool(flags.get("connectors")), hours=flags.get("hours", ""))
     elif act in ("rm", "pause", "resume", "run") and len(rest) >= 2:
         msg = dict(cmd="watch", action=act, ref=" ".join(rest[1:]))
     else:
@@ -589,6 +591,24 @@ async def main(argv):
     if cmd == "hook":
         from martin import telegram_bridge
         return telegram_bridge.hook_cli(rest)
+    if cmd == "history":
+        from martin import history
+        a = rest[0] if rest else "today"
+        if a == "search" and len(rest) > 1:
+            print(history.show(query=" ".join(rest[1:])))
+        else:
+            print(history.show(a))
+        return 0
+    if cmd == "tasks":
+        from martin import gtasks, telegram_commands as TC
+        sub = rest[0] if rest else "list"
+        if sub == "add" and len(rest) > 1:
+            print(TC.h_todo(" ".join(rest[1:])))
+        elif sub == "done" and len(rest) > 1:
+            print(TC.h_done(rest[1]))
+        else:
+            print(TC.h_tasks("") if gtasks.configured() else TC.h_todos(""))
+        return 0
     if cmd == "calendar":
         from martin import connect
         print(connect.agenda(" ".join(rest) or "today")); return 0

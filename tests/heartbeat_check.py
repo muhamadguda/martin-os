@@ -287,6 +287,9 @@ m.focus.win = None
 m.last_talk = 0.0
 check("presence: away when you have not been around", m.attention.presence()["status"] == "away")
 
+check("a stray NOTHING after a real report is dropped", H.parse_check("Triaged 15 emails.\nURGENCY: normal\nNOTHING")["say"] == "Triaged 15 emails."
+      and H.parse_check("NOTHING")["nothing"])
+
 # ---- the nightly dream: once a day, only when it is time and he is away ----
 m.cfg["dream_at"] = "00:00"
 m.jobs.started.clear()

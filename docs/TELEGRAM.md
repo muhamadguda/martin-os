@@ -46,6 +46,18 @@ Replies get a 👀 when seen and a 👍 when answered; `/voice on` adds voice no
 - Connectors (Gmail, Drive, Vercel, Supabase...) are not carried in every conversation (they cost ~16k tokens each time):
   MARTIN hands those tasks to a short helper session. `/helper <task>` or `martin helper "<task>"` does it directly.
 
+## Email, tasks and history
+- **Mail triage** (watch "Mail triage", every 2 h while you're awake, Gmail connector): labels new inbox mail MARTIN/Needs reply,
+  Money, Security, FYI or Newsletter, archives only newsletters and automated notices, messages you about what needs you. It can
+  label and archive, never send, reply, forward, trash, delete or mark spam (the gate blocks those even inside a silent check).
+  `/triage` runs it now. Drafts: tap "Draft replies" or ask.
+- **Google Tasks, two-way** (what Gemini saves on your phone): setup once, see martin/gtasks.py (Google Cloud OAuth client, then
+  `martin connect google`). New tasks land in your to-do list (`/todos`, `/tasks`) and ping you; `/todo` and `/done` sync back.
+  Keep has no API for personal accounts: tell Gemini "add it to my tasks" instead of saving to Keep.
+- **History**: `martin history [today|yesterday|week|DATE|search <words>]` opens it in MARTIN's panel (also in the orb's menu);
+  `/history 10` on Telegram. Raw: ~/Martin/logs/DATE.jsonl, the brain's work in ~/Martin/logs/transcripts, journals in
+  ~/Martin/memory/journal, job traces in ~/Martin/jobs/<id>/.
+
 ## Webhooks
 `martin hook notify "Deploy failed" --title Vercel --urgent` or `martin hook ask "summarize the failing deploy"`.
 HTTP: `POST http://127.0.0.1:47802/hooks/notify|ask` with `Authorization: Bearer $(martin hook token)`. Local only; expose it with your own tunnel.
