@@ -1,0 +1,16 @@
+[Unit]
+Description=MARTIN on Telegram (chat bridge, opt-in)
+After=martin.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1 PYTHONPATH=%h/src/martin
+ExecStart=%h/.local/share/martin/venv/bin/python -m martin.telegram_bridge serve
+Restart=always
+RestartSec=5
+Nice=5
+CPUWeight=50
+
+[Install]
+WantedBy=default.target

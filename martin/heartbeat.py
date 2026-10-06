@@ -268,6 +268,9 @@ class Heartbeat:
                 self.alerts[key] = a
             if how != "hold":
                 self._release(a, how)
+            # Not at the machine (locked, away, in a meeting, quiet), or it can't wait: reach out on chat.
+            if urgency != "low-voice" and level != "low" and (how == "hold" or level == "urgent" or not self.m.attention.present()):
+                self.m.chat_push(title, body, level, actions)
             return a
 
     def _release(self, a, how):

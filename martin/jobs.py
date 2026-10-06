@@ -468,6 +468,10 @@ class Jobs(JobTalk):
             self.m.heartbeat.check_done(j)
             return
         self.m.cue("job-done" if j.status == "done" else "job-failed")
+        if j.status in ("done", "failed") and not self.m.attention.present():
+            # You're not at the machine: say it on chat, in a line.
+            self.m.chat_push(f"{j.title}: " + ("done" if j.status == "done" else "failed"),
+                             ((j.summary if j.status == "done" else j.error) or "")[:600], "normal")
         if j.status == "done":
             if not self.m.islands:               # with an Island up, the job's own Island turns into its DONE card
                 self.m.notice("job", j.title, "DONE · " + dur(j.finished - (j.started or j.finished)),

@@ -61,9 +61,12 @@ class FakeM:
     def __init__(self):
         self.cfg, self.name, self.last_talk, self.state = {}, "Martin", 0.0, "idle"
         self.focus, self.is_locked, self.jobs, self.events, self.said, self.pushed, self.asked = FakeFocus(), False, FakeJobs(), [], [], [], []
+        self.chats = []
         self.attention = A.Attention(self)
         self.heartbeat = H.Heartbeat(self)
 
+    def chat_push(self, title, body="", urgency="normal", actions=None):
+        self.chats.append((title, urgency)); return True
     def locked(self): return self.is_locked
     def log(self, e): self.events.append(e)
     def push(self, *a): self.pushed.append(a)
@@ -232,6 +235,10 @@ m.is_locked = True
 held = hb.alert("units:x", "A service failed", "foo", speak="foo failed.")
 check("locked: held, not drawn, not spoken", held["held"] and all(x["id"] != "units:x" for x in hb.tasks()) and m.said[-1] != "foo failed.")
 check("held items feed the check-in", any("A service failed" in i for i in hb.open_items()))
+check("locked: he reaches out on chat instead", ("A service failed", "normal") in m.chats)
+n_chats = len(m.chats)
+hb.alert("lowone2", "FYI", "x", urgency="low")
+check("a low-urgency alert never pings chat", len(m.chats) == n_chats)
 m.is_locked = False
 hb._flush_held()
 check("unlocked: it appears, and is spoken", any(x["id"] == "units:x" for x in hb.tasks()) and m.said[-1] == "foo failed.")

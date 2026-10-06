@@ -12,6 +12,7 @@
   martin open <file|url>   open in your session (safe from any sandbox)
   martin launch <app> [args]   start an app in your session
   martin remind <ISO time> <text>   MARTIN speaks up at that time
+  martin channel token|start|stop|pending|approve CODE|status|test   chat with MARTIN on Telegram
   martin decision stats [days]               what the local decision model (Laya) handled and saved
   martin router train | test "text" | stats   the local classifier that skips the quick lane
   martin job start "<title>" "<instructions>" | list | cancel [what] | log <id>   background jobs
@@ -540,6 +541,9 @@ async def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip()); return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd == "channel":
+        from martin import telegram_bridge
+        return telegram_bridge.cli(rest)
     if cmd == "decision":
         from martin import decision
         print(json.dumps(decision.stats(int(rest[1]) if len(rest) > 1 else 7), indent=2)); return 0

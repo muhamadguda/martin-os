@@ -15,6 +15,7 @@ Control it with the `martin` CLI (listen / ask / cancel / wake / immersive).
 
 import asyncio
 import collections
+import contextlib
 import random
 import json
 import os
@@ -1391,6 +1392,9 @@ class Martin:
         self._pending_choice = None
         self.confirm_pending = None  # a gate question waiting for yes/no
         self.turn_spoken = True      # was the current request spoken (voice) or typed?
+        self.turn_chat = None        # "telegram" while a chat message is being answered (telegram_bridge.py)
+        self.chat_clients = set()    # connected chat bridges (they said hello with role "chat")
+        self.chat_confirms = {}      # gate questions waiting for an Allow / Deny tap in chat
         self._speech_q = None        # the live speech queue while a reply streams
         self.anchors = {}          # where the widget orbs sit on screen (for the morph)
         from martin.desktopwatch import DesktopWatch
@@ -1964,14 +1968,22 @@ class Martin:
             print("asr error:", repr(e), flush=True)
             return ""
 
+    @contextlib.contextmanager
+    def _chat_turn(self, chat):
+        self.turn_chat = chat
+        try:
+            yield
+        finally:
+            self.turn_chat = None
+
     def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown", remote=False,
-                    untrusted=None):
+                    untrusted=None, chat=None):
         """shown: what captions, logs and memory say instead of `text` (a clipboard action's
         prompt carries what you copied; that stays out of the logs)."""
         self.turn_spoken = speak
         if self.ears.capturing and self.state == "listening":
             self.ears.abort()                  # a typed/CLI request supersedes an open ear
-        if self.locked():
+        if self.locked() and not (chat and self.cfg.get("chat_when_locked", True)):
             if remote:
                 return  # A paired phone must never answer the voice-unlock challenge.
             with self.busy:
@@ -1979,7 +1991,7 @@ class Martin:
             return
         if not shown:
             self._feedback(text)
-        with self.busy:
+        with self.busy, self._chat_turn(chat):
             from martin import checkpoints
             checkpoints.set_turn(f"{datetime.now():%Y%m%d-%H%M%S}-{self.exchange}")   # undo groups by turn
             self.set_state("thinking", heard=shown or text, partial="", activity="")
@@ -2031,6 +2043,8 @@ class Martin:
                 if self.state == "thinking":
                     self.set_state("idle", activity="")
                 return
+            if chat:
+                self.push({"type": "chat_reply", "text": reply, "chat": chat})
             if route in ("brain", "quick") and speak and streamed:
                 # Already talking while the brain worked; let the last sentences finish.
                 if self.state != "speaking":
@@ -2039,7 +2053,7 @@ class Martin:
                 self.reply = streamed
             else:
                 self.set_state("speaking" if speak else "idle", reply=reply, activity="")
-            if notify_reply or (self.cfg["notify"] and not speak):
+            if not chat and (notify_reply or (self.cfg["notify"] and not speak)):
                 # Long answers are on screen; the notification just points there.
                 short = reply if len(reply) < 180 else (sentences(reply)[0][:160] + " (details on screen)")
                 notify(self.name, short)
@@ -2175,13 +2189,46 @@ class Martin:
             from martin import taint               # risky action right after reading outside text
             desc = taint.warning() + desc
         log({"event": "confirm-asked", "what": desc})
-        if not self.turn_spoken:
+        if self.turn_chat and self.chat_clients:
+            ok = self._confirm_by_chat(desc)
+        elif not self.turn_spoken:
             ok = self._confirm_by_notification(desc)
         else:
             ok = self._confirm_by_voice(desc)
         log({"event": "confirm-answered", "what": desc, "ok": ok})
         self.thought("gate", f"{'ALLOWED' if ok else 'DENIED'}: {desc}")
         return ok
+
+    def _confirm_by_chat(self, desc):
+        """Ask on the chat the request came from: Allow / Deny buttons, no answer in two minutes is a no."""
+        cid = f"{time.time():.3f}"
+        ev = threading.Event()
+        self.chat_confirms[cid] = {"event": ev, "ok": False}
+        self.push({"type": "confirm_request", "id": cid, "desc": desc.split(" (")[0], "chat": self.turn_chat})
+        ev.wait(120)
+        ok = self.chat_confirms.pop(cid, {}).get("ok", False)
+        return bool(ok and ev.is_set())
+
+    def chat_push(self, title: str, body: str = "", urgency: str = "normal", actions=None) -> bool:
+        """MARTIN reaches out on his own to the paired chat (the user is away, or it can't wait)."""
+        if not self.chat_clients or not self.cfg.get("chat_push", True):
+            return False
+        self.push({"type": "chat_push", "title": title, "body": body, "urgency": urgency, "actions": actions or []})
+        log({"event": "chat-push", "title": title[:80], "urgency": urgency})
+        return True
+
+    def _chat_audio(self, cmd):
+        """A voice note from chat: transcribe with the same Parakeet, then answer like a typed message."""
+        import base64
+        try:
+            pcm = base64.b64decode(cmd["audio"])
+        except (ValueError, TypeError):
+            return
+        text = self.transcribe(pcm)
+        self.push({"type": "chat_heard", "text": text, "chat": cmd.get("chat", "telegram")})
+        if text:
+            self.handle_text(text, speak=False, source="telegram", remote=True, chat=cmd.get("chat", "telegram"),
+                             untrusted=cmd.get("untrusted"))
 
     def _confirm_by_notification(self, desc):
         try:
@@ -2790,6 +2837,7 @@ class Martin:
             pass
         finally:
             self.clients.discard(ws)
+            self.chat_clients.discard(ws)
             if ws in self.islands:
                 self.islands.discard(ws)
                 self.push()
@@ -2810,10 +2858,22 @@ class Martin:
                 elif c == "cancel":
                     self.cancel()
                 elif c == "ask" and cmd.get("text"):
+                    chat = cmd.get("chat") if (cmd.get("remote") and ws in self.chat_clients) else None
                     threading.Thread(target=self.handle_text, args=(cmd["text"],),
                                      kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False),
-                                             "source": "phone" if cmd.get("remote") else "typed", "remote": bool(cmd.get("remote"))},
+                                             "source": chat or ("phone" if cmd.get("remote") else "typed"),
+                                             "remote": bool(cmd.get("remote")), "chat": chat,
+                                             "untrusted": cmd.get("untrusted") if chat else None},
                                      daemon=True).start()
+                elif c == "ask_audio" and cmd.get("audio") and ws in self.chat_clients:
+                    threading.Thread(target=self._chat_audio, args=(cmd,), daemon=True).start()
+                elif c == "confirm_answer" and ws in self.chat_clients:
+                    pend = self.chat_confirms.get(str(cmd.get("id")))
+                    if pend:
+                        pend["ok"] = bool(cmd.get("ok"))
+                        pend["event"].set()
+                elif c == "hello" and cmd.get("role") == "chat":
+                    self.chat_clients.add(ws)
                 elif c == "set" and cmd.get("key") == "presence" and cmd.get("value") in ("adaptive", "island", "stage"):
                     self.cfg["presence"] = cmd["value"]
                     save_setting("presence", cmd["value"])
