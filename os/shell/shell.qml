@@ -178,7 +178,7 @@ ShellRoot {
         function now(): void { sh.openNow() }
         function notifications():void {sh.openNotifications()}
         function notificationForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},noticeCenter.testGeometry,{open:noticeCenter.open,loaded:Notifs.loaded})) : "{}"}
-        function notificationReload():void {if(Quickshell.env("MARTIN_OS_TEST")==="1" && Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")==="1")Quickshell.reload()}
+        function notificationReload():void {if(Quickshell.env("MARTIN_OS_TEST")==="1" && Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")==="1")Quickshell.reload(false)}
         function notificationReset():void {if(Quickshell.env("MARTIN_OS_TEST")!=="1" || Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")!=="1")return;Object.keys(Notifs.live).forEach(key=>Notifs.dismiss(key));Notifs.records=[];Notifs.cleared=[];Notifs.quiet=false;Notifs.changed()}
         function notificationBus():string {return Quickshell.env("MARTIN_OS_TEST")==="1" && Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")==="1" ? Quickshell.env("DBUS_SESSION_BUS_ADDRESS") : ""}
         function work(): void { sh.openWork() }

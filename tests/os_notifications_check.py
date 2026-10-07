@@ -37,7 +37,7 @@ async def main():
         monitor=json.loads(run(['hyprctl','monitors','-j']))[0]
         run(['/tmp/martin-qa-pointer','click',str(round(point['x'])),str(round(point['y'])),str(monitor['width']),str(monitor['height'])]);await asyncio.sleep(.25)
     try:
-        for name in ['halo','monolith','solace','vanguard','atlas','tide','observatory']:
+        for name in os.environ.get('MARTIN_QA_REALMS','halo,monolith,solace,vanguard,atlas,tide,observatory').split(','):
             await realm(name);await ipc('notifications');await until(lambda s:s['loaded'])
             a=await request(cmd='notify',app='QA Mail',title='Message '+name,body='<b>Source text</b> stays plain.',actions=['open','Open message'],timeout=0)
             b=await request(cmd='notify',app='QA Calendar',title='Appointment '+name,timeout=0)
