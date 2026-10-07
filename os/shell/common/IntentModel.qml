@@ -86,7 +86,8 @@ Item {
         { kind: "cmd", title: "Logout", aliases:["log out","sign out"], sub: "Save your work, then leave your space", glyph: "\u{F0425}", run: () => im.shell.confirmPower("logout") },
         { kind: "cmd", title: "Wi-Fi", sub:"Wireless networks", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Bluetooth", sub:"Pair and connect devices", run:()=>im.shell.openControls() },
-        { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() }]
+        { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() },
+        { kind: "cmd", title: "Voice & transcript", aliases:["edit transcript","voice","spoken request"], sub:"Listen, interrupt, or edit your spoken request", run:()=>im.shell.openVoice() }]
     readonly property var paths: [commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]
     readonly property var items: {
         const out = []

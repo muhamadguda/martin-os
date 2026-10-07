@@ -146,6 +146,7 @@ Scope {
                                 ActionButton { id:stopJobButton; visible:work.selectedJob && ["running","queued"].includes(work.selectedJob.status); text:work.selectedJob && work.selectedJob.status==="queued" ? "Cancel queued job" : "Stop this job"; enabled:Brain.online; onClicked:Brain.stopJob(work.selectedJob) }
                                 ActionButton { id:resultButton; visible:work.selectedJob && work.selectedJob.status==="done"; text:work.selectedJob && work.selectedJob.artifact ? "Open result" : "No saved result"; enabled:Brain.online && work.selectedJob && !!work.selectedJob.artifact; onClicked:Brain.link.send({cmd:"job",action:"result",ref:work.selectedJob.id}) }
                                 ActionButton { visible:Brain.live; text:"Stop current conversation"; enabled:Brain.online; onClicked:Brain.cancel() }
+                                ActionButton { text:"Voice & transcript"; onClicked:work.shell.openVoice() }
                             }
                             Repeater {
                                 id:pendingItems

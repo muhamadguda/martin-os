@@ -6,13 +6,14 @@ Rectangle {
     property string text
     property bool primary: false
     property string accessibleName: text
+    readonly property bool hovered: mouse.containsMouse
     signal clicked()
     implicitWidth: label.implicitWidth+28; implicitHeight: 40
     radius: Theme.id === "monolith" || Theme.id === "vanguard" ? 2 : 12
     color: primary ? (mouse.containsMouse ? Qt.darker(Theme.accent, 1.08) : Theme.accent) : mouse.containsMouse ? Theme.surface2 : Theme.surface
     border.width: 1; border.color: activeFocus || mouse.containsMouse ? Theme.accent : Theme.a(Theme.accent,0.45)
     opacity: enabled ? 1 : 0.5
-    scale: mouse.pressed ? 0.975 : 1
+    scale: tap.pressed ? 0.975 : 1
     Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.lighter(button.color,button.primary ? 1.045 : 1.08) }
@@ -23,9 +24,9 @@ Rectangle {
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: accessibleName
-    Accessible.onPressAction: clicked()
-    Keys.onReturnPressed: clicked()
-    Keys.onSpacePressed: clicked()
+    Accessible.onPressAction: if (enabled) clicked()
+    Keys.onReturnPressed: if (enabled) clicked()
+    Keys.onSpacePressed: if (enabled) clicked()
     Rectangle {
         anchors.fill: parent; anchors.margins: -3; radius: button.radius+3
         color: "transparent"; border.width: 1; border.color: Theme.a(Theme.accent,0.65)
@@ -38,5 +39,9 @@ Rectangle {
         text: button.text; font.family: Theme.ui; font.pixelSize: 13
         color: button.primary ? Theme.accentInk : Theme.accent
     }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
+    MouseArea {
+        id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons:Qt.NoButton
+    }
+    // Every completed tap is a button action, including the second of a rapid pair.
+    TapHandler {id:tap;enabled:button.enabled;onTapped:button.clicked()}
 }

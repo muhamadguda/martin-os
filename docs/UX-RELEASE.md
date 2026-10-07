@@ -12,7 +12,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 3 | Search action semantics and inline outcomes | Complete: outcomes and state acknowledgements verified in all 7 realms |
 | 4 | Orb gesture discovery | Complete: hover discovery and actual gestures verified in all 7 realms |
 | 5 | Transitions, navigation, input retention and offline recovery | Complete: drafts and recovery verified in all 7 realms at both sizes |
-| 6 | Voice states and editable transcript | Pending |
+| 6 | Voice states and editable transcript | Complete: actual UI/message flows verified across all 7 realms |
 | 7 | Search ranking, aliases and deduplication | Pending |
 | 8 | Search categories | Pending |
 | 9 | Explicit contextual suggestions | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–5 are complete. Next: voice states and editable transcript (item 6).
+Items 1–6 are complete. Next: search ranking, aliases and deduplication (item 7).
 
 ## Agent activity (item 2)
 
@@ -119,3 +119,25 @@ also refined in 8dc97e6.
 offline failure, a real disposable WebSocket reconnect, exactly one explicit retry, sent
 draft clearing and delayed mode acknowledgement while typing a new thought. All seven
 realms pass at 1280×720 and 1536×864. The mission/navigation unit checks also pass.
+
+## Voice review (item 6)
+
+Search and agent activity open a shared realm-themed voice review surface. Live partial
+words, the final request, actual activity and the spoken portion of the reply follow
+daemon state. Start/finish/interrupt/stop call the existing voice protocol. Editing captures
+the words before cancellation, retains the revision on Escape and offers explicit resend
+or transfer into the unsent search draft. Long revisions scroll with the caret; controls
+remain pinned while long content scrolls. Offline send is disabled, and an offline orb
+voice gesture opens the recovery surface.
+
+Actual pointer/keyboard checks with a disposable WebSocket daemon pass in all seven realms
+at both sizes, including exact revised text and cancellation before resend. The smaller
+pass includes a 20-line revision, visible caret and actual offline right-click recovery.
+Solace and Observatory screenshots were inspected. Existing job/checkpoint tests and the
+seven-realm approval/answer/cancel/recovery regression also pass.
+
+Shared buttons now use [Qt TapHandler](https://doc.qt.io/qt-6/qml-qtquick-taphandler.html),
+which emits every completed tap; the reproducer previously lost rapid button clicks through
+MouseArea double-click handling. Disabled keyboard and accessibility activation is guarded.
+The voice checks validate UI and protocol behavior; this item does not replace or evaluate
+the existing microphone capture, speech recognition or speech synthesis engines.

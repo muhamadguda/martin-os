@@ -101,4 +101,5 @@ async def main():
     finally:
         await ipc('previewAgentEndpoint','ws://127.0.0.1:1');await ipc('dismiss')
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
