@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -39,13 +40,13 @@ Scope {
                 x:window.tide ? (window.width-width)/2 : 48
                 y:window.tide ? window.height*0.22 : 42
                 text:window.atlas ? "Plot your next move." : window.tide ? "Follow a thought." : "Choose your star."
-                font.family:Theme.display; font.pixelSize:window.atlas ? 28 : window.tide ? 46 : 36; color:Theme.ink
+                font.family:Theme.display; font.pixelSize:Theme.font(window.atlas ? 28 : window.tide ? 46 : 36); color:Theme.ink
                 opacity:window.reveal
             }
             Text {
                 x:window.tide ? (window.width-width)/2 : heading.x; y:heading.y+heading.height+12
                 text:window.atlas ? "A route, a question, a new destination." : window.tide ? "Nothing to navigate. Choose a direction." : "Six directions. One living centre."
-                font.family:Theme.ui; font.pixelSize:12; color:Theme.dim
+                font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.dim
             }
             Rectangle {
                 id:question
@@ -57,8 +58,9 @@ Scope {
                 radius:window.atlas ? 3 : 12
                 TextInput {
                     id:input
+                    Accessible.name:"Search and ask Martin";Accessible.searchEdit:true
                     anchors.fill:parent; anchors.margins:14
-                    font.family:window.tide ? Theme.display : Theme.ui; font.pixelSize:window.tide ? 28 : 19
+                    font.family:window.tide ? Theme.display : Theme.ui; font.pixelSize:Theme.font(window.tide ? 28 : 19)
                     color:Theme.ink; clip:true; verticalAlignment:TextInput.AlignVCenter
                     onTextChanged: { intent.text=text;window.selected=0 }
                     Text { visible:!input.text; text:window.atlas ? "Ask, open, or go somewhere…" : window.tide ? "What would you like?" : "Ask Martin or find an app…"; font.family:input.font.family; font.pixelSize:input.font.pixelSize; color:Theme.dim; anchors.verticalCenter:parent.verticalCenter }
@@ -73,6 +75,7 @@ Scope {
             IntentCategories {windowNamespace:"martin-realm-intent";id:categories;visible:!!intent.q;intentModel:intent;x:question.x;y:question.y+question.height+8;width:question.width}
             IntentFeedback { id:feedback; visible:!!intent.q || (!!intent.message && (window.atlas || window.tide)); x:question.x; y:categories.y+(categories.visible ? categories.implicitHeight+8 : 0); width:question.width; intentModel:intent; selectedItem:intent.items[window.selected] || null }
             ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                 id:search
                 visible:!!intent.q
                 x:question.x;y:feedback.y+(feedback.visible ? feedback.height+12 : 20);width:question.width
@@ -104,8 +107,8 @@ Scope {
                         onPointerMoved:window.selected=index
                         onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { width:parent.width;height:1;color:Theme.a(Theme.accent,way.index===window.selected ? 0.8 : 0.20) }
-                        Text { y:15;width:parent.width;text:way.modelData.title;font.family:Theme.display;font.pixelSize:21;color:way.index===window.selected ? Theme.accent : Theme.ink;elide:Text.ElideRight }
-                        Text { y:47;width:parent.width;text:way.modelData.sub;font.family:Theme.ui;font.pixelSize:11;color:Theme.dim;elide:Text.ElideRight }
+                        Text { y:15;width:parent.width;text:way.modelData.title;font.family:Theme.display;font.pixelSize:Theme.font(21);color:way.index===window.selected ? Theme.accent : Theme.ink;elide:Text.ElideRight }
+                        Text { y:47;width:parent.width;text:way.modelData.sub;font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim;elide:Text.ElideRight }
                         Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+modelData.sub
                         Accessible.onPressAction: {if(intent.run(way.modelData))portal.open=false}
                     }
@@ -146,7 +149,7 @@ Scope {
                         onPointerMoved:window.selected=index
                         onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { x:parent.width/2-5;y:9;width:10;height:10;radius:5;color:star.index===window.selected ? Theme.accent2 : Theme.accent }
-                        Text { y:34;width:parent.width;text:star.modelData.title;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:13;color:star.index===window.selected ? Theme.accent2 : Theme.ink }
+                        Text { y:34;width:parent.width;text:star.modelData.title;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:star.index===window.selected ? Theme.accent2 : Theme.ink }
                         Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+modelData.sub
                         Accessible.onPressAction: {if(intent.run(star.modelData))portal.open=false}
                     }
@@ -156,11 +159,11 @@ Scope {
                 visible:orbit.visible
                 x:window.width*0.74;y:window.height*0.43;width:window.width*0.20;spacing:14
                 IntentFeedback { width:parent.width;visible:!!intent.message;intentModel:intent }
-                Text { text:"IN THIS DIRECTION";font.family:Theme.mono;font.pixelSize:9;font.letterSpacing:2;color:Theme.accent2 }
-                Text { width:parent.width;text:intent.paths[window.selected] ? intent.paths[window.selected].title : "";wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:30;color:Theme.ink }
-                Text { width:parent.width;text:intent.paths[window.selected] ? intent.paths[window.selected].sub : "";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.dim }
+                Text { text:"IN THIS DIRECTION";font.family:Theme.mono;font.pixelSize:Theme.font(9);font.letterSpacing:2;color:Theme.accent2 }
+                Text { width:parent.width;text:intent.paths[window.selected] ? intent.paths[window.selected].title : "";wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:Theme.font(30);color:Theme.ink }
+                Text { width:parent.width;text:intent.paths[window.selected] ? intent.paths[window.selected].sub : "";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim }
             }
-            Text { x:48;anchors.bottom:parent.bottom;anchors.bottomMargin:28;text:"Click a direction · Type to find · Esc to return";font.family:Theme.ui;font.pixelSize:11;color:Theme.dim }
+            Text { x:48;anchors.bottom:parent.bottom;anchors.bottomMargin:28;text:"Click a direction · Type to find · Esc to return";font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim }
             ActionButton { anchors.top:parent.top;anchors.right:parent.right;anchors.margins:24;text:"Return";onClicked:portal.open=false }
             component Direction:SelectionHover {
                 id:direction
@@ -172,14 +175,14 @@ Scope {
                 height:62;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
                 onPointerMoved:hovered()
                 onClicked:chosen()
-                Accessible.role:Accessible.Button;Accessible.name:item ? item.title : ""
+                Accessible.role:Accessible.Button;Accessible.name:item ? item.title+". "+intent.effect(item) : "";Accessible.selectable:true;Accessible.selected:selected
                 Accessible.onPressAction:chosen()
                 Rectangle { anchors.fill:parent;radius:4;color:direction.selected ? Theme.a(Theme.accent,0.10) : "transparent" }
-                Text { x:8;anchors.verticalCenter:parent.verticalCenter;text:direction.number;color:Theme.accent;font.family:Theme.mono;font.pixelSize:14 }
+                Text { x:8;anchors.verticalCenter:parent.verticalCenter;text:direction.number;color:Theme.accent;font.family:Theme.mono;font.pixelSize:Theme.font(14) }
                 Column {
                     x:42;anchors.verticalCenter:parent.verticalCenter;spacing:5;width:parent.width-50
-                    Text { width:parent.width;text:direction.item ? direction.item.title : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:16;color:Theme.ink }
-                    Text { width:parent.width;text:direction.item ? direction.item.sub : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:10;color:Theme.dim }
+                    Text { width:parent.width;text:direction.item ? direction.item.title : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(16);color:Theme.ink }
+                    Text { width:parent.width;text:direction.item ? direction.item.sub : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim }
                 }
             }
         }

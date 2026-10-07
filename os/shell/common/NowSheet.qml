@@ -2,6 +2,7 @@
 // MARTIN lived it (the stream: what you asked, what he did, what he made); and the few
 // controls an OS really needs (volume, brightness, how much MARTIN may speak up).
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -69,6 +70,7 @@ Scope {
                 }
                 MouseArea { anchors.fill: parent }
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     id: scroll
                     anchors.fill: parent; anchors.margins: 24
                     contentHeight: col.implicitHeight
@@ -82,11 +84,11 @@ Scope {
                             spacing: 0
                             Text {
                                 text: Now.hhmm
-                                font.family: Theme.display; font.pixelSize: 64; font.weight: Theme.id === "monolith" ? Font.Black : Font.Light
+                                font.family: Theme.display; font.pixelSize: Theme.font(64); font.weight: Theme.id === "monolith" ? Font.Black : Font.Light
                                 font.features: { "tnum": 1 }
                                 color: Theme.ink
                             }
-                            Text { text: Qt.formatDate(Now.now, "dddd, d MMMM"); font.family: Theme.ui; font.pixelSize: 15; color: Theme.soft }
+                            Text { text: Qt.formatDate(Now.now, "dddd, d MMMM"); font.family: Theme.ui; font.pixelSize: Theme.font(15); color: Theme.soft }
                         }
                         ActionButton { text: "Close"; onClicked: ns.open=false }
                         ActionButton { text:"Agent activity & decisions"; onClicked:ns.shell.openWork() }
@@ -111,7 +113,7 @@ Scope {
                                             color: parent.on ? Theme.a(Theme.accent, 0.24) : parent.containsMouse ? Theme.a(Theme.ink, 0.08) : Theme.a(Theme.ink, 0.04)
                                             border.width: 1; border.color: sheet.selected === index ? Theme.accent : parent.on ? Theme.a(Theme.accent, 0.6) : "transparent"
                                         }
-                                        Text { id: mt; anchors.centerIn: parent; text: modelData[1]; font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.Medium; color: parent.on ? Theme.ink : Theme.soft }
+                                        Text { id: mt; anchors.centerIn: parent; text: modelData[1]; font.family: Theme.ui; font.pixelSize: Theme.font(12); font.weight: Font.Medium; color: parent.on ? Theme.ink : Theme.soft }
                                     }
                                 }
                             }
@@ -123,8 +125,8 @@ Scope {
                                     Rectangle { width: 3; height: 34; radius: 1.5; color: parent.waits ? Theme.neu : Theme.accent }
                                     Column {
                                         width: parent.width - 13
-                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.title || "Job"; font.family: Theme.ui; font.pixelSize: 13; color: Theme.ink }
-                                        Text { width: parent.width; elide: Text.ElideRight; text: parent.parent.waits ? "Needs your OK" : (modelData.activity || "Working"); font.family: Theme.ui; font.pixelSize: 11; color: parent.parent.waits ? Theme.neu : Theme.dim }
+                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.title || "Job"; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.ink }
+                                        Text { width: parent.width; elide: Text.ElideRight; text: parent.parent.waits ? "Needs your OK" : (modelData.activity || "Working"); font.family: Theme.ui; font.pixelSize: Theme.font(11); color: parent.parent.waits ? Theme.neu : Theme.dim }
                                     }
                                 }
                             }
@@ -138,8 +140,8 @@ Scope {
                                 model: Now.next.slice(0, 4)
                                 Row {
                                     spacing: 14
-                                    Text { width: 46; text: modelData.at; font.family: Theme.mono; font.pixelSize: 12; color: Theme.accent }
-                                    Text { width: col.width - 60; elide: Text.ElideRight; text: modelData.title; font.family: Theme.ui; font.pixelSize: 13; color: Theme.ink }
+                                    Text { width: 46; text: modelData.at; font.family: Theme.mono; font.pixelSize: Theme.font(12); color: Theme.accent }
+                                    Text { width: col.width - 60; elide: Text.ElideRight; text: modelData.title; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.ink }
                                 }
                             }
                         }
@@ -147,14 +149,14 @@ Scope {
                         Column {
                             width: parent.width; spacing: 12
                             SectionTitle { text: "Sound & light" }
-                            Text { text: "Volume"; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
+                            Text { text: "Volume"; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.soft }
                             Ctl { id: volumeControl; selected: sheet.selected === 3; glyph: Now.muted ? "\u{F075F}" : "\u{F057E}"; value: Now.muted ? 0 : Now.volume; onMoved: v => Now.setVolume(v); onGlyphClicked: Now.toggleMute() }
-                            Text { text: "Brightness"; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
+                            Text { text: "Brightness"; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.soft }
                             Ctl { id: brightnessControl; selected: sheet.selected === 4; glyph: "\u{F00DF}"; value: Now.brightness; onMoved: v => Now.setBrightness(v) }
                             Row {
                                 spacing: 10
-                                Text { text: Now.online ? "\u{F0928}  Online" : "\u{F092D}  Offline"; font.family: Theme.glyphs; font.pixelSize: 12; color: Now.online ? Theme.soft : Theme.neu }
-                                Text { visible: Now.batteryPct >= 0; text: "\u{F0079}  " + Math.round(Now.batteryPct) + "%" + (Now.charging ? " · charging" : ""); font.family: Theme.glyphs; font.pixelSize: 12; color: Theme.soft }
+                                Text { text: Now.online ? "\u{F0928}  Online" : "\u{F092D}  Offline"; font.family: Theme.glyphs; font.pixelSize: Theme.font(12); color: Now.online ? Theme.soft : Theme.neu }
+                                Text { visible: Now.batteryPct >= 0; text: "\u{F0079}  " + Math.round(Now.batteryPct) + "%" + (Now.charging ? " · charging" : ""); font.family: Theme.glyphs; font.pixelSize: Theme.font(12); color: Theme.soft }
                             }
                         }
                         // today
@@ -165,15 +167,15 @@ Scope {
                                 model: Stream.events.slice(-14).reverse()
                                 Row {
                                     width: col.width; spacing: 12
-                                    Text { width: 40; text: Stream.time(modelData.ts); font.family: Theme.mono; font.pixelSize: 11; color: Theme.dim }
+                                    Text { width: 40; text: Stream.time(modelData.ts); font.family: Theme.mono; font.pixelSize: Theme.font(11); color: Theme.dim }
                                     Rectangle {
                                         width: 7; height: 7; radius: 3.5; y: 5
                                         color: modelData.kind === "talk" ? Theme.a(Theme.ink, 0.5) : modelData.kind === "done" ? Theme.pos : modelData.kind === "made" ? Theme.accent : modelData.kind === "alert" ? Theme.accent2 : modelData.kind === "fail" ? Theme.neg : Theme.neu
                                     }
                                     Column {
                                         width: col.width - 70
-                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.kind === "talk" ? "“" + modelData.title + "”" : modelData.title; font.family: Theme.ui; font.pixelSize: 13; color: Theme.ink }
-                                        Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.WordWrap; text: modelData.body; font.family: Theme.ui; font.pixelSize: 11; color: Theme.dim }
+                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.kind === "talk" ? "“" + modelData.title + "”" : modelData.title; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.ink }
+                                        Text { width: parent.width; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.WordWrap; text: modelData.body; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.dim }
                                     }
                                     MouseArea {
                                         visible: modelData.kind === "made"
@@ -189,7 +191,7 @@ Scope {
     }
     component SectionTitle: Text {
         font.family: Theme.upper ? Theme.mono : Theme.ui
-        font.pixelSize: Theme.upper ? 10 : 12
+        font.pixelSize: Theme.font(Theme.upper ? 10 : 12)
         font.weight: Font.DemiBold
         font.letterSpacing: Theme.upper ? 2 : 0.4
         color: Theme.dim
@@ -203,7 +205,7 @@ Scope {
         signal glyphClicked()
         spacing: 12
         Text {
-            text: ctl.glyph; font.family: Theme.glyphs; font.pixelSize: 17; color: Theme.ink
+            text: ctl.glyph; font.family: Theme.glyphs; font.pixelSize: Theme.font(17); color: Theme.ink
             anchors.verticalCenter: parent.verticalCenter
             MouseArea { anchors.fill: parent; onClicked: ctl.glyphClicked() }
         }

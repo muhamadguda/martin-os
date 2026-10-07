@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -56,8 +57,8 @@ Scope {
                         width:parent.width;spacing:20
                         Column {
                             width:parent.width-back.width-20;spacing:5
-                            Text { text:"ATLAS / FIELD GUIDE";font.family:Theme.mono;font.pixelSize:10;font.letterSpacing:2;color:Theme.accent }
-                            Text { text:atlas.mode==="missions" ? "Choose your destination." : atlas.mode==="windows" ? "What lives in your places." : atlas.mode==="apps" ? "Equip your next journey." : "Your base camp.";font.family:Theme.display;font.pixelSize:window.width<800 ? 26 : 34;color:Theme.ink;wrapMode:Text.WordWrap;width:parent.width }
+                            Text { text:"ATLAS / FIELD GUIDE";font.family:Theme.mono;font.pixelSize:Theme.font(10);font.letterSpacing:2;color:Theme.accent }
+                            Text { text:atlas.mode==="missions" ? "Choose your destination." : atlas.mode==="windows" ? "What lives in your places." : atlas.mode==="apps" ? "Equip your next journey." : "Your base camp.";font.family:Theme.display;font.pixelSize:Theme.font(window.width<800 ? 26 : 34);color:Theme.ink;wrapMode:Text.WordWrap;width:parent.width }
                         }
                         ActionButton { id:back;text:"Return";onClicked:atlas.hide() }
                     }
@@ -87,6 +88,7 @@ Scope {
             Component {
                 id:controlsPage
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     contentHeight:controls.implicitHeight+power.implicitHeight+40;clip:true;boundsBehavior:Flickable.StopAtBounds
                     Column { width:parent.width;spacing:24
                         ControlsBody { id:controls;width:parent.width }
@@ -114,13 +116,14 @@ Scope {
                         radius:16;color:Theme.a(Theme.surface,.5);border.width:1;border.color:Theme.a(Theme.line,.18)
                         Column {
                             anchors.fill:parent;anchors.margins:16;spacing:14
-                            Text { text:atlas.places.length+" DESTINATIONS";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+                            Text { text:atlas.places.length+" DESTINATIONS";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
                             Rectangle {
                                 width:parent.width;height:40;radius:8;color:Theme.view;border.width:1;border.color:search.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-                                TextInput { id:search;anchors.fill:parent;anchors.margins:11;color:Theme.ink;font.family:Theme.ui;font.pixelSize:13;clip:true;onTextEdited:atlas.query=text;Accessible.name:"Find a mission" }
-                                Text { x:11;anchors.verticalCenter:parent.verticalCenter;text:"Find a place…";visible:!search.text;color:Theme.dim;font.family:Theme.ui;font.pixelSize:13 }
+                                TextInput { id:search;anchors.fill:parent;anchors.margins:11;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(13);clip:true;onTextEdited:atlas.query=text;Accessible.name:"Find a mission" }
+                                Text { x:11;anchors.verticalCenter:parent.verticalCenter;text:"Find a place…";visible:!search.text;color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(13) }
                             }
                             ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                                 id:routes;visible:map.compact;width:parent.width;height:Math.max(40,territory.height-y-newPlace.height-44);clip:true;spacing:10;model:atlas.places
                                 currentIndex:map.index;onCurrentIndexChanged:positionViewAtIndex(currentIndex,ListView.Contain)
                                 delegate:Rectangle {
@@ -130,15 +133,15 @@ Scope {
                                     color:chosen ? Theme.a(Theme.accent,.12) : Theme.surface;border.width:1;border.color:chosen ? Theme.accent : Theme.a(Theme.line,.12)
                                     Rectangle { x:0;y:14;width:2;height:parent.height-28;color:Theme.accent;visible:destination.chosen }
                                     Column { x:16;y:12;width:parent.width-32;spacing:6
-                                        Text { text:String(destination.index+1).padStart(2,"0")+" / "+(Missions.label(destination.modelData)===Missions.currentName ? "HERE NOW" : "DESTINATION");font.family:Theme.mono;font.pixelSize:9;color:Theme.accent }
-                                        Text { width:parent.width;text:Missions.label(destination.modelData);font.family:Theme.display;font.pixelSize:map.compact ? 19 : 24;color:Theme.ink;elide:Text.ElideRight }
-                                        Text { width:parent.width;text:Missions.windowsOf(destination.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:11;color:Theme.dim;elide:Text.ElideRight }
+                                        Text { text:String(destination.index+1).padStart(2,"0")+" / "+(Missions.label(destination.modelData)===Missions.currentName ? "HERE NOW" : "DESTINATION");font.family:Theme.mono;font.pixelSize:Theme.font(9);color:Theme.accent }
+                                        Text { width:parent.width;text:Missions.label(destination.modelData);font.family:Theme.display;font.pixelSize:Theme.font(map.compact ? 19 : 24);color:Theme.ink;elide:Text.ElideRight }
+                                        Text { width:parent.width;text:Missions.windowsOf(destination.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim;elide:Text.ElideRight }
                                     }
                                     MouseArea { anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked: {atlas.creating=false;atlas.selectedName=Missions.label(destination.modelData);atlas.error="";atlas.confirm=""}
                                     onDoubleClicked:atlas.travel(destination.modelData) }
                                     Accessible.role:Accessible.Button;Accessible.name:Missions.label(modelData);Accessible.onPressAction:atlas.selectedName=Missions.label(modelData)
                                 }
-                                Text { anchors.centerIn:parent;visible:!routes.count;text:"No places match.";font.family:Theme.ui;font.pixelSize:13;color:Theme.dim }
+                                Text { anchors.centerIn:parent;visible:!routes.count;text:"No places match.";font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim }
                             }
                             Item {
                                 id:chart;visible:!map.compact;width:parent.width;height:Math.max(80,territory.height-y-newPlace.height-44)
@@ -162,9 +165,9 @@ Scope {
                                         color:chosen ? Theme.a(Theme.accent,.14) : Theme.surface;border.width:chosen ? 2 : 1;border.color:chosen ? Theme.accent : Theme.a(Theme.line,.2)
                                         onXChanged:paths.requestPaint();onYChanged:paths.requestPaint()
                                         Column { x:14;y:14;width:parent.width-28;spacing:8
-                                            Text { text:String(chart.page*6+node.index+1).padStart(2,"0")+" / "+(node.name===Missions.currentName ? "HERE NOW" : "DESTINATION");font.family:Theme.mono;font.pixelSize:9;color:Theme.accent }
-                                            Text { width:parent.width;text:node.name;elide:Text.ElideRight;font.family:Theme.display;font.pixelSize:22;color:Theme.ink }
-                                            Text { text:Missions.windowsOf(node.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:11;color:Theme.dim }
+                                            Text { text:String(chart.page*6+node.index+1).padStart(2,"0")+" / "+(node.name===Missions.currentName ? "HERE NOW" : "DESTINATION");font.family:Theme.mono;font.pixelSize:Theme.font(9);color:Theme.accent }
+                                            Text { width:parent.width;text:node.name;elide:Text.ElideRight;font.family:Theme.display;font.pixelSize:Theme.font(22);color:Theme.ink }
+                                            Text { text:Missions.windowsOf(node.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim }
                                         }
                                         MouseArea {
                                             id:move;anchors.fill:parent;hoverEnabled:true;cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -179,7 +182,7 @@ Scope {
                                 }
                                 Row { anchors.bottom:parent.bottom;anchors.horizontalCenter:parent.horizontalCenter;spacing:12
                                     ActionButton { id:previousMap;text:"Previous";enabled:chart.page>0;onClicked:map.choose((chart.page-1)*6) }
-                                    Text { anchors.verticalCenter:parent.verticalCenter;text:"MAP "+(chart.page+1)+" / "+Math.max(1,Math.ceil(atlas.places.length/6));font.family:Theme.mono;font.pixelSize:10;color:Theme.dim }
+                                    Text { anchors.verticalCenter:parent.verticalCenter;text:"MAP "+(chart.page+1)+" / "+Math.max(1,Math.ceil(atlas.places.length/6));font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.dim }
                                     ActionButton { id:nextMap;text:"Next";enabled:(chart.page+1)*6<atlas.places.length;onClicked:map.choose((chart.page+1)*6) }
                                 }
                             }
@@ -187,28 +190,29 @@ Scope {
                         }
                     }
                     Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                         id:inspection
-                        x:territory.width+24;width:parent.width-x;height:parent.height;contentHeight:details.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
+                        x:territory.width+24;width:parent.width-x;height:parent.height-44;contentHeight:details.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
                         Column {
                             id:details;width:parent.width;spacing:map.height<520 ? 12 : 18
-                            Text { text:atlas.creating ? "A new destination." : atlas.selected ? Missions.label(atlas.selected) : "Your map awaits.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:30;color:Theme.ink }
-                            Text { visible:map.height>=500;text:atlas.creating ? "Name the place and the intention behind it." : "Set a direction. Your windows stay with their mission.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.soft }
-                            Text { text:"PLACE NAME";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+                            Text { text:atlas.creating ? "A new destination." : atlas.selected ? Missions.label(atlas.selected) : "Your map awaits.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:Theme.font(30);color:Theme.ink }
+                            Text { visible:map.height>=500;text:atlas.creating ? "Name the place and the intention behind it." : "Set a direction. Your windows stay with their mission.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.soft }
+                            Text { text:"PLACE NAME";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
                             Rectangle {
                                 width:parent.width;height:46;radius:8;color:Theme.view;border.width:1;border.color:nameField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
                                 TextInput {
-                                    id:nameField;anchors.fill:parent;anchors.margins:12;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:15
+                                    id:nameField;anchors.fill:parent;anchors.margins:12;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(15)
                                     text:atlas.creating ? "" : atlas.selected ? Missions.label(atlas.selected) : ""
                                     enabled:atlas.creating || !!atlas.selected && atlas.selected.id!==1
                                     Accessible.name:"Mission name";Keys.onReturnPressed:savePlace.clicked()
                                 }
                             }
-                            Text { text:"INTENTION";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+                            Text { text:"INTENTION";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
                             Rectangle {
                                 width:parent.width;height:map.height<520 ? 72 : 100;radius:8;color:Theme.view;border.width:1;border.color:goalField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-                                TextEdit { id:goalField;anchors.fill:parent;anchors.margins:12;wrapMode:TextEdit.Wrap;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:14;text:atlas.creating ? "" : Missions.goalOf(atlas.selected);Accessible.name:"Mission intention" }
+                                TextEdit { id:goalField;anchors.fill:parent;anchors.margins:12;wrapMode:TextEdit.Wrap;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);text:atlas.creating ? "" : Missions.goalOf(atlas.selected);Accessible.name:"Mission intention" }
                             }
-                            Text { width:parent.width;text:atlas.error;visible:!!text;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.neg;Accessible.role:Accessible.AlertMessage }
+                            Text { width:parent.width;text:atlas.error;visible:!!text;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.neg;Accessible.role:Accessible.AlertMessage }
                             Flow {
                                 width:parent.width;spacing:8
                                 ActionButton {
@@ -222,15 +226,16 @@ Scope {
                                 }
                                 ActionButton { visible:!atlas.creating && !!atlas.selected;text:atlas.selectedName===Missions.currentName ? "Return here" : "Travel here";onClicked:atlas.travel(atlas.selected) }
                             }
-                            Text { visible:!atlas.creating;text:"WHAT LIVES HERE";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+                            Text { visible:!atlas.creating;text:"WHAT LIVES HERE";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
                             Repeater {
                                 model:atlas.creating ? [] : Missions.windowsOf(atlas.selected)
                                 DetailLink { required property var modelData;width:parent.width;text:modelData.title || "Untitled app";elide:Text.ElideRight;onClicked: {atlas.windowState.enter(modelData);atlas.hide()} }
                             }
-                            DetailLink { id:closePlace;visible:!atlas.creating && !!atlas.selected && atlas.selected.id!==1;text:"Close this place";baseColor:Theme.neg;onClicked:atlas.confirm="close" }
+
 
                         }
                     }
+                    DetailLink {id:closePlace;x:inspection.x;anchors.bottom:parent.bottom;visible:!atlas.creating && !!atlas.selected && atlas.selected.id!==1;text:"Close this place";baseColor:Theme.neg;onClicked:atlas.confirm="close"}
                     Rectangle {
                         anchors.fill:parent;visible:atlas.confirm==="close";z:20;color:Theme.a(Theme.bg,.82)
                         MouseArea { anchors.fill:parent;onClicked:atlas.confirm="" }
@@ -241,8 +246,8 @@ Scope {
                         onVisibleChanged:if(visible)keepPlace.forceActiveFocus()
                         MouseArea { anchors.fill:parent }
                         Column { id:closing;x:24;y:24;width:parent.width-48;spacing:18
-                            Text { width:parent.width;text:"Close "+atlas.selectedName+"?";wrapMode:Text.WordWrap;color:Theme.ink;font.family:Theme.display;font.pixelSize:26 }
-                            Text { width:parent.width;text:"Its open windows will move Home and stay open. This place will be removed from your map.";wrapMode:Text.WordWrap;color:Theme.soft;font.family:Theme.ui;font.pixelSize:14 }
+                            Text { width:parent.width;text:"Close "+atlas.selectedName+"?";wrapMode:Text.WordWrap;color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(26) }
+                            Text { width:parent.width;text:"Its open windows will move Home and stay open. This place will be removed from your map.";wrapMode:Text.WordWrap;color:Theme.soft;font.family:Theme.ui;font.pixelSize:Theme.font(14) }
                             Flow { width:parent.width;spacing:8
                                 ActionButton { id:keepPlace;text:"Keep place";onClicked:atlas.confirm="" }
                                 ActionButton { id:closeConfirm;text:"Close place";onClicked: {Missions.end(atlas.selected);atlas.confirm="";atlas.selectedName=Missions.currentName} }

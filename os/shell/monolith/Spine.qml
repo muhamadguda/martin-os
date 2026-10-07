@@ -57,11 +57,11 @@ PanelWindow {
             id: timeCol
             x: (sp.rail - width) / 2; y: 16
             spacing: -6
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Now.pad(Now.now.getHours()); font.family: Theme.display; font.pixelSize: 30; font.weight: Font.Black; color: Brain.live ? sp.red : Theme.ink }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Now.pad(Now.now.getMinutes()); font.family: Theme.display; font.pixelSize: 30; font.weight: Font.Black; color: Brain.live ? sp.red : Theme.ink }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Now.pad(Now.now.getHours()); font.family: Theme.display; font.pixelSize: Theme.font(30); font.weight: Font.Black; color: Brain.live ? sp.red : Theme.ink }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Now.pad(Now.now.getMinutes()); font.family: Theme.display; font.pixelSize: Theme.font(30); font.weight: Font.Black; color: Brain.live ? sp.red : Theme.ink }
             Item { width: 1; height: 10 }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(Now.now, "ddd").toUpperCase(); font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.4; color: Theme.dim }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(Now.now, "dd.MM"); font.family: Theme.mono; font.pixelSize: 9; color: Theme.dim }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(Now.now, "ddd").toUpperCase(); font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 1.4; color: Theme.dim }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(Now.now, "dd.MM"); font.family: Theme.mono; font.pixelSize: Theme.font(9); color: Theme.dim }
             Rectangle { width:18;height:1;anchors.horizontalCenter:parent.horizontalCenter;color:Theme.a(Theme.ink,0.25) }
         }
         // the date line, wide
@@ -69,8 +69,8 @@ PanelWindow {
             x: sp.rail + 6; y: 22
             opacity: body.width > 200 ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            Text { text: Qt.formatDate(Now.now, "dddd").toUpperCase(); font.family: Theme.mono; font.pixelSize: 12; font.letterSpacing: 3; color: Theme.ink }
-            Text { text: Brain.live ? "● " + Brain.state.toUpperCase() : Brain.online ? "MARTIN · STANDING BY" : "MARTIN · OFFLINE"; font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 2; color: Brain.live ? sp.red : Theme.dim }
+            Text { text: Qt.formatDate(Now.now, "dddd").toUpperCase(); font.family: Theme.mono; font.pixelSize: Theme.font(12); font.letterSpacing: 3; color: Theme.ink }
+            Text { text: Brain.live ? "● " + Brain.state.toUpperCase() : Brain.online ? "MARTIN · STANDING BY" : "MARTIN · OFFLINE"; font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 2; color: Brain.live ? sp.red : Theme.dim }
         }
 
         // ---------------- missions: square keys ----------------
@@ -92,7 +92,7 @@ PanelWindow {
                         Behavior on color { ColorAnimation { duration:Theme.fast } }
                         border.width: 1; border.color: key.here ? Theme.ink : Qt.rgba(1, 1, 1, 0.35)
                     }
-                    Text { anchors.centerIn: parent; text: Missions.label(modelData).charAt(0).toUpperCase(); font.family: Theme.mono; font.pixelSize: 15; font.bold: true; color: key.here ? "#000" : Theme.ink }
+                    Text { anchors.centerIn: parent; text: Missions.label(modelData).charAt(0).toUpperCase(); font.family: Theme.mono; font.pixelSize: Theme.font(15); font.bold: true; color: key.here ? "#000" : Theme.ink }
                     Rectangle {      // windows count as a notch
                         visible: Missions.windowsOf(modelData).length > 0
                         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 3
@@ -103,7 +103,7 @@ PanelWindow {
                         opacity: body.width > 200 ? 1 : 0
                         width: Math.max(0, body.width - 76); elide: Text.ElideRight
                         text: Missions.label(modelData).toUpperCase() + "   " + Missions.windowsOf(modelData).length
-                        font.family: Theme.mono; font.pixelSize: 11; font.letterSpacing: 1.6
+                        font.family: Theme.mono; font.pixelSize: Theme.font(11); font.letterSpacing: 1.6
                         color: key.here ? Theme.ink : Theme.soft
                     }
                 }
@@ -113,7 +113,7 @@ PanelWindow {
                 hoverEnabled: true
                 onClicked: sp.shell.openMissions()
                 Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: parent.containsMouse ? Theme.ink : Qt.rgba(1, 1, 1, 0.2) }
-                Text { anchors.centerIn: parent; text: "+"; font.family: Theme.mono; font.pixelSize: 18; color: Theme.dim }
+                Text { anchors.centerIn: parent; text: "+"; font.family: Theme.mono; font.pixelSize: Theme.font(18); color: Theme.dim }
             }
         }
 
@@ -156,8 +156,8 @@ PanelWindow {
                     model: Stream.events.filter(e => e.kind !== "talk").slice(-6)
                     Row {
                         spacing: 10
-                        Text { text: Stream.time(modelData.ts); font.family: Theme.mono; font.pixelSize: 10; color: Theme.dim }
-                        Text { width: day.width - sp.rail - 80; elide: Text.ElideRight; text: modelData.title.toUpperCase(); font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 0.8; color: modelData.kind === "fail" ? sp.red : Theme.ink }
+                        Text { text: Stream.time(modelData.ts); font.family: Theme.mono; font.pixelSize: Theme.font(10); color: Theme.dim }
+                        Text { width: day.width - sp.rail - 80; elide: Text.ElideRight; text: modelData.title.toUpperCase(); font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 0.8; color: modelData.kind === "fail" ? sp.red : Theme.ink }
                     }
                 }
             }
@@ -165,10 +165,10 @@ PanelWindow {
                 y: day.yAt(day.nowMins) - 5
                 width: body.width; height: 10
                 Rectangle { x: sp.rail / 2 - 5; width: 11; height: 11; radius: 5.5; color: sp.red
-                    SequentialAnimation on opacity { running: Brain.live; loops: Animation.Infinite
-                        NumberAnimation { to: 0.25; duration: 450 } NumberAnimation { to: 1; duration: 450 } } }
+                    SequentialAnimation on opacity { running:( Brain.live) && !Theme.reducedMotion; loops: Animation.Infinite
+                        NumberAnimation { to: 0.25; duration: Theme.motion(450) } NumberAnimation { to: 1; duration: Theme.motion(450) } } }
                 Rectangle { x: sp.rail / 2 + 9; y: 5; width: body.width > 200 ? body.width - sp.rail / 2 - 24 : 10; height: 1; color: sp.red }
-                Text { x: sp.rail / 2 + 12; y: -14; visible: body.width > 200; text: "NOW  " + Now.hhmm; font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 2; color: sp.red }
+                Text { x: sp.rail / 2 + 12; y: -14; visible: body.width > 200; text: "NOW  " + Now.hhmm; font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 2; color: sp.red }
             }
             Repeater {        // what's next
                 model: Now.next.slice(0, 8)
@@ -179,8 +179,8 @@ PanelWindow {
                     Row {
                         x: sp.rail + 4; spacing: 10
                         opacity: body.width > 200 ? 1 : 0
-                        Text { text: modelData.at; font.family: Theme.mono; font.pixelSize: 10; color: Theme.dim }
-                        Text { text: modelData.title.toUpperCase(); font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 0.8; color: Theme.soft }
+                        Text { text: modelData.at; font.family: Theme.mono; font.pixelSize: Theme.font(10); color: Theme.dim }
+                        Text { text: modelData.title.toUpperCase(); font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 0.8; color: Theme.soft }
                     }
                 }
             }
@@ -201,7 +201,7 @@ PanelWindow {
             anchors.verticalCenter: seat.verticalCenter
             opacity: body.width > 200 ? 1 : 0
             text: Brain.decisions.length ? Brain.decisions.length + " WAITING ON YOU" : Brain.jobs.length ? Brain.jobs.length + " JOB" + (Brain.jobs.length > 1 ? "S" : "") + " RUNNING" : "CLICK THE ORB / CHOOSE A DIRECTION"
-            font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 1.6
+            font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 1.6
             color: Brain.waiting.length ? sp.red : Theme.dim
             Accessible.role:Accessible.Button; Accessible.name:"Open agent activity"
             Accessible.onPressAction:sp.shell.openWork()

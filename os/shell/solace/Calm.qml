@@ -51,7 +51,7 @@ Scope {
             spacing: 8
             Text {
                 text: Theme.label("Chapter · " + Missions.currentName)
-                font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 2.4
+                font.family: Theme.ui; font.pixelSize: Theme.font(12); font.weight: Font.DemiBold; font.letterSpacing: 2.4
                 font.capitalization: Font.AllUppercase
                 color: Theme.dim
                 MouseArea { anchors.fill: parent; onClicked: calm.shell.openMissions() }
@@ -59,7 +59,7 @@ Scope {
             Rectangle { width:42;height:1;color:Theme.a(Theme.accent,0.45) }
             Text {
                 text: Now.now.getHours() + ":" + Now.pad(Now.now.getMinutes())
-                font.family: Theme.display; font.pixelSize: 128; font.weight: Font.Light
+                font.family: Theme.display; font.pixelSize: Theme.font(128); font.weight: Font.Light
                 font.features: { "lnum": 1, "tnum": 1 }
                 color: Theme.ink
                 MouseArea { anchors.fill: parent; onClicked: calm.shell.openNow() }
@@ -68,7 +68,7 @@ Scope {
                 width: 700
                 wrapMode: Text.WordWrap
                 text: calm.sentence
-                font.family: Theme.display; font.pixelSize: 24; font.italic: true; font.weight: Font.Light
+                font.family: Theme.display; font.pixelSize: Theme.font(24); font.italic: true; font.weight: Font.Light
                 color: Theme.soft
             }
             Row {
@@ -85,7 +85,7 @@ Scope {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Math.min(calm.interruptions, 99) + " of " + calm.budget + " interruptions today"
-                    font.family: Theme.ui; font.pixelSize: 12
+                    font.family: Theme.ui; font.pixelSize: Theme.font(12)
                     color: calm.interruptions > calm.budget ? Theme.neg : Theme.dim
                 }
             }
@@ -136,7 +136,7 @@ Scope {
             Text {
                 x: 40; y: 16
                 text: Brain.state === "listening" ? "You" : Brain.name
-                font.family: Theme.ui; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.6
+                font.family: Theme.ui; font.pixelSize: Theme.font(11); font.weight: Font.DemiBold; font.letterSpacing: 1.6
                 font.capitalization: Font.AllUppercase
                 color: Theme.accent
             }
@@ -146,7 +146,7 @@ Scope {
                 width: Math.min(implicitWidth, 640)
                 wrapMode: Text.WordWrap; maximumLineCount: 4; elide: Text.ElideLeft
                 text: Brain.state === "listening" && !Brain.link.partial ? "I'm listening…" : Brain.state === "thinking" && !Brain.link.activity ? "Let me think…" : Brain.line
-                font.family: Theme.display; font.pixelSize: 22; font.italic: Brain.state !== "speaking"
+                font.family: Theme.display; font.pixelSize: Theme.font(22); font.italic: Brain.state !== "speaking"
                 lineHeight: 1.2
                 color: Theme.ink
             }

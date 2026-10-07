@@ -1,5 +1,6 @@
 // Inspect actual work, target one decision, stop a job, and review recorded file recovery.
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -79,10 +80,10 @@ Scope {
                 x:26; y:22; width:parent.width-52; spacing:8
                 Row {
                     width:parent.width; spacing:12
-                    Text { width:parent.width-110; text:work.filesMode ? "Review file changes" : "Agent activity"; font.family:Theme.display; font.pixelSize:28; color:Theme.ink }
+                    Text { width:parent.width-110; text:work.filesMode ? "Review file changes" : "Agent activity"; font.family:Theme.display; font.pixelSize:Theme.font(28); color:Theme.ink }
                     ActionButton { text:"Close"; onClicked:work.open=false }
                 }
-                Text { width:parent.width; text:!Brain.online ? "Reconnecting. Actions become available when Martin is online." : work.filesMode ? "Preview recorded files before choosing Undo." : "Live work, decisions and recent results."; font.family:Theme.ui; font.pixelSize:12; color:!Brain.online ? Theme.neu : Theme.dim }
+                Text { width:parent.width; text:!Brain.online ? "Reconnecting. Actions become available when Martin is online." : work.filesMode ? "Preview recorded files before choosing Undo." : "Live work, decisions and recent results."; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:!Brain.online ? Theme.neu : Theme.dim }
                 Flow {
                     width:parent.width; spacing:8
                     Repeater {
@@ -92,7 +93,7 @@ Scope {
                     }
                     ActionButton { id:recoveryButton; text:"File recovery"; primary:work.filesMode; enabled:Brain.online; onClicked:work.recovery() }
                 }
-                Text { visible:!!work.receipt || !!Brain.jobActionMessage; width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? work.receipt : Brain.jobActionMessage; font.family:Theme.ui; font.pixelSize:12; color:Theme.soft }
+                Text { visible:!!work.receipt || !!Brain.jobActionMessage; width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? work.receipt : Brain.jobActionMessage; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.soft }
             }
             Rectangle { x:26; width:parent.width-52; height:1; y:header.y+header.implicitHeight+18; color:Theme.a(Theme.ink,.1) }
             Row {
@@ -100,13 +101,14 @@ Scope {
                 x:26; y:header.y+header.implicitHeight+36
                 width:parent.width-52; height:parent.height-y-24; spacing:22
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     id: rail
                     width:Math.min(280,body.width*.32); height:parent.height
                     contentHeight:list.implicitHeight; clip:true; boundsBehavior:Flickable.StopAtBounds
                     Column {
                         id:list; width:parent.width; spacing:8
-                        Text { visible:!work.filesMode && Brain.live; width:parent.width; wrapMode:Text.WordWrap; text:"With you now · "+Brain.line; font.family:Theme.ui; font.pixelSize:13; color:Theme.accent }
-                        Text { visible:!work.filesMode && !work.shownJobs.length; width:parent.width; wrapMode:Text.WordWrap; text:work.filter==="decisions" ? "No decisions waiting." : work.filter==="finished" ? "No recent results yet." : "No background agents working."; font.family:Theme.ui; font.pixelSize:14; color:Theme.dim }
+                        Text { visible:!work.filesMode && Brain.live; width:parent.width; wrapMode:Text.WordWrap; text:"With you now · "+Brain.line; font.family:Theme.ui; font.pixelSize:Theme.font(13); color:Theme.accent }
+                        Text { visible:!work.filesMode && !work.shownJobs.length; width:parent.width; wrapMode:Text.WordWrap; text:work.filter==="decisions" ? "No decisions waiting." : work.filter==="finished" ? "No recent results yet." : "No background agents working."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.dim }
                         Repeater {
                             id:railItems
                             model:work.filesMode ? work.turns : work.shownJobs
@@ -118,8 +120,8 @@ Scope {
                                 border.width:1; border.color:picked ? Theme.a(Theme.accent,.55) : Theme.a(Theme.ink,.07)
                                 Column {
                                     id:labels; x:12; y:12; width:parent.width-24; spacing:6
-                                    Text { width:parent.width; wrapMode:Text.WordWrap; maximumLineCount:2; elide:Text.ElideRight; text:work.filesMode ? Qt.formatDateTime(new Date(modelData.at*1000),"d MMM · HH:mm") : modelData.title || "Background job"; font.family:Theme.ui; font.pixelSize:13; font.weight:Font.Medium; color:Theme.ink }
-                                    Text { width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? modelData.files+" recorded files"+(modelData.undone ? " · undone" : "") : (modelData.pending||[]).length ? "Needs your decision" : modelData.status; font.family:Theme.mono; font.pixelSize:10; color:(modelData.pending||[]).length ? Theme.neu : Theme.dim }
+                                    Text { width:parent.width; wrapMode:Text.WordWrap; maximumLineCount:2; elide:Text.ElideRight; text:work.filesMode ? Qt.formatDateTime(new Date(modelData.at*1000),"d MMM · HH:mm") : modelData.title || "Background job"; font.family:Theme.ui; font.pixelSize:Theme.font(13); font.weight:Font.Medium; color:Theme.ink }
+                                    Text { width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? modelData.files+" recorded files"+(modelData.undone ? " · undone" : "") : (modelData.pending||[]).length ? "Needs your decision" : modelData.status; font.family:Theme.mono; font.pixelSize:Theme.font(10); color:(modelData.pending||[]).length ? Theme.neu : Theme.dim }
                                 }
                                 MouseArea { id:select; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor; enabled:!work.filesMode || !modelData.undone && Brain.online; onClicked:{if(work.filesMode){work.review=null;work.receipt="";Brain.link.send({cmd:"checkpoint",action:"preview",turn:modelData.id})}else work.selectedId=modelData.id} }
                                 activeFocusOnTab:true
@@ -128,11 +130,12 @@ Scope {
                                 Keys.onSpacePressed:select.clicked(null)
                             }
                         }
-                        Text { visible:work.filesMode && !work.turns.length; width:parent.width; wrapMode:Text.WordWrap; text:"No recorded file changes available."; font.family:Theme.ui; font.pixelSize:14; color:Theme.dim }
+                        Text { visible:work.filesMode && !work.turns.length; width:parent.width; wrapMode:Text.WordWrap; text:"No recorded file changes available."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.dim }
                     }
                 }
                 Rectangle { width:1; height:parent.height; color:Theme.a(Theme.ink,.08) }
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     id: detail
                     width:body.width-rail.width-body.spacing*2-1; height:parent.height
                     contentHeight:details.implicitHeight; clip:true; boundsBehavior:Flickable.StopAtBounds
@@ -140,9 +143,9 @@ Scope {
                         id:details; width:parent.width; spacing:16
                         Column {
                             width:parent.width; spacing:12; visible:!work.filesMode
-                            Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.title : Brain.live ? "With you now" : "Ready when you are"; font.family:Theme.display; font.pixelSize:25; color:Theme.ink }
-                            Text { visible:!!work.selectedJob; width:parent.width; text:work.selectedJob ? work.selectedJob.status.toUpperCase()+"  ·  "+(work.selectedJob.brain || "agent")+"  ·  "+(work.selectedJob.steps || 0)+" observed tool calls" : ""; font.family:Theme.mono; font.pixelSize:10; color:Theme.dim }
-                            Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.summary || work.selectedJob.error || work.selectedJob.activity || "Waiting to start" : Brain.line || "Select a job to inspect its activity and decisions."; font.family:Theme.ui; font.pixelSize:14; color:Theme.soft }
+                            Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.title : Brain.live ? "With you now" : "Ready when you are"; font.family:Theme.display; font.pixelSize:Theme.font(25); color:Theme.ink }
+                            Text { visible:!!work.selectedJob; width:parent.width; text:work.selectedJob ? work.selectedJob.status.toUpperCase()+"  ·  "+(work.selectedJob.brain || "agent")+"  ·  "+(work.selectedJob.steps || 0)+" observed tool calls" : ""; font.family:Theme.mono; font.pixelSize:Theme.font(10); color:Theme.dim }
+                            Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.summary || work.selectedJob.error || work.selectedJob.activity || "Waiting to start" : Brain.line || "Select a job to inspect its activity and decisions."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.soft }
                             Flow {
                                 width:parent.width; spacing:8
                                 ActionButton { id:stopJobButton; visible:work.selectedJob && ["running","queued"].includes(work.selectedJob.status); text:work.selectedJob && work.selectedJob.status==="queued" ? "Cancel queued job" : "Stop this job"; enabled:Brain.online; onClicked:Brain.stopJob(work.selectedJob) }
@@ -161,8 +164,8 @@ Scope {
                                     property alias sendButton: sendButton
                                     width:details.width; spacing:10
                                     Rectangle { width:parent.width; height:1; color:Theme.a(Theme.neu,.25) }
-                                    Text { text:modelData.kind==="approval" ? "YOUR APPROVAL" : "YOUR ANSWER"; font.family:Theme.mono; font.pixelSize:10; font.letterSpacing:1; color:Theme.neu }
-                                    Text { width:parent.width; wrapMode:Text.WordWrap; text:modelData.text; font.family:Theme.ui; font.pixelSize:14; color:Theme.ink }
+                                    Text { text:modelData.kind==="approval" ? "YOUR APPROVAL" : "YOUR ANSWER"; font.family:Theme.mono; font.pixelSize:Theme.font(10); font.letterSpacing:1; color:Theme.neu }
+                                    Text { width:parent.width; wrapMode:Text.WordWrap; text:modelData.text; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.ink }
                                     Row {
                                         visible:modelData.kind==="approval"; spacing:8
                                         ActionButton { id:approveButton; text:"Approve this action"; primary:true; enabled:Brain.online; onClicked:Brain.approve(work.selectedJob,true,modelData) }
@@ -172,22 +175,22 @@ Scope {
                                         id:answerField
                                         visible:modelData.kind==="question"; width:parent.width; height:72; radius:8; color:Theme.surface
                                         border.width:1; border.color:answer.activeFocus ? Theme.accent : Theme.a(Theme.ink,.15)
-                                        TextEdit { id:answer; anchors.fill:parent; anchors.margins:12; wrapMode:TextEdit.Wrap; color:Theme.ink; font.family:Theme.ui; font.pixelSize:14; selectByMouse:true; Accessible.name:"Answer to "+modelData.text }
+                                        TextEdit { id:answer; anchors.fill:parent; anchors.margins:12; wrapMode:TextEdit.Wrap; color:Theme.ink; font.family:Theme.ui; font.pixelSize:Theme.font(14); selectByMouse:true; Accessible.name:"Answer to "+modelData.text }
                                     }
                                     ActionButton { id:sendButton; visible:modelData.kind==="question"; text:"Send answer"; enabled:Brain.online && answer.text.trim().length>0; onClicked:Brain.answerJob(work.selectedJob,modelData,answer.text) }
                                 }
                             }
                             Column {
                                 visible:Brain.live; width:parent.width; spacing:8
-                                Text { text:"CURRENT CONVERSATION ACTIVITY"; font.family:Theme.mono; font.pixelSize:10; font.letterSpacing:1; color:Theme.dim }
-                                Repeater { model:Brain.link.thoughts; Text { required property var modelData; width:details.width; wrapMode:Text.WordWrap; text:modelData.text; font.family:Theme.ui; font.pixelSize:12; color:Theme.soft } }
+                                Text { text:"CURRENT CONVERSATION ACTIVITY"; font.family:Theme.mono; font.pixelSize:Theme.font(10); font.letterSpacing:1; color:Theme.dim }
+                                Repeater { model:Brain.link.thoughts; Text { required property var modelData; width:details.width; wrapMode:Text.WordWrap; text:modelData.text; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.soft } }
                             }
                         }
                         Column {
                             visible:work.filesMode; width:parent.width; spacing:12
-                            Text { width:parent.width; text:work.review ? "Before you undo" : "Choose a file change"; font.family:Theme.display; font.pixelSize:25; color:Theme.ink }
-                            Text { width:parent.width; wrapMode:Text.WordWrap; text:work.review ? work.review.scope+" Later edits to these files will also be replaced by the saved versions." : "Undo covers files saved by Martin’s checkpoint hooks. Review every affected path first."; font.family:Theme.ui; font.pixelSize:14; color:Theme.soft }
-                            Repeater { model:work.review ? work.review.files : []; Column { required property var modelData; width:details.width; spacing:4; Text { width:parent.width; wrapMode:Text.WrapAnywhere; text:modelData.path; font.family:Theme.mono; font.pixelSize:11; color:Theme.ink } Text { width:parent.width; wrapMode:Text.WordWrap; text:modelData.action+(modelData.reason ? " · "+modelData.reason : ""); font.family:Theme.ui; font.pixelSize:12; color:Theme.dim } } }
+                            Text { width:parent.width; text:work.review ? "Before you undo" : "Choose a file change"; font.family:Theme.display; font.pixelSize:Theme.font(25); color:Theme.ink }
+                            Text { width:parent.width; wrapMode:Text.WordWrap; text:work.review ? work.review.scope+" Later edits to these files will also be replaced by the saved versions." : "Undo covers files saved by Martin’s checkpoint hooks. Review every affected path first."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.soft }
+                            Repeater { model:work.review ? work.review.files : []; Column { required property var modelData; width:details.width; spacing:4; Text { width:parent.width; wrapMode:Text.WrapAnywhere; text:modelData.path; font.family:Theme.mono; font.pixelSize:Theme.font(11); color:Theme.ink } Text { width:parent.width; wrapMode:Text.WordWrap; text:modelData.action+(modelData.reason ? " · "+modelData.reason : ""); font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.dim } } }
                             ActionButton { id:undoButton; visible:!!work.review; text:"Undo these recorded file changes"; enabled:Brain.online && !!work.review; onClicked:Brain.link.send({cmd:"checkpoint",action:"undo",token:work.review.token}) }
                         }
                     }

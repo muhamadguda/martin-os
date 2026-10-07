@@ -29,11 +29,11 @@ Scope {
         WlrLayershell.layer:WlrLayer.Bottom; WlrLayershell.namespace:"martin-atlas"
         Column {
             x:56; y:44; spacing:8
-            Text { text:"A T L A S  /  YOUR WORK, MAPPED"; font.family:Theme.mono; font.pixelSize:11; font.letterSpacing:2; color:Theme.accent }
-            Text { text:"Your work has a geography."; font.family:Theme.display; font.pixelSize:38; font.weight:Font.Medium; color:Theme.ink }
-            Text { text:"Click a place to enter. Drag it to reshape your map."; font.family:Theme.ui; font.pixelSize:13; color:Theme.soft }
+            Text { text:"A T L A S  /  YOUR WORK, MAPPED"; font.family:Theme.mono; font.pixelSize:Theme.font(11); font.letterSpacing:2; color:Theme.accent }
+            Text { text:"Your work has a geography."; font.family:Theme.display; font.pixelSize:Theme.font(38); font.weight:Font.Medium; color:Theme.ink }
+            Text { text:"Click a place to enter. Drag it to reshape your map."; font.family:Theme.ui; font.pixelSize:Theme.font(13); color:Theme.soft }
         }
-        Text { anchors.top:parent.top; anchors.right:parent.right; anchors.margins:44; text:Now.hhmm+"  /  "+Qt.formatDate(Now.now,"ddd dd MMM"); font.family:Theme.mono; font.pixelSize:12; color:Theme.dim; MouseArea { anchors.fill:parent; onClicked:atlas.shell.openControls() } }
+        Text { anchors.top:parent.top; anchors.right:parent.right; anchors.margins:44; text:Now.hhmm+"  /  "+Qt.formatDate(Now.now,"ddd dd MMM"); font.family:Theme.mono; font.pixelSize:Theme.font(12); color:Theme.dim; MouseArea { anchors.fill:parent; onClicked:atlas.shell.openControls() } }
         Item {
             id:landscape
             x:48; y:map.height*0.22; width:map.width-96; height:map.height*0.59
@@ -88,14 +88,14 @@ Scope {
                     }
                     Column {
                         x:20; y:16; width:parent.width-40; spacing:9
-                        Text { text:(place.current ? "● YOU ARE HERE" : "○ DESTINATION")+"  /  "+String(place.index+1).padStart(2,"0"); font.family:Theme.mono; font.pixelSize:9; color:Theme.accent }
-                        Text { width:parent.width; text:place.name; font.family:Theme.display; font.pixelSize:24; font.weight:Font.Medium; elide:Text.ElideRight; color:Theme.ink }
-                        Text { width:parent.width; text:Missions.goalOf(place.modelData) || "A place for what matters."; font.family:Theme.ui; font.pixelSize:12; color:Theme.soft; elide:Text.ElideRight }
+                        Text { text:(place.current ? "● YOU ARE HERE" : "○ DESTINATION")+"  /  "+String(place.index+1).padStart(2,"0"); font.family:Theme.mono; font.pixelSize:Theme.font(9); color:Theme.accent }
+                        Text { width:parent.width; text:place.name; font.family:Theme.display; font.pixelSize:Theme.font(24); font.weight:Font.Medium; elide:Text.ElideRight; color:Theme.ink }
+                        Text { width:parent.width; text:Missions.goalOf(place.modelData) || "A place for what matters."; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.soft; elide:Text.ElideRight }
                         Row {
                             spacing:8
                             Repeater { model:Missions.windowsOf(place.modelData).slice(0,5); IconImage { implicitSize:22; source:Apps.iconFor(modelData.wayland ? modelData.wayland.appId : ""); MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked: { Missions.go(place.modelData); Hyprland.dispatch("focuswindow "+Missions.address(modelData)) } } } }
                         }
-                        Text { text:Missions.windowsOf(place.modelData).length+" apps inside"; font.family:Theme.mono; font.pixelSize:10; color:Theme.dim }
+                        Text { text:Missions.windowsOf(place.modelData).length+" apps inside"; font.family:Theme.mono; font.pixelSize:Theme.font(10); color:Theme.dim }
                     }
                 }
             }
@@ -104,10 +104,10 @@ Scope {
             x:56; y:map.height-124; spacing:32
             Repeater {
                 model:[{title:"+ Create a place",run:()=>atlas.shell.createMission()},{title:"Connections & controls ↗",run:()=>atlas.shell.openControls()},{title:"Change your world ↗",run:()=>atlas.shell.openPicker()}]
-                DetailLink { required property var modelData; text:modelData.title; baseColor:Theme.accent; font.family:Theme.ui; font.pixelSize:13; onClicked:modelData.run() }
+                DetailLink { required property var modelData; text:modelData.title; baseColor:Theme.accent; font.family:Theme.ui; font.pixelSize:Theme.font(13); onClicked:modelData.run() }
             }
         }
-        Text { anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.margins:32; text:Missions.list.length+" PLACES  /  "+Brain.jobs.length+" AGENTS WORKING"; color:Theme.dim; font.family:Theme.mono; font.pixelSize:10 }
+        Text { anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.margins:32; text:Missions.list.length+" PLACES  /  "+Brain.jobs.length+" AGENTS WORKING"; color:Theme.dim; font.family:Theme.mono; font.pixelSize:Theme.font(10) }
         AgentPresence { anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.rightMargin:32;anchors.bottomMargin:56;shell:atlas.shell;maximumWidth:300 }
     }
 }

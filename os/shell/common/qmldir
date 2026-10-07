@@ -45,3 +45,5 @@ IntentCategories 1.0 IntentCategories.qml
 WindowArrangement 1.0 WindowArrangement.qml
 NotificationCenter 1.0 NotificationCenter.qml
 SelectionHover 1.0 SelectionHover.qml
+ReadingSettings 1.0 ReadingSettings.qml
+SurfaceScrollBar 1.0 SurfaceScrollBar.qml

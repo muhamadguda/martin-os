@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -46,8 +47,8 @@ Scope {
                 Row {
                     id:heading;width:parent.width;spacing:24
                     Column {width:parent.width-back.width-24;spacing:12
-                        Text {text:"H A L O";color:Theme.accent;font.family:Theme.ui;font.pixelSize:10;font.letterSpacing:4}
-                        Text {text:halo.mode==="missions" ? "A space for every intention." : halo.mode==="windows" ? "Everything you left open." : halo.mode==="apps" ? "The right tool, one touch away." : "Your world, in balance.";color:Theme.ink;font.family:Theme.display;font.pixelSize:window.width<900 ? 30 : 42;font.weight:Font.Light;width:parent.width;wrapMode:Text.WordWrap}
+                        Text {text:"H A L O";color:Theme.accent;font.family:Theme.ui;font.pixelSize:Theme.font(10);font.letterSpacing:4}
+                        Text {text:halo.mode==="missions" ? "A space for every intention." : halo.mode==="windows" ? "Everything you left open." : halo.mode==="apps" ? "The right tool, one touch away." : "Your world, in balance.";color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(window.width<900 ? 30 : 42);font.weight:Font.Light;width:parent.width;wrapMode:Text.WordWrap}
                     }
                     ActionButton {id:back;text:"Return";onClicked:halo.hide()}
                 }
@@ -67,7 +68,8 @@ Scope {
             }
             Component {id:windowsPage;WindowBody {world:halo.windowState;embedded:true}}
             Component {id:appsPage;AppLibrary {shell:halo.shell;onOpened:halo.hide()}}
-            Component {id:controlsPage;Flickable {contentHeight:controls.implicitHeight+power.implicitHeight+36;clip:true;boundsBehavior:Flickable.StopAtBounds
+            Component {id:controlsPage;Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}contentHeight:controls.implicitHeight+power.implicitHeight+36;clip:true;boundsBehavior:Flickable.StopAtBounds
                 Column {width:Math.min(1000,parent.width);anchors.horizontalCenter:parent.horizontalCenter;spacing:24
                     ControlsBody {id:controls;width:parent.width}
                     PowerActions {id:power;width:parent.width;shell:halo.shell;host:halo}
@@ -88,14 +90,15 @@ Scope {
                     Column {
                         id:spaces;width:missions.width<1000 ? missions.width*.45 : missions.width-440;height:parent.height;spacing:18
                         Row {width:parent.width;spacing:12
-                            Text {width:parent.width-add.width-12;anchors.verticalCenter:parent.verticalCenter;text:"YOUR SPACES / "+halo.places.length;font.family:Theme.ui;font.pixelSize:10;font.letterSpacing:1;color:Theme.dim}
+                            Text {width:parent.width-add.width-12;anchors.verticalCenter:parent.verticalCenter;text:"YOUR SPACES / "+halo.places.length;font.family:Theme.ui;font.pixelSize:Theme.font(10);font.letterSpacing:1;color:Theme.dim}
                             ActionButton {id:add;text:"+ New mission";primary:halo.creating;onClicked: {halo.creating=true;halo.error=""}}
                         }
                         Rectangle {width:parent.width;height:42;radius:14;color:Theme.a(Theme.view,.7);border.width:1;border.color:search.activeFocus ? Theme.accent : Theme.a(Theme.line,.14)
-                            TextInput {id:search;anchors.fill:parent;anchors.margins:12;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:13;onTextEdited:halo.query=text;Accessible.name:"Find a mission"}
-                            Text {x:12;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Find a mission…";color:Theme.dim;font.family:Theme.ui;font.pixelSize:13}
+                            TextInput {id:search;anchors.fill:parent;anchors.margins:12;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(13);onTextEdited:halo.query=text;Accessible.name:"Find a mission"}
+                            Text {x:12;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Find a mission…";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
                         }
                         GridView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                             id:grid;width:parent.width;height:Math.max(40,spaces.height-y);clip:true;model:halo.places;currentIndex:missions.selectedIndex
                             cellWidth:width/Math.max(1,Math.floor(width/210));cellHeight:160
                             onCurrentIndexChanged:positionViewAtIndex(currentIndex,GridView.Contain)
@@ -106,16 +109,16 @@ Scope {
                                 Column {x:18;y:18;width:parent.width-36;spacing:12
                                     Row {width:parent.width;spacing:8
                                         Rectangle {width:6;height:6;radius:3;anchors.verticalCenter:parent.verticalCenter;color:Missions.label(mission.modelData)===Missions.currentName ? Theme.accent : Theme.dim}
-                                        Text {text:Missions.label(mission.modelData)===Missions.currentName ? "HERE NOW" : "READY WHEN YOU ARE";font.family:Theme.ui;font.pixelSize:8;font.letterSpacing:1;color:Theme.dim}
+                                        Text {text:Missions.label(mission.modelData)===Missions.currentName ? "HERE NOW" : "READY WHEN YOU ARE";font.family:Theme.ui;font.pixelSize:Theme.font(8);font.letterSpacing:1;color:Theme.dim}
                                     }
-                                    Text {width:parent.width;text:Missions.label(mission.modelData);font.family:Theme.display;font.pixelSize:22;color:Theme.ink;elide:Text.ElideRight}
-                                    Text {width:parent.width;text:Missions.goalOf(mission.modelData) || "An open intention.";font.family:Theme.ui;font.pixelSize:11;color:Theme.soft;elide:Text.ElideRight}
-                                    Text {text:Missions.windowsOf(mission.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:10;color:Theme.dim}
+                                    Text {width:parent.width;text:Missions.label(mission.modelData);font.family:Theme.display;font.pixelSize:Theme.font(22);color:Theme.ink;elide:Text.ElideRight}
+                                    Text {width:parent.width;text:Missions.goalOf(mission.modelData) || "An open intention.";font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.soft;elide:Text.ElideRight}
+                                    Text {text:Missions.windowsOf(mission.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim}
                                 }
                                 MouseArea {anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:missions.choose(mission.index);onDoubleClicked:halo.travel(mission.modelData)}
                                 Accessible.role:Accessible.Button;Accessible.name:Missions.label(modelData);Accessible.onPressAction:missions.choose(index)
                             }
-                            Text {anchors.centerIn:parent;visible:!grid.count;text:"No missions match.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:13}
+                            Text {anchors.centerIn:parent;visible:!grid.count;text:"No missions match.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
                         }
                     }
                     MissionEditor {x:spaces.width+28;width:parent.width-x;height:parent.height;host:halo}

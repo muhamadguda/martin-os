@@ -62,7 +62,7 @@ Scope {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Missions.currentName
-                    font.family: Theme.display; font.pixelSize: 14; font.weight: Font.DemiBold
+                    font.family: Theme.display; font.pixelSize: Theme.font(14); font.weight: Font.DemiBold
                     color: Theme.ink
                 }
                 Row {
@@ -128,7 +128,7 @@ Scope {
                     visible: text.length > 0
                     readonly property var nx: Now.next.length ? Now.next[0] : null
                     text: Now.ambient ? Now.ambient : nx ? nx.title + "  ·  " + nx.at : ""
-                    font.family: Theme.ui; font.pixelSize: 12
+                    font.family: Theme.ui; font.pixelSize: Theme.font(12)
                     color: Now.ambient ? Theme.neu : Theme.soft
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, 240)
@@ -137,7 +137,7 @@ Scope {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Qt.formatDate(Now.now, "ddd d MMM")
-                    font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.Medium
+                    font.family: Theme.ui; font.pixelSize: Theme.font(12); font.weight: Font.Medium
                     color: Theme.ink
                 }
             }

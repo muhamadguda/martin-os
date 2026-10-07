@@ -27,36 +27,36 @@ Scope {
         WlrLayershell.layer:WlrLayer.Bottom; WlrLayershell.namespace:"martin-tide"
         Row {
             x:48; y:38; spacing:24
-            Text { text:"T I D E"; color:Theme.accent; font.family:Theme.ui; font.pixelSize:12; font.letterSpacing:4 }
-            Text { text:Qt.formatDate(Now.now,"dddd, d MMMM"); color:Theme.dim; font.family:Theme.ui; font.pixelSize:12 }
+            Text { text:"T I D E"; color:Theme.accent; font.family:Theme.ui; font.pixelSize:Theme.font(12); font.letterSpacing:4 }
+            Text { text:Qt.formatDate(Now.now,"dddd, d MMMM"); color:Theme.dim; font.family:Theme.ui; font.pixelSize:Theme.font(12) }
         }
-        Text { anchors.top:parent.top; anchors.right:parent.right; anchors.margins:40; text:Now.hhmm; font.family:Theme.display; font.pixelSize:22; color:Theme.dim; MouseArea { anchors.fill:parent; onClicked:tide.shell.openControls() } }
+        Text { anchors.top:parent.top; anchors.right:parent.right; anchors.margins:40; text:Now.hhmm; font.family:Theme.display; font.pixelSize:Theme.font(22); color:Theme.dim; MouseArea { anchors.fill:parent; onClicked:tide.shell.openControls() } }
         Column {
             width:Math.min(780,shore.width-120); x:(shore.width-width)/2; y:shore.height*0.22; spacing:18
-            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; text:tide.focusing ? "THIS IS YOUR TIME" : "LET THE REST WAIT"; font.family:Theme.ui; font.pixelSize:11; font.letterSpacing:3; color:Theme.accent }
+            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; text:tide.focusing ? "THIS IS YOUR TIME" : "LET THE REST WAIT"; font.family:Theme.ui; font.pixelSize:Theme.font(11); font.letterSpacing:3; color:Theme.accent }
             Text {
                 width:parent.width; text:Missions.currentName==="Home" ? "Room to\nbegin again." : Missions.currentName+"."
-                font.family:Theme.display; font.pixelSize:Math.min(92,shore.width*0.075); font.weight:Font.Light; lineHeight:0.95; color:Theme.ink
+                font.family:Theme.display; font.pixelSize:Theme.font(Math.min(92,shore.width*0.075)); font.weight:Font.Light; lineHeight:0.95; color:Theme.ink
                 wrapMode:Text.WordWrap; maximumLineCount:2; elide:Text.ElideRight
                 horizontalAlignment:Text.AlignHCenter
                 MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked:tide.shell.openMissions() }
             }
-            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; text:Missions.goalOf(Missions.current) || "One intention. All the space it needs."; font.family:Theme.ui; font.pixelSize:18; color:Theme.soft; wrapMode:Text.WordWrap }
+            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; text:Missions.goalOf(Missions.current) || "One intention. All the space it needs."; font.family:Theme.ui; font.pixelSize:Theme.font(18); color:Theme.soft; wrapMode:Text.WordWrap }
             Row {
                 anchors.horizontalCenter:parent.horizontalCenter
                 spacing:24
                 Text {
                     text:tide.focusing ? "Pause · "+Now.pad(Math.floor(tide.remaining/60))+":"+Now.pad(tide.remaining%60) : tide.remaining<1500 ? "Continue your quiet interval ↗" : "Take 25 quiet minutes ↗"
-                    font.family:Theme.ui; font.pixelSize:14; color:Theme.accent
+                    font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.accent
                     MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked:tide.focusing=!tide.focusing }
                 }
-                DetailLink { visible:tide.remaining<1500; text:"Begin again"; font.family:Theme.ui; font.pixelSize:14; baseColor:Theme.dim; onClicked: { tide.remaining=1500; tide.focusing=false } }
+                DetailLink { visible:tide.remaining<1500; text:"Begin again"; font.family:Theme.ui; font.pixelSize:Theme.font(14); baseColor:Theme.dim; onClicked: { tide.remaining=1500; tide.focusing=false } }
             }
-            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; visible:tide.focusing; text:"A gentle timer. Your apps and notifications stay available."; font.family:Theme.ui; font.pixelSize:11; color:Theme.dim }
+            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; visible:tide.focusing; text:"A gentle timer. Your apps and notifications stay available."; font.family:Theme.ui; font.pixelSize:Theme.font(11); color:Theme.dim }
             Rectangle {
                 anchors.horizontalCenter:parent.horizontalCenter;width:180;height:2;radius:1
                 visible:tide.remaining<1500;color:Theme.a(Theme.accent,0.12)
-                Rectangle { width:parent.width*(1-tide.remaining/1500);height:2;radius:1;color:Theme.accent;Behavior on width { NumberAnimation { duration:600;easing.type:Easing.OutCubic } } }
+                Rectangle { width:parent.width*(1-tide.remaining/1500);height:2;radius:1;color:Theme.accent;Behavior on width { NumberAnimation { duration:Theme.motion(600);easing.type:Easing.OutCubic } } }
             }
         }
         Column {
@@ -71,15 +71,15 @@ Scope {
                         width:appName.implicitWidth+34; height:32; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
                         onClicked:Apps.launch(modelData)
                         IconImage { implicitSize:22; anchors.verticalCenter:parent.verticalCenter; source:Apps.iconFor(app.modelData.id) }
-                        Text { id:appName; x:32; anchors.verticalCenter:parent.verticalCenter; text:app.modelData.name; font.family:Theme.ui; font.pixelSize:12; color:app.containsMouse ? Theme.accent : Theme.soft }
+                        Text { id:appName; x:32; anchors.verticalCenter:parent.verticalCenter; text:app.modelData.name; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:app.containsMouse ? Theme.accent : Theme.soft }
                     }
                 }
             }
         }
         Column {
             anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.margins:40; spacing:12
-            DetailLink { text:"Connections & controls ↗"; baseColor:Theme.accent; font.family:Theme.ui; font.pixelSize:13; onClicked:tide.shell.openControls() }
-            DetailLink { text:"Another place ↗"; baseColor:Theme.dim; font.family:Theme.ui; font.pixelSize:13; onClicked:tide.shell.openMissions() }
+            DetailLink { text:"Connections & controls ↗"; baseColor:Theme.accent; font.family:Theme.ui; font.pixelSize:Theme.font(13); onClicked:tide.shell.openControls() }
+            DetailLink { text:"Another place ↗"; baseColor:Theme.dim; font.family:Theme.ui; font.pixelSize:Theme.font(13); onClicked:tide.shell.openMissions() }
         }
         Canvas {
             id:tideWaves

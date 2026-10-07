@@ -21,13 +21,14 @@ Flow {
             color:selected ? Theme.a(Theme.accent,.16) : hover.hovered ? Theme.surface2 : "transparent"
             border.width:1;border.color:selected || activeFocus ? Theme.accent : Theme.a(Theme.line,.14)
             activeFocusOnTab:true
-            Accessible.role:Accessible.Button
+            Accessible.role:Accessible.PageTab
+            Accessible.selectable:true;Accessible.selected:selected
             Accessible.name:modelData.label+" results"+(selected ? ", selected" : "")
             Accessible.description:"Alt+"+(index+1)+" selects this category."
             Accessible.onPressAction:categories.intentModel.category=modelData.id
             Keys.onReturnPressed:categories.intentModel.category=modelData.id
             Keys.onSpacePressed:categories.intentModel.category=modelData.id
-            Text {id:label;anchors.centerIn:parent;text:Theme.label(chip.modelData.label);font.family:Theme.ui;font.pixelSize:11;color:chip.selected ? Theme.accent : Theme.soft}
+            Text {id:label;anchors.centerIn:parent;text:Theme.label(chip.modelData.label);font.family:Theme.ui;font.pixelSize:Theme.font(11);color:chip.selected ? Theme.accent : Theme.soft}
             HoverHandler {id:hover;cursorShape:Qt.PointingHandCursor}
             TapHandler {gesturePolicy:TapHandler.ReleaseWithinBounds;onTapped:categories.intentModel.category=chip.modelData.id}
         }

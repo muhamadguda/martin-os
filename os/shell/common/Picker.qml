@@ -60,8 +60,8 @@ Scope {
                 }
             }
         }
-        NumberAnimation { id: tIn; target: win; property: "t"; to: 1; duration: 360; easing.type: Easing.OutCubic }
-        NumberAnimation { id: tOut; target: win; property: "t"; to: 0; duration: 160; easing.type: Easing.InCubic }
+        NumberAnimation { id: tIn; target: win; property: "t"; to: 1; duration: Theme.motion(360); easing.type: Easing.OutCubic }
+        NumberAnimation { id: tOut; target: win; property: "t"; to: 0; duration: Theme.motion(160); easing.type: Easing.InCubic }
         function select(index) {
             if (sel === index) return
             sel = index
@@ -120,7 +120,7 @@ Scope {
                 fillMode: Image.PreserveAspectCrop; asynchronous: true
                 sourceSize.width: Math.min(1920, Math.max(1, win.width))
                 opacity: backdrop.front === 0 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                Behavior on opacity { NumberAnimation { duration: Theme.motion(420); easing.type: Easing.InOutCubic } }
                 onStatusChanged: if (status === Image.Ready) backdrop.ready(backgroundA)
             }
             Image {
@@ -129,7 +129,7 @@ Scope {
                 fillMode: Image.PreserveAspectCrop; asynchronous: true
                 sourceSize.width: Math.min(1920, Math.max(1, win.width))
                 opacity: backdrop.front === 1 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                Behavior on opacity { NumberAnimation { duration: Theme.motion(420); easing.type: Easing.InOutCubic } }
                 onStatusChanged: if (status === Image.Ready) backdrop.ready(backgroundB)
             }
         }
@@ -153,19 +153,19 @@ Scope {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "MARTIN  /  REALMS"
-                    font.family: "Geist Mono"; font.pixelSize: 10; font.letterSpacing: 2.5
+                    font.family: "Geist Mono"; font.pixelSize: Theme.font(10); font.letterSpacing: 2.5
                     color: "#9299ab"
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "Choose your realm"
-                    font.family: "Geist"; font.pixelSize: 30; font.weight: Font.Medium; font.letterSpacing: -.8
+                    font.family: "Geist"; font.pixelSize: Theme.font(30); font.weight: Font.Medium; font.letterSpacing: -.8
                     color: "#f4f5fa"
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "A different atmosphere. The same work, right where you left it."
-                    font.family: "Geist"; font.pixelSize: 12; color: "#a6acbb"
+                    font.family: "Geist"; font.pixelSize: Theme.font(12); color: "#a6acbb"
                 }
             }
             Column {
@@ -204,7 +204,7 @@ Scope {
                     width: Math.min(760, win.width - 100)
                     horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                     text: pk.realms[win.sel].lines[0] + "  ·  " + pk.realms[win.sel].lines[1]
-                    font.family: "Geist"; font.pixelSize: 12; color: "#bdc2cf"
+                    font.family: "Geist"; font.pixelSize: Theme.font(12); color: "#bdc2cf"
                 }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -212,7 +212,7 @@ Scope {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "← →  preview   ·   double-click to enter   ·   Esc  close"
-                        font.family: "Geist Mono"; font.pixelSize: 10; color: "#858da0"
+                        font.family: "Geist Mono"; font.pixelSize: Theme.font(10); color: "#858da0"
                     }
                     ActionButton {
                         text: pk.realms[win.sel].id === Theme.id ? "Keep " + Theme.name : "Enter " + pk.realms[win.sel].id.charAt(0).toUpperCase() + pk.realms[win.sel].id.slice(1) + "  ↵"
@@ -266,10 +266,10 @@ Scope {
         onDoubleClicked: p.chosen()
         cursorShape: Qt.PointingHandCursor
         opacity: appear
-        transform: Translate { y: p.selected ? -4 : 0; Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
+        transform: Translate { y: p.selected ? -4 : 0; Behavior on y { NumberAnimation { duration: Theme.motion(220); easing.type: Easing.OutCubic } } }
 
         scale: p.selected ? 1.012 : 1
-        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.motion(260); easing.type: Easing.OutCubic } }
 
         RectangularShadow {
             anchors.fill: parent
@@ -315,7 +315,7 @@ Scope {
                     font.family: p.ty.display || "Geist"
                     width: parent.width
                     fontSizeMode: Text.Fit; minimumPixelSize: 20
-                    font.pixelSize: p.realm.id === "monolith" ? 32 : p.realm.id === "vanguard" ? 26 : 30
+                    font.pixelSize: Theme.font(p.realm.id === "monolith" ? 32 : p.realm.id === "vanguard" ? 26 : 30)
                     font.weight: p.realm.id === "halo" ? Font.DemiBold : p.realm.id === "monolith" ? Font.Black : Font.Normal
                     font.letterSpacing: p.realm.id === "vanguard" ? 4 : p.realm.id === "halo" ? -0.8 : 0
                     color: p.c.ink || "#fff"
@@ -325,14 +325,14 @@ Scope {
                     text: p.realm.how
                     font.family: p.realm.id === "solace" ? (p.ty.display || "Fraunces") : (p.ty.ui || "Geist")
                     font.italic: p.realm.id === "solace"
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.font(12)
                     color: p.c.accent || "#fff"
                 }
                 Text {
                     height: 14
                     text: p.current ? "● Current realm" : ["Conversation", "Timeline", "Focus", "Command", "Map", "Flow", "Constellation"][p.idx]
                     opacity: p.current ? 1 : .65
-                    font.family: p.ty.ui || "Geist"; font.pixelSize: 11; font.weight: Font.DemiBold
+                    font.family: p.ty.ui || "Geist"; font.pixelSize: Theme.font(11); font.weight: Font.DemiBold
                     color: p.c.accent || "#fff"
                 }
             }
@@ -343,7 +343,7 @@ Scope {
             color: "transparent"
             border.width: 1
             border.color: p.selected ? (p.c.accent || "#fff") : Qt.rgba(1, 1, 1, 0.14)
-            Behavior on border.color { ColorAnimation { duration: 200 } }
+            Behavior on border.color { ColorAnimation { duration: Theme.motion(200) } }
         }
 
         Component {
@@ -374,10 +374,10 @@ Scope {
                     color: Qt.rgba(0.06, 0.07, 0.12, 0.7)
                     border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.18)
                     Rectangle { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 12; color: "#3b5bdb"; border.width: 1; border.color: p.c.accent || "#9aaaff" }
-                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: "Good morning."; font.family: "Geist"; font.pixelSize: 12; color: "#fff" }
+                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: "Good morning."; font.family: "Geist"; font.pixelSize: Theme.font(12); color: "#fff" }
                 }
                 Rectangle { x: 14; y: 14; width: 70; height: 22; radius: 11; color: Qt.rgba(0.06, 0.07, 0.12, 0.7); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
-                    Text { anchors.centerIn: parent; text: "● Home"; font.family: "Geist"; font.pixelSize: 9; color: "#fff" } }
+                    Text { anchors.centerIn: parent; text: "● Home"; font.family: "Geist"; font.pixelSize: Theme.font(9); color: "#fff" } }
             }
         }
         Component {
@@ -388,8 +388,8 @@ Scope {
                     model: [[30, 1], [60, 1], [92, 2], [130, 0], [170, 0]]
                     Rectangle { x: 15; y: 18 + modelData[0]; width: 8; height: 8; radius: 4; color: modelData[1] === 2 ? "#ff3b30" : modelData[1] ? "#f2f2f2" : "transparent"; border.width: 1; border.color: "#f2f2f2" }
                 }
-                Text { x: 34; y: 105; text: "NOW"; font.family: "Space Mono"; font.pixelSize: 9; font.letterSpacing: 1.5; color: "#ff3b30" }
-                Text { x: 34; y: 18; text: "08\n42"; font.family: "Doto"; font.pixelSize: 26; font.weight: Font.Black; lineHeight: 0.8; color: "#f2f2f2"; visible: false }
+                Text { x: 34; y: 105; text: "NOW"; font.family: "Space Mono"; font.pixelSize: Theme.font(9); font.letterSpacing: 1.5; color: "#ff3b30" }
+                Text { x: 34; y: 18; text: "08\n42"; font.family: "Doto"; font.pixelSize: Theme.font(26); font.weight: Font.Black; lineHeight: 0.8; color: "#f2f2f2"; visible: false }
             }
         }
         Component {
@@ -398,8 +398,8 @@ Scope {
                 Column {
                     x: 22; anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
-                    Text { text: "8:42"; font.family: "Fraunces"; font.pixelSize: 46; font.weight: Font.Light; color: "#2a211d" }
-                    Text { text: "A quiet morning. Nothing needs you."; font.family: "Fraunces"; font.italic: true; font.pixelSize: 12; color: "#4f433c" }
+                    Text { text: "8:42"; font.family: "Fraunces"; font.pixelSize: Theme.font(46); font.weight: Font.Light; color: "#2a211d" }
+                    Text { text: "A quiet morning. Nothing needs you."; font.family: "Fraunces"; font.italic: true; font.pixelSize: Theme.font(12); color: "#4f433c" }
                 }
             }
         }
@@ -409,8 +409,8 @@ Scope {
                 Rectangle { x: 0; y: 0; width: parent.width; height: 26; color: Qt.rgba(0.06, 0.05, 0.03, 0.85)
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#ffb000" }
                     Row { x: 10; anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                        Repeater { model: ["CLAUDE ●", "CODEX ○", "JOBS 02", "WATCH 13:50"]; Text { text: modelData; font.family: "IBM Plex Mono"; font.pixelSize: 8; font.letterSpacing: 1; color: index === 0 ? "#ffb000" : "#cdbfa6" } } } }
-                Text { x: 14; anchors.bottom: parent.bottom; anchors.bottomMargin: 6; text: "> dispatch horus-audit_"; font.family: "Share Tech Mono"; font.pixelSize: 13; color: "#ffb000" }
+                        Repeater { model: ["CLAUDE ●", "CODEX ○", "JOBS 02", "WATCH 13:50"]; Text { text: modelData; font.family: "IBM Plex Mono"; font.pixelSize: Theme.font(8); font.letterSpacing: 1; color: index === 0 ? "#ffb000" : "#cdbfa6" } } } }
+                Text { x: 14; anchors.bottom: parent.bottom; anchors.bottomMargin: 6; text: "> dispatch horus-audit_"; font.family: "Share Tech Mono"; font.pixelSize: Theme.font(13); color: "#ffb000" }
             }
         }
     }

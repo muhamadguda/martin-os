@@ -11,6 +11,7 @@ SelectionHover {
     signal hovered()
     height: 46
     Accessible.role:Accessible.Button
+    Accessible.selectable:true;Accessible.selected:current
     Accessible.name:row.item ? row.item.title + ". " + (row.item.confirmation ? "Requires confirmation. " : "") + (row.item.sub || "") : ""
     Accessible.onPressAction:row.picked()
     cursorShape:Qt.PointingHandCursor
@@ -30,7 +31,7 @@ SelectionHover {
             Text {
                 anchors.centerIn: parent
                 text: row.item ? row.item.glyph || "" : ""
-                font.family: Theme.glyphs; font.pixelSize: 14
+                font.family: Theme.glyphs; font.pixelSize: Theme.font(14)
                 color: row.item && row.item.kind === "ask" ? Theme.accent2 : Theme.accent
             }
         }
@@ -40,8 +41,8 @@ SelectionHover {
         anchors.right: kindTag.left; anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         spacing: 1
-        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.title : ""; font.family: Theme.ui; font.pixelSize: 14; font.weight: Font.Medium; color: Theme.ink }
-        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.sub || "" : ""; font.family: Theme.ui; font.pixelSize: 11; color: Theme.dim }
+        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.title : ""; font.family: Theme.ui; font.pixelSize: Theme.font(14); font.weight: Font.Medium; color: Theme.ink }
+        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.sub || "" : ""; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.dim }
     }
     Text {
         id: kindTag
@@ -49,7 +50,7 @@ SelectionHover {
         anchors.verticalCenter: parent.verticalCenter
         visible: row.current
         text: "↵"
-        font.family: Theme.ui; font.pixelSize: 13
+        font.family: Theme.ui; font.pixelSize: Theme.font(13)
         color: Theme.dim
     }
 }

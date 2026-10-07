@@ -9,7 +9,7 @@ MouseArea {
     property int size: 44
     property real originX:0
     property real originY:0
-    Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered: {const p=seat.mapToItem(null,seat.width/2,seat.height/2);Brain.testOrb={x:seat.originX+p.x,y:seat.originY+p.y,localX:p.x,localY:p.y,hint:orbHint.shown}} }
+    Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered: {const p=seat.mapToItem(null,seat.width/2,seat.height/2);Brain.testOrb={x:seat.originX+p.x,y:seat.originY+p.y,localX:p.x,localY:p.y,hint:orbHint.shown,clock:visualOrb.clock,reduced:visualOrb.reducedMotion}} }
     signal activated()
     signal talk()
     signal stopped()
@@ -29,14 +29,14 @@ MouseArea {
     onDoubleClicked: m => { Brain.testGesture="double"; if (m.button === Qt.LeftButton) { clickDelay.stop(); seat.talk() } }
     Keys.onPressed: event => { if (event.key === Qt.Key_V) { seat.talk(); event.accepted=true } else if (event.key === Qt.Key_Escape) { Brain.cancel(); event.accepted=true } }
     readonly property color tint: Brain.state === "thinking" ? Theme.accent2 : Theme.accent
-    readonly property real voice: Brain.live ? Math.min(1, Brain.link.level * 2.4) : 0
+    readonly property real voice: Brain.live && !Theme.reducedMotion ? Math.min(1, Brain.link.level * 2.4) : 0
     Rectangle {
         anchors.centerIn: parent
         width: seat.size + 6 + seat.voice * 12; height: width; radius: width / 2
         color: "transparent"; border.width: 2; border.color: Theme.a(seat.tint, 0.45)
         opacity: Brain.live ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.base } }
-        Behavior on width { NumberAnimation { duration: 80 } }
+        Behavior on width { NumberAnimation { duration: Theme.motion(80) } }
     }
     Rectangle {
         anchors.fill: parent
@@ -46,7 +46,7 @@ MouseArea {
         border.color: Brain.live ? seat.tint : seat.containsMouse ? Theme.a(Theme.accent, 0.7) : Theme.a(Theme.line, 0.14)
         Behavior on border.color { ColorAnimation { duration: Theme.base } }
     }
-    Orb {
+    Orb {id:visualOrb;reducedMotion:Theme.reducedMotion;
         themeColors: Theme.c
         anchors.centerIn: parent
         width: seat.size * 1.16; height: width

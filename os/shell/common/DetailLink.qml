@@ -1,16 +1,18 @@
 // A text action with the same pointer, keyboard and tactile contract in every realm.
 import QtQuick
+import "FocusVisibility.js" as Focus
 import ".."
 
 Text {
     id: link
     property color baseColor: Theme.accent
     signal clicked()
-    font.family: Theme.ui; font.pixelSize: 13
+    font.family: Theme.ui; font.pixelSize: Theme.font(13)
     color: hit.containsMouse || activeFocus ? Theme.ink : baseColor
     opacity: enabled ? (hit.pressed ? 0.65 : 1) : 0.45
     Behavior on color { ColorAnimation { duration: Theme.fast } }
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+    onActiveFocusChanged:if(activeFocus)Qt.callLater(()=>{if(link && link.activeFocus)Focus.reveal(link)})
     activeFocusOnTab: true
     Accessible.role: Accessible.Button; Accessible.name: text
     Accessible.onPressAction: if(enabled)clicked()

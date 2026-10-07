@@ -10,6 +10,7 @@
     Amber phosphor on graphite, cut corners, mono everything; red-orange only for alerts.
 */
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -48,12 +49,12 @@ Scope {
         property color tint: deck.amber
         property bool blink: false
         spacing: 1
-        Text { text: parent.label; font.family: Theme.mono; font.pixelSize: 8; font.letterSpacing: 1.6; color: Theme.dim }
+        Text { text: parent.label; font.family: Theme.mono; font.pixelSize: Theme.font(8); font.letterSpacing: 1.6; color: Theme.dim }
         Text {
-            text: parent.value; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1; color: parent.tint
+            text: parent.value; font.family: Theme.display; font.pixelSize: Theme.font(13); font.letterSpacing: 1; color: parent.tint
             font.features: { "tnum":1 }
-            SequentialAnimation on opacity { running: chn.blink; loops: Animation.Infinite
-                NumberAnimation { to: 0.2; duration: 380 } NumberAnimation { to: 1; duration: 380 } }
+            SequentialAnimation on opacity { running:( chn.blink) && !Theme.reducedMotion; loops: Animation.Infinite
+                NumberAnimation { to: 0.2; duration: Theme.motion(380) } NumberAnimation { to: 1; duration: Theme.motion(380) } }
         }
     }
 
@@ -84,12 +85,12 @@ Scope {
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 0
-                Text { text: (Brain.name + "  //  " + (Brain.live ? (Brain.state === "speaking" ? "TX" : Brain.state === "listening" ? "RX" : "PROC") : Brain.online ? "NOMINAL" : "LINK DOWN")).toUpperCase(); font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 2; color: Brain.live ? deck.amber : Theme.ink }
+                Text { text: (Brain.name + "  //  " + (Brain.live ? (Brain.state === "speaking" ? "TX" : Brain.state === "listening" ? "RX" : "PROC") : Brain.online ? "NOMINAL" : "LINK DOWN")).toUpperCase(); font.family: Theme.display; font.pixelSize: Theme.font(13); font.letterSpacing: 2; color: Brain.live ? deck.amber : Theme.ink }
                 Text {
                     width: Math.max(120, channels.x - callsign.x - 120)
                     elide: Text.ElideLeft
                     text: Brain.live ? Brain.line.toUpperCase() : Missions.currentName.toUpperCase() + " · " + Missions.windowsOf(Missions.current).length + " WIN"
-                    font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.2
+                    font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 1.2
                     color: Theme.soft
                 }
             }
@@ -114,13 +115,13 @@ Scope {
             anchors.verticalCenter: parent.verticalCenter
             Row {
                 anchors.right: parent.right; spacing: 3
-                Text { text: Now.hhmm; font.family: Theme.display; font.pixelSize: 20; color: Theme.ink }
-                Text { anchors.baseline: parent.children[0].baseline; text: Now.pad(Now.now.getSeconds()); font.family: Theme.display; font.pixelSize: 10; color: deck.amber }
+                Text { text: Now.hhmm; font.family: Theme.display; font.pixelSize: Theme.font(20); color: Theme.ink }
+                Text { anchors.baseline: parent.children[0].baseline; text: Now.pad(Now.now.getSeconds()); font.family: Theme.display; font.pixelSize: Theme.font(10); color: deck.amber }
             }
             Text {
                 anchors.right: parent.right
                 text: { const d = Now.now, s = new Date(d.getFullYear(), 0, 0); return "DAY " + Math.floor((d - s) / 864e5) }
-                font.family: Theme.mono; font.pixelSize: 8; font.letterSpacing: 1.8; color: Theme.dim
+                font.family: Theme.mono; font.pixelSize: Theme.font(8); font.letterSpacing: 1.8; color: Theme.dim
             }
         }
         MouseArea { anchors.fill: parent; z: -1; onClicked: deck.shell.openWork() }
@@ -168,7 +169,7 @@ Scope {
                             anchors.centerIn: parent
                             width: parent.width - 20; elide: Text.ElideRight
                             text: Now.pad(index + 1) + "  " + Missions.label(modelData).toUpperCase() + "  " + Missions.windowsOf(modelData).length
-                            font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 1.4
+                            font.family: Theme.display; font.pixelSize: Theme.font(12); font.letterSpacing: 1.4
                             color: ch.here ? Theme.ink : Theme.soft
                         }
                     }
@@ -178,7 +179,7 @@ Scope {
                     hoverEnabled: true
                     onClicked: deck.shell.openMissions()
                     Chamfer { anchors.fill: parent; k: 6; edge: Theme.a(deck.amber, parent.containsMouse ? 0.9 : 0.3) }
-                    Text { anchors.centerIn: parent; text: "+"; font.family: Theme.display; font.pixelSize: 16; color: deck.amber }
+                    Text { anchors.centerIn: parent; text: "+"; font.family: Theme.display; font.pixelSize: Theme.font(16); color: deck.amber }
                 }
             }
             // the prompt
@@ -188,17 +189,18 @@ Scope {
                 width: Math.min(520, parent.width * 0.4); height: 30
                 onClicked: if (!cmdBar.active) cmdBar.focusPrompt()
                 Chamfer { anchors.fill: parent; k: 6; fill: Theme.a(Theme.view, 0.9); edge: Theme.a(deck.amber, cmdBar.active ? 0.95 : 0.35) }
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: ">"; font.family: Theme.display; font.pixelSize: 15; color: deck.amber }
+                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: ">"; font.family: Theme.display; font.pixelSize: Theme.font(15); color: deck.amber }
                 TextInput {
                     id: prompt
+                    Accessible.name:"Search and ask Martin";Accessible.searchEdit:true
                     clip: true
                     x: 30; width: parent.width - 40
                     anchors.verticalCenter: parent.verticalCenter
-                    font.family: Theme.display; font.pixelSize: 14; font.letterSpacing: 0.8
+                    font.family: Theme.display; font.pixelSize: Theme.font(14); font.letterSpacing: 0.8
                     color: Theme.ink
                     onTextChanged: { im.text = text; cmdBar.sel = 0; deck.shell.sound("type") }
                     cursorDelegate: Rectangle { width: 8; height: 16; color: deck.amber; visible: prompt.cursorVisible }
-                    Text { visible: !prompt.text; text: cmdBar.active ? "DISPATCH, OPEN, OR ASK…" : "SUPER+SPACE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.6; color: Theme.faint }
+                    Text { visible: !prompt.text; text: cmdBar.active ? "DISPATCH, OPEN, OR ASK…" : "SUPER+SPACE"; font.family: Theme.display; font.pixelSize: Theme.font(13); font.letterSpacing: 1.6; color: Theme.faint }
                     Keys.onPressed: e => {
                         if(im.handleCategoryKey(e))return
                         const next=im.navigationIndex(e,cmdBar.sel,im.items.length,true);if(next!==null){cmdBar.sel=next;return}
@@ -211,6 +213,7 @@ Scope {
         }
         IntentCategories {windowNamespace:"martin-command";id:categories;visible:cmdBar.active && !!im.q;intentModel:im;width:Math.min(520,parent.width*0.4);anchors {right:parent.right;rightMargin:8;bottom:bar.top;bottomMargin:6}}
         ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
             id: results
             visible: cmdBar.active
             anchors.right: parent.right; anchors.rightMargin: 8
@@ -226,6 +229,8 @@ Scope {
             header: IntentFeedback { width:results.width; intentModel:im; selectedItem:im.items[cmdBar.sel] || null }
             delegate: SelectionHover {
                     id: rr
+                    Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+im.effect(modelData);Accessible.selectable:true;Accessible.selected:cmdBar.sel===realIndex
+                    Accessible.onPressAction:{if(im.run(modelData))cmdBar.active=false}
                     readonly property int realIndex: index
                     readonly property bool on: cmdBar.sel === realIndex
                     width: results.width; height: 36
@@ -238,7 +243,7 @@ Scope {
                         x: modelData.icon ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
                         width: rr.width - 50; elide: Text.ElideRight
                         text: (modelData.kind === "ask" ? "ASK  " : modelData.kind === "begin" ? "DISPATCH  " : modelData.kind === "mission" ? "GOTO  " : modelData.kind === "app" ? "RUN  " : "EXEC  ") + String(modelData.title).toUpperCase()
-                        font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 1
+                        font.family: Theme.display; font.pixelSize: Theme.font(12); font.letterSpacing: 1
                         color: rr.on ? Theme.accentInk : Theme.ink
                     }
                 }

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -33,6 +34,7 @@ Scope {
                 focus:true; Component.onCompleted:forceActiveFocus(); Keys.onEscapePressed:controls.open=false
                 MouseArea { anchors.fill:parent }
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     anchors.fill:parent; anchors.margins:30; contentHeight:content.implicitHeight; clip:true
                     Column {
                         id:content; width:parent.width; spacing:24
@@ -40,8 +42,8 @@ Scope {
                             width:parent.width
                             Column {
                                 width:parent.width-100; spacing:5
-                                Text { text:Theme.id==="atlas" ? "Connections / base camp" : Theme.id==="tide" ? "Keep your world connected." : Theme.id==="observatory" ? "Signals & atmosphere" : "Connections & controls"; font.family:Theme.display; font.pixelSize:28; color:Theme.ink }
-                                Text { text:SystemState.connection; font.family:Theme.ui; font.pixelSize:13; color:Theme.dim }
+                                Text { text:Theme.id==="atlas" ? "Connections / base camp" : Theme.id==="tide" ? "Keep your world connected." : Theme.id==="observatory" ? "Signals & atmosphere" : "Connections & controls"; font.family:Theme.display; font.pixelSize:Theme.font(28); color:Theme.ink }
+                                Text { text:SystemState.connection; font.family:Theme.ui; font.pixelSize:Theme.font(13); color:Theme.dim }
                             }
                             ActionButton { text:"Return"; onClicked:controls.open=false }
                         }

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -38,13 +39,14 @@ Scope {
                 Component.onCompleted: forceActiveFocus()
                 Keys.onEscapePressed: guide.finish()
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     id: flick
                     anchors { top: parent.top; left: parent.left; right: parent.right; bottom: footer.top; margins: 30; bottomMargin: 18 }
                     contentHeight: content.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
                     Column {
                         id: content; width: parent.width; spacing: 20
-                        Text { text: "Welcome to your space."; color: Theme.ink; font.family: Theme.display; font.pixelSize: 30 }
-                        Text { width: parent.width; text: "No commands to learn. Start with a click."; color: Theme.soft; font.family: Theme.ui; font.pixelSize: 15; wrapMode: Text.WordWrap }
+                        Text { text: "Welcome to your space."; color: Theme.ink; font.family: Theme.display; font.pixelSize: Theme.font(30) }
+                        Text { width: parent.width; text: "No commands to learn. Start with a click."; color: Theme.soft; font.family: Theme.ui; font.pixelSize: Theme.font(15); wrapMode: Text.WordWrap }
                         Repeater {
                             model: [
                                 ["1  Chat or speak to Martin", "Click the orb to type, open an app, or choose a direction. Right-click or double-click the orb to speak. Middle-click stops Martin. The same gestures work in every realm."],
@@ -54,11 +56,11 @@ Scope {
                                 ["5  Make it yours", "Choose among seven realms. Atlas maps your missions, Tide makes room for focus, and Observatory turns your work into a constellation. Each has matching entry and lock screens."]]
                             Column {
                                 width: content.width; spacing: 6
-                                Text { text: modelData[0]; font.family: Theme.ui; font.pixelSize: 16; font.weight: Font.DemiBold; color: Theme.ink }
-                                Text { width: parent.width; text: modelData[1]; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: 14; color: Theme.soft; lineHeight: 1.2 }
+                                Text { text: modelData[0]; font.family: Theme.ui; font.pixelSize: Theme.font(16); font.weight: Font.DemiBold; color: Theme.ink }
+                                Text { width: parent.width; text: modelData[1]; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: Theme.font(14); color: Theme.soft; lineHeight: 1.2 }
                             }
                         }
-                        Text { width: parent.width; text: "Optional shortcuts: Alt + Tab moves through open windows; release Alt to return. Windows key + W shows all windows; + Space asks Martin; + Tab opens missions; + T changes realm; + L locks."; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.ui; font.pixelSize: 12 }
+                        Text { width: parent.width; text: "Optional shortcuts: Alt + Tab moves through open windows; release Alt to return. Windows key + W shows all windows; + Space asks Martin; + Tab opens missions; + T changes realm; + L locks."; wrapMode: Text.WordWrap; color: Theme.dim; font.family: Theme.ui; font.pixelSize: Theme.font(12) }
                     }
                 }
                 // more below: a soft fade says so

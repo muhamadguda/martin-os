@@ -21,7 +21,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 12 | Notifications, grouping, actions and history | Complete: real app lifecycle/history across all 7 realms at both sizes |
 | 13 | Consistent interaction states | Complete: stationary-pointer and keyboard navigation verified across all 7 realms at both sizes |
 | 14 | Responsive layouts, scaling and multiple monitors | Complete: all 7 realms on two outputs, 150% scaling, negative origins, removal and guarded undo |
-| 15 | Accessibility, reduced motion and text size | Pending |
+| 15 | Accessibility, reduced motion and text size | Complete: persisted preferences, keyboard/selected states, actual motion stop and large-type flows across all 7 realms |
 | 16 | Unified files, recent outputs and indexed memory search | Pending |
 | 17 | Object actions and dropping files onto the orb | Pending |
 | 18 | Inline command parameters | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–14 are complete. Next: accessibility, reduced motion and text size (item 15).
+Items 1–15 are complete. Next: unified files, recent outputs and indexed memory search (item 16).
 
 ## Agent activity (item 2)
 
@@ -308,3 +308,32 @@ preservation regression also passes across all seven realms at 1536×864. Render
 picker and native surfaces were inspected. These checks use disposable compositor outputs,
 following [Hyprland’s documented output controls](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/)
 and [Quickshell’s monitor mapping](https://quickshell.org/docs/v0.3.1/types/Quickshell.Hyprland/Hyprland/).
+
+## Reading, motion and accessibility (item 15)
+
+Reading & motion opens from native controls or search aliases. 100%, 110% and 125%
+text retain each realm’s fonts and apply throughout the shell. Buttons grow with their
+labels; settings scroll focused controls into view. Shared buttons and text actions also
+reveal themselves within a scrollable ancestor, with themed interactive scroll cues.
+Atlas’s close action stays pinned outside its inspector’s scrolling content.
+
+Reduced motion makes transitions immediate, stops looping live-indicator animations,
+and freezes the orb’s renderer clock and idle/voice pulse while retaining its state
+colors. Settings persist atomically across realm changes and actual shell reloads;
+malformed external settings retain the last valid view. Explicit zero theme timings
+are preserved. Text-size choices expose radio selected states; motion exposes switch
+state; search fields, result selection and sliders expose names and matching actions,
+following [Qt’s accessibility contract](https://doc.qt.io/qt-6/qml-qtquick-accessible.html).
+Scroll cues use [Qt’s attached scrollbar behavior](https://doc.qt.io/qt-6/qml-qtquick-controls-scrollbar.html).
+
+Actual seven-realm settings tests cover larger type, Tab/Shift+Tab/Enter/Space/Escape,
+selected states, focus visibility, private-preview persistence and invalid-file retention.
+They also read the actual orb clock while motion is stopped and after it resumes.
+Runs cover 1536×864 and 1280×720; the final compact run additionally checks selected
+accessibility states and an explicit shell reload. Native creation, intention, rename,
+app launch, window previews, close confirmation and window preservation pass in all
+seven realms with 125% text at 1280×720, including Atlas’s corrected footer. Pure tests
+cover actual preference validation, timing fallback/zero values and focus-scroll bounds.
+Rendered settings, controls and compact native layouts were inspected. These checks
+exercise QML accessibility metadata and keyboard behavior; external screen-reader speech
+is outside this verification run.

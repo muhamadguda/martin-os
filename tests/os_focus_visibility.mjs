@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const context=vm.createContext({});vm.runInContext(fs.readFileSync(new URL('../os/shell/common/FocusVisibility.js',import.meta.url),'utf8').replace(/^\.pragma library\s*/,''),context);
+const viewport={parent:null,contentY:0,contentHeight:1000,height:400,originY:0};
+const wrapper={parent:viewport};let y=700;
+const button={parent:wrapper,height:40,mapToItem(view){assert.equal(view,viewport);return {y:y-view.contentY}}};
+context.reveal(button);assert.equal(viewport.contentY,340);
+y=100;context.reveal(button);assert.equal(viewport.contentY,100);
+y=300;context.reveal(button);assert.equal(viewport.contentY,100);
+y=1500;context.reveal(button);assert.equal(viewport.contentY,600);
+context.reveal({parent:null});
+console.log('PASS focused control reveal, top/bottom clamp, visible controls stay put and non-scroll parents');

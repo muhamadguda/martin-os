@@ -12,6 +12,7 @@
     Shape changes are springs (lightly underdamped), so it moves like one living object.
 */
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -65,7 +66,7 @@ PanelWindow {
             screenW: win.screen.width; screenH: win.screen.height
             glow: Brain.state === "thinking" ? Theme.accent2 : Theme.accent
             glowAmount: win.live ? 0.6 + Math.min(0.4, Brain.link.level * 2) : win.intent ? 0.25 : 0
-            Behavior on glowAmount { NumberAnimation { duration: 220 } }
+            Behavior on glowAmount { NumberAnimation { duration: Theme.motion(220) } }
             tint: win.intent ? 0.62 : 0.48
         }
         MouseArea {
@@ -109,7 +110,7 @@ PanelWindow {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: win.restLine
-                    font.family: Theme.ui; font.pixelSize: 14
+                    font.family: Theme.ui; font.pixelSize: Theme.font(14)
                     color: Brain.waiting.length ? Theme.neu : Theme.ink
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, 420)
@@ -127,17 +128,17 @@ PanelWindow {
                         Rectangle {
                             width: 6; height: 6; radius: 3; anchors.verticalCenter: parent.verticalCenter
                             color: Brain.waiting.length ? Theme.neu : Theme.accent
-                            SequentialAnimation on opacity { running: Brain.jobs.length > 0; loops: Animation.Infinite
-                                NumberAnimation { to: 0.25; duration: 800; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1; duration: 800; easing.type: Easing.InOutSine } }
+                            SequentialAnimation on opacity { running:( Brain.jobs.length > 0) && !Theme.reducedMotion; loops: Animation.Infinite
+                                NumberAnimation { to: 0.25; duration: Theme.motion(800); easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1; duration: Theme.motion(800); easing.type: Easing.InOutSine } }
                         }
-                        Text { id: jobT; text: Brain.jobs.length + (Brain.jobs.length > 1 ? " working" : " working"); font.family: Theme.ui; font.pixelSize: 11; color: Theme.soft }
+                        Text { id: jobT; text: Brain.jobs.length + (Brain.jobs.length > 1 ? " working" : " working"); font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.soft }
                     }
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Now.hhmm
-                    font.family: Theme.display; font.pixelSize: 14; font.weight: Font.DemiBold
+                    font.family: Theme.display; font.pixelSize: Theme.font(14); font.weight: Font.DemiBold
                     font.features: { "tnum": 1 }
                     color: Theme.dim
                 }
@@ -153,7 +154,7 @@ PanelWindow {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Brain.state === "listening" ? "Listening" : Brain.state === "thinking" ? "Working" : "Speaking"
-                    font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.4
+                    font.family: Theme.ui; font.pixelSize: Theme.font(12); font.weight: Font.DemiBold; font.letterSpacing: 0.4
                     color: Brain.state === "thinking" ? Theme.accent2 : Theme.accent
                 }
                 Wave { anchors.verticalCenter: parent.verticalCenter; bars: 34; height: 22; color: Brain.state === "thinking" ? Theme.accent2 : Theme.accent }
@@ -171,11 +172,12 @@ PanelWindow {
             // intent: the line
             TextInput {
                 id: field
+                    Accessible.name:"Search and ask Martin";Accessible.searchEdit:true
                 visible: win.intent
                 anchors.left: seat.right; anchors.leftMargin: 14
                 anchors.right: parent.right; anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: Theme.ui; font.pixelSize: 17
+                font.family: Theme.ui; font.pixelSize: Theme.font(17)
                 color: Theme.ink
                 selectionColor: Theme.a(Theme.select, 0.5)
                 clip: true
@@ -209,7 +211,7 @@ PanelWindow {
             wrapMode: Text.WordWrap
             maximumLineCount: 6
             elide: Text.ElideLeft
-            font.family: Theme.display; font.pixelSize: 19; font.weight: Font.Medium
+            font.family: Theme.display; font.pixelSize: Theme.font(19); font.weight: Font.Medium
             lineHeight: 1.18
             color: Theme.ink
         }
@@ -229,6 +231,7 @@ PanelWindow {
         }
         IntentCategories {windowNamespace:"martin-halo";id:searchCategories;intentModel:sharedIntent;visible:win.intent && !!win.q;anchors {left:parent.left;right:parent.right;bottom:bottomRow.top;leftMargin:16;rightMargin:16;bottomMargin:6}}
         ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
             id: results
             visible: win.intent && win.q
             anchors.left: parent.left; anchors.right: parent.right

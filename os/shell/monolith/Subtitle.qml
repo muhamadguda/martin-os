@@ -34,7 +34,7 @@ PanelWindow {
             text: Brain.line.toUpperCase()
             elide: Text.ElideLeft
             maximumLineCount: 2; wrapMode: Text.WordWrap
-            font.family: Theme.mono; font.pixelSize: 13; font.letterSpacing: 1.2
+            font.family: Theme.mono; font.pixelSize: Theme.font(13); font.letterSpacing: 1.2
             color: Theme.ink
         }
     }

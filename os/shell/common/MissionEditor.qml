@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import ".."
 import "../services"
@@ -11,28 +12,29 @@ Item {
     Connections {target:editor.host;function onCreatingChanged() {if(editor.host.creating){inspection.contentY=0;Qt.callLater(()=> {if(nameField)nameField.forceActiveFocus()})}}}
     Component.onCompleted:Qt.callLater(()=> {if(nameField && editor.host.creating)nameField.forceActiveFocus()})
     Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
         id:inspection
         x:0;width:parent.width;height:parent.height-44;contentHeight:details.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
         Column {
             id:details;width:parent.width;spacing:editor.height<520 ? 12 : 18
-            Text { text:editor.host.creating ? "A new "+editor.noun+"." : editor.host.selected ? Missions.label(editor.host.selected) : "Room to begin.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:editor.height<520 ? 26 : 30;color:Theme.ink }
-            Text { visible:editor.height>=500;text:editor.host.creating ? "Name the work and give it a direction." : "One intention. Your windows stay with their mission.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.soft }
-            Text { text:editor.noun.toUpperCase()+" NAME";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+            Text { text:editor.host.creating ? "A new "+editor.noun+"." : editor.host.selected ? Missions.label(editor.host.selected) : "Room to begin.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:Theme.font(editor.height<520 ? 26 : 30);color:Theme.ink }
+            Text { visible:editor.height>=500;text:editor.host.creating ? "Name the work and give it a direction." : "One intention. Your windows stay with their mission.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.soft }
+            Text { text:editor.noun.toUpperCase()+" NAME";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
             Rectangle {
                 width:parent.width;height:46;radius:Theme.upper ? 2 : 8;color:Theme.view;border.width:1;border.color:nameField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
                 TextInput {
-                    id:nameField;anchors.fill:parent;anchors.margins:12;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:15
+                    id:nameField;anchors.fill:parent;anchors.margins:12;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(15)
                     text:editor.host.creating ? "" : editor.host.selected ? Missions.label(editor.host.selected) : ""
                     enabled:editor.host.creating || !!editor.host.selected && editor.host.selected.id!==1
                     Accessible.name:"Mission name";Keys.onReturnPressed:savePlace.clicked()
                 }
             }
-            Text { text:"INTENTION";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+            Text { text:"INTENTION";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
             Rectangle {
                 width:parent.width;height:editor.height<520 ? 72 : 100;radius:Theme.upper ? 2 : 8;color:Theme.view;border.width:1;border.color:goalField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-                TextEdit { id:goalField;anchors.fill:parent;anchors.margins:12;wrapMode:TextEdit.Wrap;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:14;text:editor.host.creating ? "" : Missions.goalOf(editor.host.selected);Accessible.name:"Mission intention" }
+                TextEdit { id:goalField;anchors.fill:parent;anchors.margins:12;wrapMode:TextEdit.Wrap;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);text:editor.host.creating ? "" : Missions.goalOf(editor.host.selected);Accessible.name:"Mission intention" }
             }
-            Text { width:parent.width;text:editor.host.error;visible:!!text;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.neg;Accessible.role:Accessible.AlertMessage }
+            Text { width:parent.width;text:editor.host.error;visible:!!text;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.neg;Accessible.role:Accessible.AlertMessage }
             Flow {
                 width:parent.width;spacing:8
                 ActionButton {
@@ -46,7 +48,7 @@ Item {
                 }
                 ActionButton { visible:!editor.host.creating && !!editor.host.selected;text:editor.host.selectedName===Missions.currentName ? "Return here" : "Travel here";onClicked:editor.host.travel(editor.host.selected) }
             }
-            Text { visible:!editor.host.creating;text:"OPEN WINDOWS";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
+            Text { visible:!editor.host.creating;text:"OPEN WINDOWS";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
             Repeater {
                 model:editor.host.creating ? [] : Missions.windowsOf(editor.host.selected)
                 DetailLink { required property var modelData;width:parent.width;text:modelData.title || "Untitled app";elide:Text.ElideRight;onClicked: {editor.host.windowState.enter(modelData);editor.host.hide()} }
@@ -66,8 +68,8 @@ Item {
         onVisibleChanged:if(visible)keepPlace.forceActiveFocus()
         MouseArea { anchors.fill:parent }
         Column { id:closing;x:24;y:24;width:parent.width-48;spacing:18
-            Text { width:parent.width;text:"Close "+editor.host.selectedName+"?";wrapMode:Text.WordWrap;color:Theme.ink;font.family:Theme.display;font.pixelSize:26 }
-            Text { width:parent.width;text:"Its open windows will move Home and stay open. This mission will be removed from your list.";wrapMode:Text.WordWrap;color:Theme.soft;font.family:Theme.ui;font.pixelSize:14 }
+            Text { width:parent.width;text:"Close "+editor.host.selectedName+"?";wrapMode:Text.WordWrap;color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(26) }
+            Text { width:parent.width;text:"Its open windows will move Home and stay open. This mission will be removed from your list.";wrapMode:Text.WordWrap;color:Theme.soft;font.family:Theme.ui;font.pixelSize:Theme.font(14) }
             Flow { width:parent.width;spacing:8
                 ActionButton { id:keepPlace;text:"Keep "+editor.noun;onClicked:editor.host.confirm="" }
                 ActionButton { id:closeConfirm;text:"Close "+editor.noun;onClicked: {Missions.end(editor.host.selected);editor.host.confirm="";editor.host.selectedName=Missions.currentName} }

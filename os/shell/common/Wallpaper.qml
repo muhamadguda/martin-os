@@ -24,7 +24,7 @@ PanelWindow {
     readonly property var geometry: ({x:img.x,y:img.y,imageWidth:img.width,imageHeight:img.height,screenWidth:wp.width,screenHeight:wp.height,ready:img.status===Image.Ready,workspace:missionIndex})
     onMissionIndexChanged: driftAnim.restart()
     function offsetForMission(id) { return -14 * (((id - 1) % 5 + 5) % 5) }
-    NumberAnimation { id: driftAnim; target: wp; property: "drift"; to: wp.offsetForMission(wp.missionIndex); duration: 900; easing.type: Easing.OutQuint }
+    NumberAnimation { id: driftAnim; target: wp; property: "drift"; to: wp.offsetForMission(wp.missionIndex); duration: Theme.motion(900); easing.type: Easing.OutQuint }
 
     Image {
         id: img
@@ -35,12 +35,12 @@ PanelWindow {
         asynchronous: true
         sourceSize.width: 1920
         opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 700 } }
+        Behavior on opacity { NumberAnimation { duration: Theme.motion(700) } }
     }
     // MARTIN's light, low on the screen where he lives
     readonly property color tint: Brain.state === "thinking" ? Theme.accent2 : Theme.accent
     property real level: Brain.live ? 0.55 + Math.min(0.45, Brain.link.level * 1.8) : 0
-    Behavior on level { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    Behavior on level { NumberAnimation { duration: Theme.motion(260); easing.type: Easing.OutCubic } }
     Shape {
         anchors.fill: parent
         opacity: wp.level * (Theme.dark ? 0.55 : 0.38)

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -62,28 +63,30 @@ Scope {
                 Component.onCompleted:if(review.editing)input.forceActiveFocus();else forceActiveFocus()
                 Keys.onEscapePressed:review.open=false
                 Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     anchors {top:parent.top;left:parent.left;right:parent.right;bottom:footer.top;margins:32;bottomMargin:18}
                     contentHeight:content.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
                     Column {
                         id:content;width:parent.width;spacing:18
-                        Text {text:Theme.label("Voice & transcript");font.family:Theme.display;font.pixelSize:28;color:Theme.ink}
-                        Text {width:parent.width;wrapMode:Text.WordWrap;text:review.status;font.family:Theme.ui;font.pixelSize:14;color:Brain.online ? Theme.accent : Theme.neu}
+                        Text {text:Theme.label("Voice & transcript");font.family:Theme.display;font.pixelSize:Theme.font(28);color:Theme.ink}
+                        Text {width:parent.width;wrapMode:Text.WordWrap;text:review.status;font.family:Theme.ui;font.pixelSize:Theme.font(14);color:Brain.online ? Theme.accent : Theme.neu}
                         Rectangle {
                             width:parent.width;height:126;radius:Theme.upper ? 2 : 12;color:Theme.view
                             border.width:1;border.color:review.editing ? Theme.accent : Theme.a(Theme.line,.16)
                             Text {
                                 visible:!review.editing;anchors.fill:parent;anchors.margins:16
                                 text:review.transcript || (Brain.state==="listening" ? "Your words appear here as Martin hears them." : "Your last spoken request appears here.")
-                                wrapMode:Text.WordWrap;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:16;color:review.transcript ? Theme.ink : Theme.dim
+                                wrapMode:Text.WordWrap;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(16);color:review.transcript ? Theme.ink : Theme.dim
                             }
                             Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                                 id:editorScroll;visible:review.editing;anchors.fill:parent;anchors.margins:16
                                 contentHeight:Math.max(height,input.paintedHeight);clip:true;boundsBehavior:Flickable.StopAtBounds
                                 TextEdit {
                                     id:input;width:editorScroll.width;height:Math.max(editorScroll.height,paintedHeight)
                                     text:review.draft;onTextChanged:if(review.editing)review.draft=text
                                     wrapMode:TextEdit.Wrap;selectByMouse:true;color:Theme.ink;selectionColor:Theme.select
-                                    font.family:Theme.ui;font.pixelSize:16
+                                    font.family:Theme.ui;font.pixelSize:Theme.font(16)
                                     Accessible.name:"Edit your spoken request"
                                     onCursorRectangleChanged: {
                                         if(cursorRectangle.y<editorScroll.contentY)editorScroll.contentY=cursorRectangle.y
@@ -93,9 +96,9 @@ Scope {
                                 onVisibleChanged:if(visible){input.forceActiveFocus();input.cursorPosition=input.text.length}
                             }
                         }
-                        Text {visible:!!Brain.link.activity; width:parent.width;wrapMode:Text.WordWrap;text:Brain.link.activity;font.family:Theme.ui;font.pixelSize:12;color:Theme.soft}
-                        Text {visible:Brain.state==="speaking" && !!Brain.link.reply;width:parent.width;wrapMode:Text.WordWrap;text:Brain.link.reply.slice(0,Brain.link.spoken>=0 ? Brain.link.spoken : Brain.link.reply.length);font.family:Theme.ui;font.pixelSize:14;color:Theme.soft}
-                        Text {visible:!!review.message;width:parent.width;wrapMode:Text.WordWrap;text:review.message;font.family:Theme.ui;font.pixelSize:12;color:Theme.neu}
+                        Text {visible:!!Brain.link.activity; width:parent.width;wrapMode:Text.WordWrap;text:Brain.link.activity;font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.soft}
+                        Text {visible:Brain.state==="speaking" && !!Brain.link.reply;width:parent.width;wrapMode:Text.WordWrap;text:Brain.link.reply.slice(0,Brain.link.spoken>=0 ? Brain.link.spoken : Brain.link.reply.length);font.family:Theme.ui;font.pixelSize:Theme.font(14);color:Theme.soft}
+                        Text {visible:!!review.message;width:parent.width;wrapMode:Text.WordWrap;text:review.message;font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.neu}
                     }
                 }
                 Column {
@@ -110,7 +113,7 @@ Scope {
                             ActionButton {visible:review.editing;text:"Keep as search draft";onClicked:{IntentDraft.text=review.draft;review.shell.openIntent()}}
                             ActionButton {id:close;text:"Return";onClicked:review.open=false}
                         }
-                        Text {width:parent.width;wrapMode:Text.WordWrap;text:"Editing stops the current conversation. It does not undo actions already completed.";font.family:Theme.ui;font.pixelSize:11;color:Theme.dim}
+                        Text {width:parent.width;wrapMode:Text.WordWrap;text:"Editing stops the current conversation. It does not undo actions already completed.";font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim}
                 }
             }
             Timer {

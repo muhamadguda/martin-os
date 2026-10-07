@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -49,8 +50,8 @@ Scope {
                 Row {
                     id:heading;width:parent.width;spacing:24
                     Column {width:parent.width-back.width-24;spacing:12
-                        Text {text:"S O L A C E / C O N T E N T S";color:Theme.accent;font.family:Theme.ui;font.pixelSize:10;font.letterSpacing:4}
-                        Text {text:solace.mode==="missions" ? "Every intention, a chapter." : solace.mode==="windows" ? "The pages left open." : solace.mode==="apps" ? "Tools for the next page." : "A little care for your desk.";color:Theme.ink;font.family:Theme.display;font.pixelSize:window.width<900 ? 30 : 42;font.weight:Font.Light;width:parent.width;wrapMode:Text.WordWrap}
+                        Text {text:"S O L A C E / C O N T E N T S";color:Theme.accent;font.family:Theme.ui;font.pixelSize:Theme.font(10);font.letterSpacing:4}
+                        Text {text:solace.mode==="missions" ? "Every intention, a chapter." : solace.mode==="windows" ? "The pages left open." : solace.mode==="apps" ? "Tools for the next page." : "A little care for your desk.";color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(window.width<900 ? 30 : 42);font.weight:Font.Light;width:parent.width;wrapMode:Text.WordWrap}
                     }
                     ActionButton {id:back;text:"Return";onClicked:solace.hide()}
                 }
@@ -58,7 +59,7 @@ Scope {
                     id:tabs;y:heading.height+20;spacing:28
                     Repeater {model:[["missions","Chapters"],["windows","Windows"],["apps","Applications"],["controls","The desk"]]
                         Column {required property var modelData;spacing:9
-                            DetailLink {text:parent.modelData[1];baseColor:solace.mode===parent.modelData[0] ? Theme.accent : Theme.dim;font.pixelSize:14;onClicked:solace.show(parent.modelData[0])}
+                            DetailLink {text:parent.modelData[1];baseColor:solace.mode===parent.modelData[0] ? Theme.accent : Theme.dim;font.pixelSize:Theme.font(14);onClicked:solace.show(parent.modelData[0])}
                             Rectangle {width:parent.width;height:1;color:solace.mode===parent.modelData[0] ? Theme.accent : "transparent"}
                         }
                     }
@@ -73,7 +74,8 @@ Scope {
             }
             Component {id:windowsPage;WindowBody {world:solace.windowState;embedded:true}}
             Component {id:appsPage;AppLibrary {shell:solace.shell;onOpened:solace.hide()}}
-            Component {id:controlsPage;Flickable {contentHeight:controls.implicitHeight+power.implicitHeight+36;clip:true;boundsBehavior:Flickable.StopAtBounds
+            Component {id:controlsPage;Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}contentHeight:controls.implicitHeight+power.implicitHeight+36;clip:true;boundsBehavior:Flickable.StopAtBounds
                 Column {width:Math.min(1000,parent.width);anchors.horizontalCenter:parent.horizontalCenter;spacing:24
                     ControlsBody {id:controls;width:parent.width}
                     PowerActions {id:power;width:parent.width;shell:solace.shell;host:solace}
@@ -91,12 +93,13 @@ Scope {
                     Keys.onReturnPressed:if(!solace.creating)solace.travel(solace.selected)
                     Column {
                         id:rail;width:Math.min(480,missions.width*.4);height:parent.height;spacing:16
-                        Text {text:"TABLE OF CONTENTS";font.family:Theme.ui;font.pixelSize:10;font.letterSpacing:1.5;color:Theme.dim}
+                        Text {text:"TABLE OF CONTENTS";font.family:Theme.ui;font.pixelSize:Theme.font(10);font.letterSpacing:1.5;color:Theme.dim}
                         Rectangle {width:parent.width;height:40;radius:8;color:Theme.a(Theme.surface,.7);border.width:1;border.color:search.activeFocus ? Theme.accent : Theme.a(Theme.line,.14)
-                            TextInput {id:search;anchors.fill:parent;anchors.margins:10;font.family:Theme.ui;font.pixelSize:13;color:Theme.ink;clip:true;onTextEdited:solace.query=text;Accessible.name:"Find a mission"}
-                            Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Find a chapter…";font.family:Theme.ui;font.pixelSize:13;color:Theme.dim}
+                            TextInput {id:search;anchors.fill:parent;anchors.margins:10;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink;clip:true;onTextEdited:solace.query=text;Accessible.name:"Find a mission"}
+                            Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Find a chapter…";font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim}
                         }
                         ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                             id:list;width:parent.width;height:Math.max(40,rail.height-y-begin.height-24);clip:true;spacing:8;model:solace.places;currentIndex:missions.selectedIndex
                             onCurrentIndexChanged:positionViewAtIndex(currentIndex,ListView.Contain)
                             delegate:Rectangle {
@@ -104,16 +107,16 @@ Scope {
                                 readonly property bool chosen:Missions.label(modelData)===solace.selectedName && !solace.creating
                                 width:list.width;height:120;radius:0;color:chosen ? Theme.a(Theme.accent,.06) : "transparent"
                                 Rectangle {x:0;y:18;width:2;height:parent.height-36;radius:1;color:Theme.accent;visible:mission.chosen}
-                                Text {x:18;y:18;text:String(mission.index+1).padStart(2,"0")+".";font.family:Theme.display;font.pixelSize:20;color:Theme.dim}
+                                Text {x:18;y:18;text:String(mission.index+1).padStart(2,"0")+".";font.family:Theme.display;font.pixelSize:Theme.font(20);color:Theme.dim}
                                 Column {x:60;y:14;width:parent.width-78;spacing:10
-                                    Text {width:parent.width;text:Missions.label(mission.modelData);font.family:Theme.display;font.pixelSize:27;color:mission.chosen ? Theme.ink : Theme.soft;elide:Text.ElideRight}
-                                    Text {width:parent.width;text:Missions.goalOf(mission.modelData) || (Missions.label(mission.modelData)===Missions.currentName ? "You are here." : "Room to begin.");font.family:Theme.ui;font.pixelSize:12;color:Theme.dim;elide:Text.ElideRight}
-                                    Text {text:Missions.windowsOf(mission.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:10;color:Theme.dim}
+                                    Text {width:parent.width;text:Missions.label(mission.modelData);font.family:Theme.display;font.pixelSize:Theme.font(27);color:mission.chosen ? Theme.ink : Theme.soft;elide:Text.ElideRight}
+                                    Text {width:parent.width;text:Missions.goalOf(mission.modelData) || (Missions.label(mission.modelData)===Missions.currentName ? "You are here." : "Room to begin.");font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.dim;elide:Text.ElideRight}
+                                    Text {text:Missions.windowsOf(mission.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim}
                                 }
                                 MouseArea {anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:missions.choose(mission.index);onDoubleClicked:solace.travel(mission.modelData)}
                                 Accessible.role:Accessible.Button;Accessible.name:Missions.label(modelData);Accessible.onPressAction:missions.choose(index)
                             }
-                            Text {anchors.centerIn:parent;visible:!list.count;text:"No chapters match.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:13}
+                            Text {anchors.centerIn:parent;visible:!list.count;text:"No chapters match.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
                         }
                         ActionButton {id:begin;text:"+ Begin a chapter";primary:solace.creating;onClicked: {solace.creating=true;solace.error=""}}
                     }

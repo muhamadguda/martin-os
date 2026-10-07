@@ -1,6 +1,7 @@
 // Monolith's command column: a mono prompt that opens from the spine. Same powers as every
 // realm's intent line (IntentModel); drawn as a terminal of the OS, inverted selection.
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell.Widgets
 import ".."
 import "../common"
@@ -24,14 +25,15 @@ Item {
         x: cmd.rail + 18; y: 24
         width: parent.width - cmd.rail - 36
         spacing: 14
-        Text { text: "COMMAND"; font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 3; color: Theme.dim }
+        Text { text: "COMMAND"; font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 3; color: Theme.dim }
         Row {
             spacing: 8
-            Text { text: ">"; font.family: Theme.mono; font.pixelSize: 18; color: Theme.accent }
+            Text { text: ">"; font.family: Theme.mono; font.pixelSize: Theme.font(18); color: Theme.accent }
             TextInput {
                 id: input
+                    Accessible.name:"Search and ask Martin";Accessible.searchEdit:true
                 width: cmd.width - cmd.rail - 70
-                font.family: Theme.mono; font.pixelSize: 16
+                font.family: Theme.mono; font.pixelSize: Theme.font(16)
                 color: Theme.ink
                 clip: true
                 onTextChanged: { im.text = text; cmd.sel = 0; cmd.shell.sound("type") }
@@ -48,6 +50,7 @@ Item {
         IntentCategories {windowNamespace:"martin-spine";id:categories;visible:!!im.q;width:parent.width;intentModel:im}
         IntentFeedback { width:parent.width; intentModel:im; selectedItem:im.items[cmd.sel] || null }
         ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
             id: suggestions
             width: parent.width
             height: Math.max(0, cmd.height - suggestions.y - 48)
@@ -58,6 +61,8 @@ Item {
             model: im.items
             delegate: SelectionHover {
                 id: r
+                    Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+im.effect(modelData);Accessible.selectable:true;Accessible.selected:cmd.sel===index
+                    Accessible.onPressAction:{if(im.run(modelData))cmd.open=false}
                 readonly property bool on: cmd.sel === index
                 width: suggestions.width; height: 40
                 hoverEnabled: true
@@ -67,8 +72,8 @@ Item {
                 IconImage { visible: !!modelData.icon; x: 8; anchors.verticalCenter: parent.verticalCenter; implicitSize: 20; source: modelData.icon || "" }
                 Column {
                     x: modelData.icon ? 38 : 8; anchors.verticalCenter: parent.verticalCenter
-                    Text { text: String(modelData.title).toUpperCase(); width: r.width - 50; elide: Text.ElideRight; font.family: Theme.mono; font.pixelSize: 12; font.letterSpacing: 1; color: r.on ? "#000" : Theme.ink }
-                    Text { text: String(modelData.sub || "").toUpperCase(); width: r.width - 50; elide: Text.ElideRight; font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.2; color: r.on ? "#333" : Theme.dim }
+                    Text { text: String(modelData.title).toUpperCase(); width: r.width - 50; elide: Text.ElideRight; font.family: Theme.mono; font.pixelSize: Theme.font(12); font.letterSpacing: 1; color: r.on ? "#000" : Theme.ink }
+                    Text { text: String(modelData.sub || "").toUpperCase(); width: r.width - 50; elide: Text.ElideRight; font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 1.2; color: r.on ? "#333" : Theme.dim }
                 }
             }
         }

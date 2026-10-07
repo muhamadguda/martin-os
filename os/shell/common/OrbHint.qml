@@ -38,17 +38,17 @@ Scope {
                 anchors.fill: parent
                 anchors.margins: 16
                 spacing: 9
-                Text { text: Theme.label("Martin, within reach"); font.family: Theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
+                Text { text: Theme.label("Martin, within reach"); font.family: Theme.ui; font.pixelSize: Theme.font(13); font.weight: Font.DemiBold; color: Theme.ink }
                 Repeater {
                     model: [{gesture:"Click", action:"Search & ask"}, {gesture:"Right / double-click", action:"Speak"}, {gesture:"Middle-click", action:"Stop"}]
                     Row {
                         required property var modelData
                         width: parent.width
-                        Text { width: 165; text: modelData.gesture; font.family: Theme.ui; font.pixelSize: 11; color: Theme.soft }
-                        Text { text: modelData.action; font.family: Theme.ui; font.pixelSize: 11; color: Theme.accent }
+                        Text { width: 165; text: modelData.gesture; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.soft }
+                        Text { text: modelData.action; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.accent }
                     }
                 }
-                Text { text: Brain.online ? "Super + Space opens search anywhere" : "Offline · local search still works"; font.family: Theme.ui; font.pixelSize: 10; color: Theme.dim }
+                Text { text: Brain.online ? "Super + Space opens search anywhere" : "Offline · local search still works"; font.family: Theme.ui; font.pixelSize: Theme.font(10); color: Theme.dim }
             }
         }
     }

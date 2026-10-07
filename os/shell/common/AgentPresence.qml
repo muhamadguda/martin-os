@@ -34,11 +34,11 @@ MouseArea {
         Rectangle {
             anchors.verticalCenter:parent.verticalCenter; width:5;height:5;radius:2.5;color:presence.tone
             SequentialAnimation on opacity {
-                running:presence.working && !presence.waiting; loops:Animation.Infinite
-                NumberAnimation { from:0.45;to:1;duration:1400;easing.type:Easing.InOutSine }
-                NumberAnimation { from:1;to:0.45;duration:1400;easing.type:Easing.InOutSine }
+                running:(presence.working && !presence.waiting) && !Theme.reducedMotion; loops:Animation.Infinite
+                NumberAnimation { from:0.45;to:1;duration:Theme.motion(1400);easing.type:Easing.InOutSine }
+                NumberAnimation { from:1;to:0.45;duration:Theme.motion(1400);easing.type:Easing.InOutSine }
             }
         }
-        Text { text:presence.status; width:Math.min(implicitWidth,presence.maximumWidth-37); elide:Text.ElideRight; font.family:Theme.upper ? Theme.mono : Theme.ui; font.pixelSize:11; color:presence.tone }
+        Text { text:presence.status; width:Math.min(implicitWidth,presence.maximumWidth-37); elide:Text.ElideRight; font.family:Theme.upper ? Theme.mono : Theme.ui; font.pixelSize:Theme.font(11); color:presence.tone }
     }
 }

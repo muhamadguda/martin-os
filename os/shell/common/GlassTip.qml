@@ -10,5 +10,5 @@ Rectangle {
     opacity: shown ? 1 : 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-    Text { id: tt; anchors.centerIn: parent; text: tip.text; font.family: Theme.ui; font.pixelSize: 11; color: Theme.ink }
+    Text { id: tt; anchors.centerIn: parent; text: tip.text; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.ink }
 }

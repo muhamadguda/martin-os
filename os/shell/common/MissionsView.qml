@@ -56,14 +56,14 @@ Scope {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: Theme.label("Missions")
-                    font.family: Theme.display; font.pixelSize: 34; font.weight: Theme.id === "halo" ? Font.DemiBold : Font.Normal
+                    font.family: Theme.display; font.pixelSize: Theme.font(34); font.weight: Theme.id === "halo" ? Font.DemiBold : Font.Normal
                     font.letterSpacing: Theme.upper ? 4 : -0.6
                     color: Theme.ink
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "Click a mission to enter it, or name a new one below."
-                    font.family: Theme.ui; font.pixelSize: 12
+                    font.family: Theme.ui; font.pixelSize: Theme.font(12)
                     color: Theme.dim
                 }
                 Row {
@@ -98,19 +98,19 @@ Scope {
                                 Row {
                                     spacing: 8
                                     Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: card.modelData === Missions.current ? Theme.accent : Theme.a(Theme.ink, 0.3) }
-                                    Text { text: card.modelData === Missions.current ? "Here now" : card.wins.length + (card.wins.length === 1 ? " window" : " windows"); font.family: Theme.ui; font.pixelSize: 11; color: Theme.dim }
+                                    Text { text: card.modelData === Missions.current ? "Here now" : card.wins.length + (card.wins.length === 1 ? " window" : " windows"); font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.dim }
                                 }
                                 Text {
                                     width: parent.width; elide: Text.ElideRight
                                     text: Missions.label(card.modelData)
-                                    font.family: Theme.display; font.pixelSize: 22; font.weight: Theme.id === "halo" ? Font.DemiBold : Font.Medium
+                                    font.family: Theme.display; font.pixelSize: Theme.font(22); font.weight: Theme.id === "halo" ? Font.DemiBold : Font.Medium
                                     color: Theme.ink
                                 }
                                 Text {
                                     width: parent.width; height: 34
                                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                                     text: Missions.goalOf(card.modelData) || (card.wins.length ? card.wins.map(t => t.title).slice(0, 2).join(" · ") : "Empty")
-                                    font.family: Theme.ui; font.pixelSize: 12
+                                    font.family: Theme.ui; font.pixelSize: Theme.font(12)
                                     color: Theme.soft
                                 }
                             }
@@ -142,7 +142,7 @@ Scope {
                             anchors.centerIn: parent
                             width: parent.width - 40
                             spacing: 12
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; font.family: Theme.ui; font.pixelSize: 34; font.weight: Font.Light; color: Theme.accent }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; font.family: Theme.ui; font.pixelSize: Theme.font(34); font.weight: Font.Light; color: Theme.accent }
                             TextInput {
                                 id: newName
                                 width: parent.width
@@ -152,19 +152,19 @@ Scope {
                                 activeFocusOnPress: true
                                 onAccepted:win.createMission()
                                 onTextEdited:win.error=""
-                                font.family: Theme.display; font.pixelSize: 17
+                                font.family: Theme.display; font.pixelSize: Theme.font(17)
                                 color: Theme.ink
                                 Text { anchors.fill: parent; horizontalAlignment: Text.AlignHCenter; visible: !newName.text; text: "Name a new mission"; font: newName.font; color: Theme.dim }
                             }
                             ActionButton { id:createButton; anchors.horizontalCenter: parent.horizontalCenter; text: "Create mission"; primary:true; onClicked:win.createMission() }
-                            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; visible:!!win.error; text:win.error; wrapMode:Text.WordWrap; font.family:Theme.ui; font.pixelSize:11; color:Theme.neg }
+                            Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; visible:!!win.error; text:win.error; wrapMode:Text.WordWrap; font.family:Theme.ui; font.pixelSize:Theme.font(11); color:Theme.neg }
                         }
                     }
                 }
                 Row {
                     anchors.horizontalCenter:parent.horizontalCenter; spacing:16
                     ActionButton { text:"Previous"; enabled:win.pageStart>0; onClicked:win.sel=Math.max(0,win.pageStart-win.pageSize) }
-                    Text { anchors.verticalCenter:parent.verticalCenter; text:Math.floor(win.pageStart/win.pageSize)+1+" / "+Math.max(1,Math.ceil(Missions.list.length/win.pageSize)); font.family:Theme.ui; font.pixelSize:12; color:Theme.dim }
+                    Text { anchors.verticalCenter:parent.verticalCenter; text:Math.floor(win.pageStart/win.pageSize)+1+" / "+Math.max(1,Math.ceil(Missions.list.length/win.pageSize)); font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.dim }
                     ActionButton { text:"Next"; enabled:win.pageStart+win.pageSize<Missions.list.length; onClicked:win.sel=win.pageStart+win.pageSize }
                 }
             }

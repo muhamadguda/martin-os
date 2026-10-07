@@ -8,6 +8,8 @@ import QtQuick
 Item {
     id: orb
 
+    property bool reducedMotion:false
+    onReducedMotionChanged:if(reducedMotion){clock=0;spinAngle=0;smoothLevel=0}
     property string mode: "idle"
     property real level: 0            // raw audio level; smoothed below
     property bool showHud: true
@@ -55,15 +57,15 @@ Item {
     property real barAmount: showBars ? pal.bars : 0
     property real glowAmount: pal.glow
     property real sweepAmount: pal.sweep
-    Behavior on cA { ColorAnimation { duration: 700; easing.type: Easing.InOutSine } }
-    Behavior on cB { ColorAnimation { duration: 700; easing.type: Easing.InOutSine } }
-    Behavior on cC { ColorAnimation { duration: 700; easing.type: Easing.InOutSine } }
-    Behavior on cG { ColorAnimation { duration: 700; easing.type: Easing.InOutSine } }
-    Behavior on energy { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
-    Behavior on hudAmount { NumberAnimation { duration: 600; easing.type: Easing.InOutSine } }
-    Behavior on barAmount { NumberAnimation { duration: 500; easing.type: Easing.InOutSine } }
-    Behavior on glowAmount { NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
-    Behavior on sweepAmount { NumberAnimation { duration: 500; easing.type: Easing.InOutSine } }
+    Behavior on cA { ColorAnimation { duration: orb.reducedMotion ? 0 : 700; easing.type: Easing.InOutSine } }
+    Behavior on cB { ColorAnimation { duration: orb.reducedMotion ? 0 : 700; easing.type: Easing.InOutSine } }
+    Behavior on cC { ColorAnimation { duration: orb.reducedMotion ? 0 : 700; easing.type: Easing.InOutSine } }
+    Behavior on cG { ColorAnimation { duration: orb.reducedMotion ? 0 : 700; easing.type: Easing.InOutSine } }
+    Behavior on energy { NumberAnimation { duration: orb.reducedMotion ? 0 : 900; easing.type: Easing.InOutSine } }
+    Behavior on hudAmount { NumberAnimation { duration: orb.reducedMotion ? 0 : 600; easing.type: Easing.InOutSine } }
+    Behavior on barAmount { NumberAnimation { duration: orb.reducedMotion ? 0 : 500; easing.type: Easing.InOutSine } }
+    Behavior on glowAmount { NumberAnimation { duration: orb.reducedMotion ? 0 : 700; easing.type: Easing.InOutSine } }
+    Behavior on sweepAmount { NumberAnimation { duration: orb.reducedMotion ? 0 : 500; easing.type: Easing.InOutSine } }
 
     // Level: fast attack, slow release, like a VU meter. Idle gets a gentle
     // synthetic pulse so the orb never looks dead.
@@ -72,7 +74,7 @@ Item {
     property real spinAngle: 0
 
     FrameAnimation {
-        running: orb.visible
+        running: orb.visible && !orb.reducedMotion
         onTriggered: {
             var dt = Math.min(frameTime, 0.05)
             // Wall-clock time (wrapping every 30 min to keep shader precision), so every

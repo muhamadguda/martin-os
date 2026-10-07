@@ -13,7 +13,7 @@ Column {
     property real screenH: 864
     property real originX: 0
     property real originY: 0
-    visible: !shell || (!shell.agentWorkOpen && !shell.notificationsOpen)
+    visible: !shell || (!shell.agentWorkOpen && !shell.notificationsOpen && !shell.readingOpen)
     spacing: 10
 
     // transient events
@@ -91,14 +91,14 @@ Column {
                 width: 30; height: 30
                 radius: Theme.id === "monolith" ? 0 : 10
                 color: Theme.a(card.tone, 0.18)
-                Text { anchors.centerIn: parent; text: card.glyph; font.family: Theme.glyphs; font.pixelSize: 15; color: card.tone }
+                Text { anchors.centerIn: parent; text: card.glyph; font.family: Theme.glyphs; font.pixelSize: Theme.font(15); color: card.tone }
             }
             Column {
                 id: col
                 width: card.width - 70
                 spacing: 3
-                Text { width: parent.width; text: card.title; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
-                Text { width: parent.width; text: card.body; textFormat:Text.PlainText; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
+                Text { width: parent.width; text: card.title; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: Theme.font(13); font.weight: Font.DemiBold; color: Theme.ink }
+                Text { width: parent.width; text: card.body; textFormat:Text.PlainText; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.soft }
                 Row {
                     visible: card.actions.length > 0
                     spacing: 8
@@ -114,7 +114,7 @@ Column {
                                 radius: Theme.id === "monolith" ? 0 : 14
                                 color: index === 0 ? (parent.containsMouse ? Qt.lighter(card.tone, 1.1) : card.tone) : parent.containsMouse ? Theme.a(Theme.ink, 0.14) : Theme.a(Theme.ink, 0.07)
                             }
-                            Text { id: at; anchors.centerIn: parent; text: modelData[0]; font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; color: index === 0 ? Theme.accentInk : Theme.ink }
+                            Text { id: at; anchors.centerIn: parent; text: modelData[0]; font.family: Theme.ui; font.pixelSize: Theme.font(12); font.weight: Font.DemiBold; color: index === 0 ? Theme.accentInk : Theme.ink }
                         }
                     }
                 }

@@ -28,7 +28,7 @@ Column {
                 Accessible.role: Accessible.Button; Accessible.name: modelData.title+". "+modelData.sub
                 Accessible.onPressAction: { if (br.intentModel.run(path.modelData)) br.done() }
                 onClicked: { if (br.intentModel.run(path.modelData)) br.done() }
-                Text { id: pathLabel; anchors.verticalCenter: parent.verticalCenter; text: path.modelData.title; font.family: Theme.ui; font.pixelSize: 13; color: Theme.accent; font.underline: path.containsMouse }
+                Text { id: pathLabel; anchors.verticalCenter: parent.verticalCenter; text: path.modelData.title; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.accent; font.underline: path.containsMouse }
             }
         }
     }
@@ -36,7 +36,7 @@ Column {
         width:br.width; visible:!!text
         text:br.intentModel.paths.filter(item=>item.contextSource && item.contextSource!=="current mission").map(item=>item.sub).join(" · ")
         wrapMode:Text.WordWrap;maximumLineCount:2;elide:Text.ElideRight
-        font.family:Theme.ui;font.pixelSize:11;color:Theme.dim
+        font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim
         Accessible.role:Accessible.StaticText
     }
     // stagger in
@@ -49,7 +49,7 @@ Column {
         opacity: br.t; transform: Translate { y: (1 - br.t) * 10 }
         Text {
             text: "Good " + Now.part + "."
-            font.family: Theme.display; font.pixelSize: 28; font.weight: Font.DemiBold; font.letterSpacing: -0.6
+            font.family: Theme.display; font.pixelSize: Theme.font(28); font.weight: Font.DemiBold; font.letterSpacing: -0.6
             color: Theme.ink
         }
         Text {
@@ -64,7 +64,7 @@ Column {
                 if (Now.ambient) bits.push(Now.ambient)
                 return bits.length ? bits.join(" · ") : "All quiet. Ask anything, open anything, or begin something new."
             }
-            font.family: Theme.ui; font.pixelSize: 13
+            font.family: Theme.ui; font.pixelSize: Theme.font(13)
             color: Theme.soft
         }
     }
@@ -73,7 +73,7 @@ Column {
     Column {
         spacing: 8
         opacity: Math.max(0, br.t * 1.4 - 0.2); transform: Translate { y: (1 - br.t) * 16 }
-        Text { text: "Continue"; font.family: Theme.ui; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.4; color: Theme.dim }
+        Text { text: "Continue"; font.family: Theme.ui; font.pixelSize: Theme.font(11); font.weight: Font.DemiBold; font.letterSpacing: 0.4; color: Theme.dim }
         Row {
             spacing: 8
             Repeater {
@@ -93,7 +93,7 @@ Column {
                     Row {
                         id: mrow
                         anchors.centerIn: parent; spacing: 8
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: Missions.label(modelData); font.family: Theme.ui; font.pixelSize: 13; font.weight: Font.Medium; color: Theme.ink }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: Missions.label(modelData); font.family: Theme.ui; font.pixelSize: Theme.font(13); font.weight: Font.Medium; color: Theme.ink }
                         Repeater { model: mc.wins.slice(0, 3); IconImage { anchors.verticalCenter: parent.verticalCenter; implicitSize: 16; source: Apps.iconFor(modelData.wayland ? modelData.wayland.appId : "") } }
                     }
                 }
@@ -103,7 +103,7 @@ Column {
                 hoverEnabled: true
                 onClicked: { br.done(); br.shell.openMissions() }
                 Rectangle { anchors.fill: parent; radius: 20; color: "transparent"; border.width: 1; border.color: parent.containsMouse ? Theme.accent : Qt.rgba(1, 1, 1, 0.18) }
-                Text { anchors.centerIn: parent; text: "+"; font.family: Theme.ui; font.pixelSize: 20; font.weight: Font.Light; color: Theme.accent }
+                Text { anchors.centerIn: parent; text: "+"; font.family: Theme.ui; font.pixelSize: Theme.font(20); font.weight: Font.Light; color: Theme.accent }
             }
         }
     }
@@ -114,7 +114,7 @@ Column {
         visible: made.length > 0
         readonly property var made: Stream.events.filter(e => e.kind === "made").slice(-3).reverse()
         opacity: Math.max(0, br.t * 1.6 - 0.4)
-        Text { text: "Made for you"; font.family: Theme.ui; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.4; color: Theme.dim }
+        Text { text: "Made for you"; font.family: Theme.ui; font.pixelSize: Theme.font(11); font.weight: Font.DemiBold; font.letterSpacing: 0.4; color: Theme.dim }
         Row {
             spacing: 8
             Repeater {
@@ -124,8 +124,8 @@ Column {
                     hoverEnabled: true
                     onClicked: { Brain.showArtifact(modelData.ref); br.done() }
                     Rectangle { anchors.fill: parent; radius: 14; color: parent.containsMouse ? Theme.a(Theme.accent, 0.22) : Theme.a(Theme.accent, 0.12) }
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "\u{F0219}"; font.family: Theme.glyphs; font.pixelSize: 14; color: Theme.accent }
-                    Text { id: at; x: 32; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.title; font.family: Theme.ui; font.pixelSize: 12; color: Theme.ink }
+                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "\u{F0219}"; font.family: Theme.glyphs; font.pixelSize: Theme.font(14); color: Theme.accent }
+                    Text { id: at; x: 32; width: parent.width - 42; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.title; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.ink }
                 }
             }
         }
@@ -147,7 +147,7 @@ Column {
                     color: parent.containsMouse ? Theme.a(Theme.accent2, 0.26) : Theme.a(Theme.accent2, 0.12)
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
-                Text { id: qt; anchors.centerIn: parent; text: modelData; font.family: Theme.ui; font.pixelSize: 12; color: Theme.ink }
+                Text { id: qt; anchors.centerIn: parent; text: modelData; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.ink }
             }
         }
     }

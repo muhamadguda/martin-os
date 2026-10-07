@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -25,15 +26,15 @@ Item {
                     id:heading;width:parent.width;spacing:16
                     Column {
                         visible:!space.embedded;width:parent.width-350;spacing:6
-                        Text { text:Theme.id==="tide" ? "Everything, within reach." : Theme.id==="atlas" ? "Places & what lives in them." : Theme.id==="observatory" ? "Your open constellation." : Theme.id==="vanguard" ? "Active field." : Theme.id==="monolith" ? "Return to your work." : "Pick up a thread.";font.family:Theme.display;font.pixelSize:30;color:Theme.ink }
-                        Text { text:"Click a window to return. Drag its preview onto a mission to move it.";font.family:Theme.ui;font.pixelSize:12;color:Theme.soft }
+                        Text { text:Theme.id==="tide" ? "Everything, within reach." : Theme.id==="atlas" ? "Places & what lives in them." : Theme.id==="observatory" ? "Your open constellation." : Theme.id==="vanguard" ? "Active field." : Theme.id==="monolith" ? "Return to your work." : "Pick up a thread.";font.family:Theme.display;font.pixelSize:Theme.font(30);color:Theme.ink }
+                        Text { text:"Click a window to return. Drag its preview onto a mission to move it.";font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.soft }
                     }
                     Rectangle {
                         width:230;height:40;radius:Theme.upper ? 2 : 12;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,0.2)
                         TextInput {
-                            anchors.fill:parent;anchors.margins:11;font.family:Theme.ui;font.pixelSize:13;color:Theme.ink;verticalAlignment:TextInput.AlignVCenter;clip:true
+                            anchors.fill:parent;anchors.margins:11;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink;verticalAlignment:TextInput.AlignVCenter;clip:true
                             text:world.search;onTextEdited:world.search=text
-                            Text { anchors.verticalCenter:parent.verticalCenter;visible:!parent.text;text:"Find an open window…";font.family:Theme.ui;font.pixelSize:13;color:Theme.dim }
+                            Text { anchors.verticalCenter:parent.verticalCenter;visible:!parent.text;text:"Find an open window…";font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim }
                             Keys.onEscapePressed:world.open=false
                             Keys.onReturnPressed:world.enter(world.windows[world.selected])
                         }
@@ -41,6 +42,7 @@ Item {
                     ActionButton { visible:!space.embedded;text:"Return";onClicked:world.open=false }
                 }
                 ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     id:missions
                     x:0;y:space.embedded ? 54 : 82;width:parent.width;height:62;orientation:ListView.Horizontal;spacing:10;clip:true
                     model:Missions.list
@@ -50,8 +52,8 @@ Item {
                         color:drop.containsDrag ? Theme.a(Theme.accent,0.25) : Missions.currentName===Missions.label(modelData) ? Theme.a(Theme.accent,0.12) : Theme.surface
                         border.width:1;border.color:drop.containsDrag || Missions.currentName===Missions.label(modelData) ? Theme.accent : Theme.a(Theme.line,0.15)
                         Column { x:16;anchors.verticalCenter:parent.verticalCenter;spacing:5
-                            Text { id:caption;text:Missions.label(place.modelData);font.family:Theme.ui;font.pixelSize:13;color:Theme.ink }
-                            Text { text:drop.containsDrag ? "Release to move here" : Missions.windowsOf(place.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:10;color:drop.containsDrag ? Theme.accent : Theme.dim }
+                            Text { id:caption;text:Missions.label(place.modelData);font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink }
+                            Text { text:drop.containsDrag ? "Release to move here" : Missions.windowsOf(place.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:Theme.font(10);color:drop.containsDrag ? Theme.accent : Theme.dim }
                         }
                         MouseArea { anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked: { Missions.resume(place.modelData);world.filter="mission" } }
                         DropArea { id:drop;anchors.fill:parent;keys:["martin-window"];onDropped:event=> { WindowMode.moveTo(world.draggedWindow,place.modelData);event.acceptProposedAction() } }
@@ -69,6 +71,7 @@ Item {
                     ActionButton { text:"Free windows";primary:WindowMode.style==="free";onClicked:WindowMode.choose("free") }
                 }
                 GridView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     id:cards;x:0;y:space.embedded ? 174 : 218;width:parent.width;height:parent.height-y-arrangementControls.height-12;clip:true
                     cellWidth:width/Math.max(1,Math.floor(width/290));cellHeight:cardHeight+18
                     readonly property real cardHeight:Math.min(224,Math.max(128,height-8))
@@ -103,8 +106,8 @@ Item {
                             }
                         }
                         Image { x:14;y:preview.height+23;width:22;height:22;source:Apps.iconFor(world.appId(card.modelData)) }
-                        Text { x:46;y:preview.height+21;width:parent.width-60;text:card.modelData.title || "Untitled app";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:13;color:Theme.ink;MouseArea { anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:world.enter(card.modelData) } }
-                        Text { x:46;y:preview.height+41;width:parent.width-60;text:world.hidden(card.modelData) ? "Minimized · click to restore" : Missions.label(card.modelData.workspace)+(card.modelData.activated ? " · In focus" : "");elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:10;color:Theme.dim }
+                        Text { x:46;y:preview.height+21;width:parent.width-60;text:card.modelData.title || "Untitled app";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink;MouseArea { anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:world.enter(card.modelData) } }
+                        Text { x:46;y:preview.height+41;width:parent.width-60;text:world.hidden(card.modelData) ? "Minimized · click to restore" : Missions.label(card.modelData.workspace)+(card.modelData.activated ? " · In focus" : "");elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim }
                         Row {
                             x:10;y:card.height-32;spacing:5
                             Repeater {
@@ -112,7 +115,7 @@ Item {
                                 delegate:Rectangle {
                                     required property string modelData;width:Math.max(62,label.implicitWidth+16);height:24;radius:4
                                     color:action.containsMouse ? Theme.a(Theme.accent,0.15) : "transparent"
-                                    Text { id:label;anchors.centerIn:parent;text:modelData;font.family:Theme.ui;font.pixelSize:11;color:Theme.accent }
+                                    Text { id:label;anchors.centerIn:parent;text:modelData;font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.accent }
                                     MouseArea { id:action;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
                                         onClicked: { if(parent.modelData==="Restore")world.enter(card.modelData);else if(parent.modelData==="Minimize")WindowMode.minimize(card.modelData);else if(parent.modelData==="Maximize") {WindowMode.maximize(card.modelData);world.enter(card.modelData)}else Hyprland.dispatch("closewindow "+Missions.address(card.modelData)) }
                                     }
@@ -124,8 +127,8 @@ Item {
                 }
                 Column {
                     anchors.centerIn:cards;visible:!world.windows.length;spacing:14;width:Math.min(480,cards.width)
-                    Text { width:parent.width;horizontalAlignment:Text.AlignHCenter;text:world.filter==="minimized" ? "Nothing put away." : world.search ? "No windows match that thought." : "Room for something new.";font.family:Theme.display;font.pixelSize:28;color:Theme.ink }
-                    Text { width:parent.width;horizontalAlignment:Text.AlignHCenter;text:world.filter==="minimized" ? "Minimized apps will wait here for you." : "Open an app from the orb, or look across all your missions.";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.dim }
+                    Text { width:parent.width;horizontalAlignment:Text.AlignHCenter;text:world.filter==="minimized" ? "Nothing put away." : world.search ? "No windows match that thought." : "Room for something new.";font.family:Theme.display;font.pixelSize:Theme.font(28);color:Theme.ink }
+                    Text { width:parent.width;horizontalAlignment:Text.AlignHCenter;text:world.filter==="minimized" ? "Minimized apps will wait here for you." : "Open an app from the orb, or look across all your missions.";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim }
                     ActionButton { anchors.horizontalCenter:parent.horizontalCenter;text:"All missions";visible:world.filter!=="all";onClicked:world.filter="all" }
                 }
                 WindowArrangement {id:arrangementControls;anchors.bottom:parent.bottom;width:parent.width}
@@ -133,7 +136,7 @@ Item {
  Rectangle {
                 id:ghost;width:200;height:100;visible:world.dragging;z:100;radius:12;color:Theme.surface;border.width:2;border.color:Theme.accent;opacity:0.92
                 Drag.active:world.dragging;Drag.source:world.draggedWindow;Drag.keys:["martin-window"];Drag.hotSpot.x:100;Drag.hotSpot.y:50
-                Text { anchors.fill:parent;anchors.margins:16;text:world.draggedWindow ? world.draggedWindow.title : "";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.ink }
+                Text { anchors.fill:parent;anchors.margins:16;text:world.draggedWindow ? world.draggedWindow.title : "";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink }
             }
  Timer {
                 interval:200;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1"

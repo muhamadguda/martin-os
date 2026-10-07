@@ -32,8 +32,8 @@ PanelWindow {
             width:caption.implicitWidth; height:caption.implicitHeight; anchors.verticalCenter:parent.verticalCenter
             Column {
                 id:caption; spacing:3
-                Text { text: Theme.id === "atlas" ? "Navigate your space" : Theme.id === "tide" ? "A thought, a direction" : "Open your sky"; font.family: Theme.ui; font.pixelSize: 13; color: Theme.ink }
-                Text { text: Brain.live ? Brain.state : "Search · right-click to speak"; font.family: Theme.ui; font.pixelSize: 10; color: Theme.dim }
+                Text { text: Theme.id === "atlas" ? "Navigate your space" : Theme.id === "tide" ? "A thought, a direction" : "Open your sky"; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.ink }
+                Text { text: Brain.live ? Brain.state : "Search · right-click to speak"; font.family: Theme.ui; font.pixelSize: Theme.font(10); color: Theme.dim }
             }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: seat.activate() }
         }

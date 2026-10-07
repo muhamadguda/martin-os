@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -43,10 +44,10 @@ Scope {
                     anchors.fill: parent; anchors.margins: 28; spacing: 18
                     Row {
                         width: parent.width
-                        Text { width: parent.width-100; text: ex.page === "apps" ? "Your apps" : "What would you like to do?"; font.family: Theme.display; font.pixelSize: 28; color: Theme.ink }
+                        Text { width: parent.width-100; text: ex.page === "apps" ? "Your apps" : "What would you like to do?"; font.family: Theme.display; font.pixelSize: Theme.font(28); color: Theme.ink }
                         ActionButton { text: "Close"; onClicked: ex.open=false }
                     }
-                    Text { width: parent.width; text: Brain.online ? "Martin is here. Your space is " + Theme.name + "." : "Martin is connecting. You can still use your apps and controls."; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: 14; color: Theme.soft }
+                    Text { width: parent.width; text: Brain.online ? "Martin is here. Your space is " + Theme.name + "." : "Martin is connecting. You can still use your apps and controls."; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: Theme.font(14); color: Theme.soft }
                     Column {
                         visible: ex.page === "home"; width: parent.width; spacing: 18
                         Grid {
@@ -65,7 +66,7 @@ Scope {
                                 }
                             }
                         }
-                        Text { text: "Quick access"; font.family: Theme.ui; font.pixelSize: 13; color: Theme.dim }
+                        Text { text: "Quick access"; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.dim }
                         Flow {
                             width: parent.width; spacing: 10
                             ActionButton { text: "Files"; onClicked: { ex.launch("org.kde.dolphin"); ex.open=false } }
@@ -82,7 +83,7 @@ Scope {
                             ActionButton { text: "Restart"; onClicked: ex.confirm="reboot" }
                             ActionButton { text: "Shut down"; onClicked: ex.confirm="poweroff" }
                         }
-                        Text { visible: ex.confirm!==""; width: parent.width; text: ex.confirm==="catalog" ? "Run " + ex.catalogRow.sub + " / " + ex.catalogRow.title + "?" : ex.confirm==="sleep" ? "Lock and put your computer to sleep?" : "Save your work before continuing. Open apps will close."; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: 14; color: Theme.neu }
+                        Text { visible: ex.confirm!==""; width: parent.width; text: ex.confirm==="catalog" ? "Run " + ex.catalogRow.sub + " / " + ex.catalogRow.title + "?" : ex.confirm==="sleep" ? "Lock and put your computer to sleep?" : "Save your work before continuing. Open apps will close."; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: Theme.font(14); color: Theme.neu }
                         Row {
                             visible: ex.confirm!==""; spacing: 10
                             ActionButton { text: "Cancel"; onClicked: ex.confirm="" }
@@ -102,10 +103,11 @@ Scope {
                         visible: ex.page === "apps"; width: parent.width; spacing: 14
                         Rectangle {
                             width: parent.width; height: 46; radius: 10; color: Theme.view; border.width: 1; border.color: Theme.a(Theme.line,0.35)
-                            TextInput { id: query; anchors.fill: parent; anchors.margins: 12; font.family: Theme.ui; font.pixelSize: 16; color: Theme.ink; clip: true }
-                            Text { x: 12; anchors.verticalCenter: parent.verticalCenter; visible: !query.text; text: "Search your apps…"; color: Theme.dim; font.family: Theme.ui; font.pixelSize: 16 }
+                            TextInput { id: query; anchors.fill: parent; anchors.margins: 12; font.family: Theme.ui; font.pixelSize: Theme.font(16); color: Theme.ink; clip: true }
+                            Text { x: 12; anchors.verticalCenter: parent.verticalCenter; visible: !query.text; text: "Search your apps…"; color: Theme.dim; font.family: Theme.ui; font.pixelSize: Theme.font(16) }
                         }
                         ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                             width: parent.width; height: Math.max(120,panel.height-240); clip: true; spacing: 6
                             model: query.text ? Apps.search(query.text) : Apps.all
                             delegate: Rectangle {
@@ -113,7 +115,7 @@ Scope {
                                 required property var modelData
                                 width: ListView.view.width; height: 52; radius: 8; color: appMouse.containsMouse ? Theme.surface2 : "transparent"
                                 IconImage { x: 12; anchors.verticalCenter: parent.verticalCenter; implicitSize: 30; source: Quickshell.iconPath(appRow.modelData.icon,"application-x-executable") }
-                                Text { x: 56; width: parent.width-70; anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 15; color: Theme.ink }
+                                Text { x: 56; width: parent.width-70; anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: Theme.font(15); color: Theme.ink }
                                 MouseArea { id: appMouse; anchors.fill: parent; hoverEnabled: true; onClicked: { Apps.launch(parent.modelData); ex.open=false } }
                             }
                         }

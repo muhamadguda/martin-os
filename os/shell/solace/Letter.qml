@@ -1,6 +1,7 @@
 // Solace's intent: a letter. Warm paper in the centre of a softly dimmed room; you write to
 // MARTIN (or name an app, a chapter, a wish); suggestions appear as a short list in serif.
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
@@ -48,11 +49,12 @@ Scope {
                     id: col
                     x: 44; y: 36; width: parent.width - 88
                     spacing: 16
-                    Text { text: "Dear " + Brain.name + ","; font.family: Theme.display; font.pixelSize: 20; font.italic: true; color: Theme.dim }
+                    Text { text: "Dear " + Brain.name + ","; font.family: Theme.display; font.pixelSize: Theme.font(20); font.italic: true; color: Theme.dim }
                     TextInput {
                         id: input
+                    Accessible.name:"Search and ask Martin";Accessible.searchEdit:true
                         width: parent.width
-                        font.family: Theme.display; font.pixelSize: 26
+                        font.family: Theme.display; font.pixelSize: Theme.font(26)
                         color: Theme.ink
                         clip: true
                         onTextChanged: { im.text = text; win.sel = 0; lt.shell.sound("type") }
@@ -68,6 +70,7 @@ Scope {
                     IntentFeedback { width:parent.width; intentModel:im; selectedItem:im.items[win.sel] || null }
                     Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.ink, 0.10) }
                     ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                         id: suggestions
                         Component.onCompleted:im.selectionView=suggestions
                         width: col.width
@@ -79,6 +82,8 @@ Scope {
                         onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
                         delegate: SelectionHover {
                             id: r
+                    Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+im.effect(modelData);Accessible.selectable:true;Accessible.selected:win.sel===index
+                    Accessible.onPressAction:{if(im.run(modelData))lt.open=false}
                             width: col.width; height: 40
                             hoverEnabled: true
                             onPointerMoved: win.sel = index
@@ -89,7 +94,7 @@ Scope {
                                 x: modelData.icon ? 44 : 12; anchors.verticalCenter: parent.verticalCenter
                                 width: r.width - 60; elide: Text.ElideRight
                                 text: modelData.kind === "ask" ? "Ask: " + modelData.title : modelData.title
-                                font.family: Theme.display; font.pixelSize: 17; font.italic: modelData.kind === "ask"
+                                font.family: Theme.display; font.pixelSize: Theme.font(17); font.italic: modelData.kind === "ask"
                                 color: win.sel === index ? Theme.ink : Theme.soft
                             }
                         }
@@ -98,7 +103,7 @@ Scope {
                         visible: !im.q
                         width: parent.width; wrapMode: Text.WordWrap
                         text: "Write a question and I'll answer out loud. Name an app and it opens. Name a goal and it becomes a new chapter."
-                        font.family: Theme.ui; font.pixelSize: 13; color: Theme.dim
+                        font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.dim
                     }
                 }
             }

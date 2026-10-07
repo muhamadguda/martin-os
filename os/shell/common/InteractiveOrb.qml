@@ -30,7 +30,7 @@ MouseArea {
         scale:presence.pressed ? 0.94 : 1
         Behavior on scale { NumberAnimation { duration:Theme.fast } }
     }
-    Orb {
+    Orb {reducedMotion:Theme.reducedMotion;
         anchors.fill:parent;themeColors:Theme.c;showHud:false;sphereScale:presence.sphereScale
         mode:Brain.live ? Brain.state : "idle";level:Brain.link.level
         scale:presence.pressed ? 0.96 : presence.containsMouse ? 1.04 : 1

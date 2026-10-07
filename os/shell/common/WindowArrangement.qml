@@ -17,7 +17,7 @@ Column {
         id:receipt;width:parent.width;visible:!!text
         text:WindowMode.arrangementMessage || Missions.loadError
         wrapMode:Text.WordWrap;maximumLineCount:2;elide:Text.ElideRight
-        font.family:Theme.ui;font.pixelSize:11;color:Theme.soft
+        font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.soft
         Accessible.role:Accessible.StaticText
     }
     Timer {

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import ".."
 import "../services"
@@ -16,16 +17,17 @@ Item {
     Rectangle {
         id:searchBox;width:parent.width;height:46;radius:Theme.upper ? 2 : 12;color:Theme.view;border.width:1;border.color:field.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
         TextInput {
-            id:field;anchors.fill:parent;anchors.margins:12;color:Theme.ink;font.family:Theme.ui;font.pixelSize:15;clip:true
+            id:field;anchors.fill:parent;anchors.margins:12;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(15);clip:true
             focus:true;Component.onCompleted:forceActiveFocus()
             onTextEdited:library.query=text;Accessible.name:"Find an application"
             Keys.onReturnPressed:library.launch(library.entries[library.selected])
             Keys.onDownPressed: {grid.forceActiveFocus();library.selected=Math.min(library.entries.length-1,library.selected+Math.max(1,Math.floor(grid.width/180)))}
         }
-        Text { x:12;anchors.verticalCenter:parent.verticalCenter;visible:!field.text;text:"Find an app by name or capability…";color:Theme.dim;font.family:Theme.ui;font.pixelSize:15 }
+        Text { x:12;anchors.verticalCenter:parent.verticalCenter;visible:!field.text;text:"Find an app by name or capability…";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(15) }
     }
-    Text { id:caption;y:searchBox.height+14;text:library.entries.length+" applications · "+(library.query ? "matching your search" : "most used first");font.family:Theme.ui;font.pixelSize:12;color:Theme.dim }
+    Text { id:caption;y:searchBox.height+14;text:library.entries.length+" applications · "+(library.query ? "matching your search" : "most used first");font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.dim }
     GridView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
         id:grid;anchors { top:caption.bottom;topMargin:18;bottom:parent.bottom;left:parent.left;right:parent.right }
         clip:true
         cellWidth:width/Math.max(1,Math.floor(width/180));cellHeight:144;model:library.entries;currentIndex:library.selected
@@ -42,13 +44,13 @@ Item {
             color:hover.containsMouse || grid.activeFocus && library.selected===index ? Theme.a(Theme.accent,.12) : Theme.surface
             border.width:1;border.color:grid.activeFocus && library.selected===index ? Theme.accent : Theme.a(Theme.line,.12)
             Image { anchors.horizontalCenter:parent.horizontalCenter;y:14;width:44;height:44;source:Quickshell.iconPath(app.modelData.icon,"application-x-executable") }
-            Text { x:10;y:70;width:parent.width-20;text:app.modelData.name;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.WordWrap;maximumLineCount:2;elide:Text.ElideRight;color:Theme.ink;font.family:Theme.ui;font.pixelSize:13 }
+            Text { x:10;y:70;width:parent.width-20;text:app.modelData.name;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.WordWrap;maximumLineCount:2;elide:Text.ElideRight;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(13) }
             MouseArea { id:hover;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:library.launch(app.modelData) }
             Accessible.role:Accessible.Button;Accessible.name:"Open "+modelData.name;Accessible.onPressAction:library.launch(modelData)
         }
     }
     Column { anchors.centerIn:grid;width:Math.min(420,grid.width);spacing:12;visible:!library.entries.length
-        Text { width:parent.width;text:"No apps match that search.";wrapMode:Text.WordWrap;horizontalAlignment:Text.AlignHCenter;font.family:Theme.display;font.pixelSize:24;color:Theme.ink }
-        Text { width:parent.width;text:"Try an application name or a shorter description.";wrapMode:Text.WordWrap;horizontalAlignment:Text.AlignHCenter;font.family:Theme.ui;font.pixelSize:13;color:Theme.dim }
+        Text { width:parent.width;text:"No apps match that search.";wrapMode:Text.WordWrap;horizontalAlignment:Text.AlignHCenter;font.family:Theme.display;font.pixelSize:Theme.font(24);color:Theme.ink }
+        Text { width:parent.width;text:"Try an application name or a shorter description.";wrapMode:Text.WordWrap;horizontalAlignment:Text.AlignHCenter;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim }
     }
 }

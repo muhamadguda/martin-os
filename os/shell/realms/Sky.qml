@@ -151,7 +151,7 @@ Scope {
             Item {
                 x: win.cx - 90; y: win.cy - 90; width: 180; height: 180
                 scale: 0.7 + 0.3 * win.t
-                Text { visible: sky.mode === "controls" || !win.compact; anchors.horizontalCenter: parent.horizontalCenter; y: sky.mode === "controls" ? -58 : -30; text: sky.mode === "controls" ? "ATMOSPHERE" : "YOUR SKY"; font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 2.5; color: Theme.dim }
+                Text { visible: sky.mode === "controls" || !win.compact; anchors.horizontalCenter: parent.horizontalCenter; y: sky.mode === "controls" ? -58 : -30; text: sky.mode === "controls" ? "ATMOSPHERE" : "YOUR SKY"; font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 2.5; color: Theme.dim }
                 Canvas {        // battery as the light's own ring
                     id: charge
                     anchors.centerIn: parent; width: 236; height: 236; visible: sky.mode === "controls" && Now.batteryPct >= 0
@@ -163,12 +163,12 @@ Scope {
                         g.strokeStyle = pct < 20 ? Theme.neg : Theme.accent2; g.beginPath(); g.arc(118, 118, 110, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct / 100); g.stroke()
                     }
                 }
-                Orb { anchors.fill: parent; themeColors: Theme.c; showHud: false; sphereScale: 0.62; mode: Brain.live ? Brain.state : "idle"; level: Brain.link.level }
+                Orb {reducedMotion:Theme.reducedMotion; anchors.fill: parent; themeColors: Theme.c; showHud: false; sphereScale: 0.62; mode: Brain.live ? Brain.state : "idle"; level: Brain.link.level }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sky.hide(); Accessible.role: Accessible.Button; Accessible.name: "Return to your sky" }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter; y: parent.height + (sky.mode === "controls" ? 46 : 10)
                     text: sky.mode === "controls" ? (Now.batteryPct >= 0 ? Math.round(Now.batteryPct) + "%" + (Now.charging ? " · charging" : "") : "Power connected") : Missions.currentName
-                    font.family: Theme.display; font.pixelSize: sky.mode === "controls" ? 18 : 24; color: Theme.ink
+                    font.family: Theme.display; font.pixelSize: Theme.font(sky.mode === "controls" ? 18 : 24); color: Theme.ink
                 }
             }
 
@@ -211,11 +211,11 @@ Scope {
                     Column {
                         anchors.horizontalCenter: parent.horizontalCenter; y: sky.mode === "windows" ? 64 : 30; spacing: 3
                         Behavior on y { NumberAnimation { duration: Theme.base } }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Missions.label(star.modelData);width:170;elide:Text.ElideRight;horizontalAlignment:Text.AlignHCenter; font.family: Theme.display; font.pixelSize: 16; color: Theme.ink }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Missions.label(star.modelData);width:170;elide:Text.ElideRight;horizontalAlignment:Text.AlignHCenter; font.family: Theme.display; font.pixelSize: Theme.font(16); color: Theme.ink }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: drop.containsDrag ? "RELEASE TO MOVE HERE" : star.here ? "YOU ARE HERE" : star.moons.length ? star.moons.length + " IN ORBIT" : "QUIET"
-                            font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.5; color: star.here || drop.containsDrag ? Theme.accent2 : Theme.dim
+                            font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 1.5; color: star.here || drop.containsDrag ? Theme.accent2 : Theme.dim
                         }
                     }
                     // moons: every app this mission holds
@@ -266,9 +266,9 @@ Scope {
                     onLitChanged: requestPaint()
                     onPaint: { const g = getContext("2d"); g.reset(); g.strokeStyle = Theme.accent; g.globalAlpha = lit ? 0.9 : 0.45; g.setLineDash([3, 4]); g.beginPath(); g.arc(24, 24, lit ? 21 : 14, 0, Math.PI * 2); g.stroke() }
                 }
-                Text { anchors.centerIn: parent; text: "+"; font.family: Theme.ui; font.pixelSize: 18; color: Theme.accent }
+                Text { anchors.centerIn: parent; text: "+"; font.family: Theme.ui; font.pixelSize: Theme.font(18); color: Theme.accent }
                 MouseArea { id: pick; anchors.centerIn: parent; width: 56; height: 56; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { sky.sel = sky.stars.length; sky.creating=true; nameField.focusIt() } }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 30; text: "A NEW STAR"; font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.5; color: Theme.accent }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 30; text: "A NEW STAR"; font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 1.5; color: Theme.accent }
             }
 
             // ---- atmosphere: four instruments around the light ----------------------------------
@@ -317,13 +317,13 @@ Scope {
                             }
                         }
                     }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: parent.wifi ? "Wi-Fi" : "Bluetooth"; font.family: Theme.display; font.pixelSize: 20; color: Theme.ink }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: parent.wifi ? "Wi-Fi" : "Bluetooth"; font.family: Theme.display; font.pixelSize: Theme.font(20); color: Theme.ink }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter; width: 230; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                         text: SystemState.testing ? "Preview · hardware untouched"
                             : parent.wifi ? (SystemState.wifiEnabled ? SystemState.connection : "Off · click the signal to turn on")
                             : !SystemState.adapter ? "No Bluetooth adapter" : SystemState.adapter.enabled ? (SystemState.paired.filter(d => d.connected).map(d => d.name).join(" · ") || "On · nothing connected") : "Off · click the signal to turn on"
-                        font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft
+                        font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.soft
                     }
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter; spacing: 14
@@ -368,10 +368,10 @@ Scope {
                                 g.beginPath(); g.ellipse(52 + Math.cos(k) * 44 - 5, 52 + Math.sin(k) * 44 - 5, 10, 10); g.fill()
                             }
                         }
-                        Text { anchors.centerIn: parent; text: parent.parent.sound && Now.muted ? "muted" : Math.round(parent.parent.value * 100) + "%"; font.family: Theme.display; font.pixelSize: parent.parent.sound && Now.muted ? 15 : 22; color: Theme.ink }
+                        Text { anchors.centerIn: parent; text: parent.parent.sound && Now.muted ? "muted" : Math.round(parent.parent.value * 100) + "%"; font.family: Theme.display; font.pixelSize: Theme.font(parent.parent.sound && Now.muted ? 15 : 22); color: Theme.ink }
                     }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: parent.sound ? "Sound" : "Light"; font.family: Theme.display; font.pixelSize: 20; color: Theme.ink }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: SystemState.testing ? "Preview · hardware untouched" : "Drag around the dial, or scroll"; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: parent.sound ? "Sound" : "Light"; font.family: Theme.display; font.pixelSize: Theme.font(20); color: Theme.ink }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: SystemState.testing ? "Preview · hardware untouched" : "Drag around the dial, or scroll"; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.soft }
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter; spacing: 14
                         Link { visible: parent.parent.sound; text: Now.muted ? "Unmute" : "Mute"; onClicked: if (!SystemState.testing) Now.toggleMute() }
@@ -383,14 +383,14 @@ Scope {
             // ---- header and lens switch ---------------------------------------------------------
             Column {
                 x: 48; y: 40; spacing: 10; opacity: win.t
-                Text { text: sky.mode === "missions" ? "T H E   C H A R T" : sky.mode === "windows" ? "I N   O R B I T" : sky.mode==="apps" ? "T O O L S" : "A T M O S P H E R E"; font.family: Theme.mono; font.pixelSize: 11; color: Theme.accent }
-                Text { text: sky.mode === "missions" ? "Your sky, up close." : sky.mode === "windows" ? "What's in orbit." : sky.mode==="apps" ? "Tools for exploration." : "Signals & atmosphere."; font.family: Theme.display; font.pixelSize: 38; color: Theme.ink }
+                Text { text: sky.mode === "missions" ? "T H E   C H A R T" : sky.mode === "windows" ? "I N   O R B I T" : sky.mode==="apps" ? "T O O L S" : "A T M O S P H E R E"; font.family: Theme.mono; font.pixelSize: Theme.font(11); color: Theme.accent }
+                Text { text: sky.mode === "missions" ? "Your sky, up close." : sky.mode === "windows" ? "What's in orbit." : sky.mode==="apps" ? "Tools for exploration." : "Signals & atmosphere."; font.family: Theme.display; font.pixelSize: Theme.font(38); color: Theme.ink }
                 Text {
                     width: win.width - 96; wrapMode: Text.WordWrap
                     text: sky.mode === "missions" ? "Each star is a mission. Click to inspect, double-click to travel, or name the empty one to begin."
                         : sky.mode === "windows" ? "Every open app circles its mission. Click one to return; drag it to another star to move it."
                         : sky.mode==="apps" ? "Find an application by name or capability." : "What connects you to the world, gathered around the light."
-                    font.family: Theme.ui; font.pixelSize: 13; color: Theme.dim
+                    font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.dim
                 }
             }
             Row {
@@ -404,7 +404,7 @@ Scope {
                         width: lensText.implicitWidth; height: 40; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: if (!on) { sky.show(modelData[0]); sky.shell.sound("select") }
                         Accessible.role: Accessible.Button; Accessible.name: modelData[1]
-                        Text { id: lensText; anchors.verticalCenter: parent.verticalCenter; text: "✦  " + lens.modelData[1]; font.family: Theme.ui; font.pixelSize: 14; color: lens.on ? Theme.ink : lens.containsMouse ? Theme.soft : Theme.dim }
+                        Text { id: lensText; anchors.verticalCenter: parent.verticalCenter; text: "✦  " + lens.modelData[1]; font.family: Theme.ui; font.pixelSize: Theme.font(14); color: lens.on ? Theme.ink : lens.containsMouse ? Theme.soft : Theme.dim }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1.5; color: Theme.accent2; opacity: lens.on ? 1 : 0; Behavior on opacity { NumberAnimation { duration: Theme.fast } } }
                     }
                 }
@@ -434,19 +434,19 @@ Scope {
                     id: newCol
                     width: parent.width; spacing: 16
                     visible: sky.mode === "missions" && !reading.star
-                    Text { text: "A NEW STAR"; color: Theme.accent2; font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 2 }
-                    Text { width: parent.width; text: "Name what you're becoming."; color: Theme.ink; font.family: Theme.display; font.pixelSize: win.compact ? 24 : 32; wrapMode: Text.WordWrap }
+                    Text { text: "A NEW STAR"; color: Theme.accent2; font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 2 }
+                    Text { width: parent.width; text: "Name what you're becoming."; color: Theme.ink; font.family: Theme.display; font.pixelSize: Theme.font(win.compact ? 24 : 32); wrapMode: Text.WordWrap }
                     Field { id: nameField; width: parent.width; hint: "Name it…"; big: true; onAccepted: win.create(); onEdited: sky.error = "" }
                     Field { id: goalField; width: parent.width; hint: "What is it for? (optional)"; onAccepted: win.create() }
                     ActionButton { id: lightIt; text: "Light it"; primary: true; onClicked: win.create() }
-                    Text { width: parent.width; visible: !!sky.error; text: sky.error; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: 12; color: Theme.neg }
+                    Text { width: parent.width; visible: !!sky.error; text: sky.error; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.neg }
                 }
                 Column {     // orbits: the app under the pointer, or the whole field
                     id: orbitCol
                     width: parent.width; spacing: 14
                     visible: sky.mode === "windows"
                     readonly property var w: sky.focusWin
-                    Text { text: !parent.w ? "ORBITS" : sky.hidden(parent.w) ? "RESTING" : parent.w.activated ? "IN FOCUS" : "IN ORBIT"; color: Theme.accent2; font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 2 }
+                    Text { text: !parent.w ? "ORBITS" : sky.hidden(parent.w) ? "RESTING" : parent.w.activated ? "IN FOCUS" : "IN ORBIT"; color: Theme.accent2; font.family: Theme.mono; font.pixelSize: Theme.font(10); font.letterSpacing: 2 }
                     Rectangle {
                         visible: !!parent.w; width: parent.width; height: width * 0.6; radius: 12; color: Theme.view; clip: true
                         border.width: 1; border.color: Theme.a(Theme.accent, 0.3)
@@ -458,19 +458,19 @@ Scope {
                         }
                         IconImage { anchors.centerIn: parent; implicitSize: 48; visible: !shot.hasContent && !!sky.focusWin; source: sky.focusWin ? Apps.iconFor(sky.appId(sky.focusWin)) : "" }
                     }
-                    Text { visible: !!parent.w; width: parent.width; text: parent.w ? parent.w.title || "Untitled app" : ""; elide: Text.ElideRight; font.family: Theme.display; font.pixelSize: 20; color: Theme.ink }
-                    Text { visible: !!parent.w; text: parent.w ? (sky.hidden(parent.w) ? "Resting, away from " : "Circling ") + Missions.label(parent.w.workspace && !sky.hidden(parent.w) ? parent.w.workspace : sky.stars.find(s => Missions.selector(s) === WindowMode.minimized[Missions.address(parent.w)])) : ""; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
+                    Text { visible: !!parent.w; width: parent.width; text: parent.w ? parent.w.title || "Untitled app" : ""; elide: Text.ElideRight; font.family: Theme.display; font.pixelSize: Theme.font(20); color: Theme.ink }
+                    Text { visible: !!parent.w; text: parent.w ? (sky.hidden(parent.w) ? "Resting, away from " : "Circling ") + Missions.label(parent.w.workspace && !sky.hidden(parent.w) ? parent.w.workspace : sky.stars.find(s => Missions.selector(s) === WindowMode.minimized[Missions.address(parent.w)])) : ""; font.family: Theme.ui; font.pixelSize: Theme.font(12); color: Theme.soft }
                     Row {
                         visible: !!parent.w; spacing: 8
                         ActionButton { text: parent.parent.w && sky.hidden(parent.parent.w) ? "Bring it back" : "Return to it"; primary: true; onClicked: sky.enter(parent.parent.w) }
                         ActionButton { visible: !!parent.parent.w && !sky.hidden(parent.parent.w); text: "Rest"; onClicked: WindowMode.minimize(parent.parent.w) }
                         ActionButton { text: "Close"; onClicked: { Hyprland.dispatch("closewindow " + Missions.address(parent.parent.w)); sky.focusWin = null } }
                     }
-                    Text { visible: !parent.w; width: parent.width; wrapMode: Text.WordWrap; text: sky.orbiting.length ? sky.orbiting.length + (sky.orbiting.length === 1 ? " app" : " apps") + " in orbit across your sky." : "Nothing in orbit yet."; font.family: Theme.display; font.pixelSize: 26; color: Theme.ink }
-                    Text { visible: !parent.w; width: parent.width; wrapMode: Text.WordWrap; text: sky.orbiting.length ? "Hover an app to see it live. Faint ones are resting; click to bring them back." : "Open an app and it will circle the star you're on."; font.family: Theme.ui; font.pixelSize: 13; color: Theme.soft }
+                    Text { visible: !parent.w; width: parent.width; wrapMode: Text.WordWrap; text: sky.orbiting.length ? sky.orbiting.length + (sky.orbiting.length === 1 ? " app" : " apps") + " in orbit across your sky." : "Nothing in orbit yet."; font.family: Theme.display; font.pixelSize: Theme.font(26); color: Theme.ink }
+                    Text { visible: !parent.w; width: parent.width; wrapMode: Text.WordWrap; text: sky.orbiting.length ? "Hover an app to see it live. Faint ones are resting; click to bring them back." : "Open an app and it will circle the star you're on."; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.soft }
                     ActionButton { visible: !parent.w && !sky.orbiting.length; text: "Open an app"; primary: true; onClicked: { sky.hide(); sky.shell.openApps() } }
                     Rectangle { visible: !parent.w; width: parent.width; height: 1; color: Theme.a(Theme.line, 0.22) }
-                    Text { visible: !parent.w; text: "HOW " + Missions.currentName.toUpperCase() + " HOLDS ITS APPS"; font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.5; color: Theme.dim }
+                    Text { visible: !parent.w; text: "HOW " + Missions.currentName.toUpperCase() + " HOLDS ITS APPS"; font.family: Theme.mono; font.pixelSize: Theme.font(9); font.letterSpacing: 1.5; color: Theme.dim }
                     Row {
                         visible: !parent.w; spacing: 8
                         ActionButton { text: "Tiles"; primary: WindowMode.style === "tiles"; onClicked: WindowMode.choose("tiles") }
@@ -482,7 +482,7 @@ Scope {
             Row {        // narrow screens: the star in the light, as one line
                 visible: win.compact && sky.mode !== "controls" && !reading.needed
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 30; spacing: 14
-                Text { anchors.verticalCenter: parent.verticalCenter; text: sky.mode === "windows" ? (sky.orbiting.length + " in orbit") : Missions.label(reading.star); font.family: Theme.display; font.pixelSize: 20; color: Theme.ink }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: sky.mode === "windows" ? (sky.orbiting.length + " in orbit") : Missions.label(reading.star); font.family: Theme.display; font.pixelSize: Theme.font(20); color: Theme.ink }
                 ActionButton { visible: sky.mode === "missions"; text: reading.star === Missions.current ? "Stay here" : "Travel here"; primary: true; onClicked: sky.travel(reading.star) }
                 ActionButton { visible: sky.mode === "missions"; text: "See its orbit"; onClicked: sky.show("windows") }
                 ActionButton { visible: sky.mode === "windows"; text: WindowMode.style === "free" ? "Free windows" : "Tiles"; onClicked: WindowMode.choose(WindowMode.style === "free" ? "tiles" : "free") }
@@ -507,7 +507,7 @@ Scope {
                     Link { text: "Log out"; onClicked: sky.confirm = "logout" }
                     Link { text: "Restart"; onClicked: sky.confirm = "reboot" }
                     Link { text: "Shut down"; onClicked: sky.confirm = "poweroff" }
-                    Text { text: "·"; color: Theme.faint; font.pixelSize: 13 }
+                    Text { text: "·"; color: Theme.faint; font.pixelSize: Theme.font(13) }
                     Link { text: "Clipboard"; onClicked: sky.shell.openDeskTools("clipboard") }
                     Link { text: "Screenshot"; onClicked: sky.shell.openDeskTools("capture") }
                     Link { text: "Change realm"; onClicked: sky.shell.openPicker() }
@@ -515,7 +515,7 @@ Scope {
                 }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter; spacing: 12; visible: !!sky.confirm
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: sky.confirm === "sleep" ? "Lock and let the computer sleep?" : "Save your work first. Open apps will close."; font.family: Theme.ui; font.pixelSize: 13; color: Theme.neu }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: sky.confirm === "sleep" ? "Lock and let the computer sleep?" : "Save your work first. Open apps will close."; font.family: Theme.ui; font.pixelSize: Theme.font(13); color: Theme.neu }
                     ActionButton { text: "Cancel"; onClicked: sky.confirm = "" }
                     ActionButton {
                         text: "Continue"; primary: true
@@ -574,7 +574,7 @@ Scope {
             Row {
                 visible:["missions","windows"].includes(sky.mode) && sky.pageCount>1;x:48;y:win.height-52;spacing:12
                 ActionButton {id:previousStars;text:"Previous stars";enabled:sky.chartPage>0;onClicked:sky.pageTo(sky.chartPage-1)}
-                Text {anchors.verticalCenter:parent.verticalCenter;text:"CHART "+(sky.chartPage+1)+" / "+sky.pageCount;font.family:Theme.mono;font.pixelSize:10;color:Theme.dim}
+                Text {anchors.verticalCenter:parent.verticalCenter;text:"CHART "+(sky.chartPage+1)+" / "+sky.pageCount;font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.dim}
                 ActionButton {id:nextStars;text:"Next stars";enabled:sky.chartPage+1<sky.pageCount;onClicked:sky.pageTo(sky.chartPage+1)}
             }
             Shortcut {sequence:"Escape";onActivated:sky.confirm ? sky.confirm="" : sky.hide()}
@@ -604,7 +604,7 @@ Scope {
         TextInput {
             id: input
             anchors.fill: parent; verticalAlignment: TextInput.AlignVCenter; clip: true; activeFocusOnPress: true
-            font.family: field.big ? Theme.display : Theme.ui; font.pixelSize: field.big ? 24 : 14; color: Theme.ink
+            font.family: field.big ? Theme.display : Theme.ui; font.pixelSize: Theme.font(field.big ? 24 : 14); color: Theme.ink
             selectByMouse: true
             onAccepted: field.accepted()
             onTextEdited: field.edited()

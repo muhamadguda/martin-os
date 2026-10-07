@@ -4,6 +4,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "services"
 
 Singleton {
     id: th
@@ -54,9 +55,14 @@ Singleton {
     readonly property bool upper: t.type ? t.type.labelCase === "upper" : false
     readonly property string glyphs: "JetBrainsMono Nerd Font"
 
-    readonly property int fast: t.motion ? t.motion.fast : 140
-    readonly property int base: t.motion ? t.motion.base : 220
-    readonly property int slow: t.motion ? t.motion.slow : 380
+    readonly property bool reducedMotion:UiPreferences.reducedMotion
+    readonly property real textScale:UiPreferences.textScale
+    function font(size){return Math.round(size*textScale)}
+    function motion(milliseconds){return reducedMotion ? 0 : milliseconds}
+    function timing(key,fallback){const value=t.motion ? t.motion[key] : undefined;return motion(typeof value==="number" && value>=0 ? value : fallback)}
+    readonly property int fast:timing("fast",140)
+    readonly property int base:timing("base",220)
+    readonly property int slow:timing("slow",380)
 
     function a(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
     function label(s) { return upper ? String(s).toUpperCase() : s }

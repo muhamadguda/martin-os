@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Wayland
 import ".."
@@ -50,8 +51,8 @@ Scope {
                 Row {
                     id:heading;width:parent.width;spacing:24
                     Column {width:parent.width-back.width-24;spacing:12
-                        Text {text:"T I D E";color:Theme.accent;font.family:Theme.ui;font.pixelSize:10;font.letterSpacing:4}
-                        Text {text:tide.mode==="missions" ? "Make room for what matters." : tide.mode==="windows" ? "Pick up your work." : tide.mode==="apps" ? "What you need, within reach." : "Settle into your space.";color:Theme.ink;font.family:Theme.display;font.pixelSize:window.width<900 ? 30 : 42;font.weight:Font.Light;width:parent.width;wrapMode:Text.WordWrap}
+                        Text {text:"T I D E";color:Theme.accent;font.family:Theme.ui;font.pixelSize:Theme.font(10);font.letterSpacing:4}
+                        Text {text:tide.mode==="missions" ? "Make room for what matters." : tide.mode==="windows" ? "Pick up your work." : tide.mode==="apps" ? "What you need, within reach." : "Settle into your space.";color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(window.width<900 ? 30 : 42);font.weight:Font.Light;width:parent.width;wrapMode:Text.WordWrap}
                     }
                     ActionButton {id:back;text:"Return";onClicked:tide.hide()}
                 }
@@ -59,7 +60,7 @@ Scope {
                     id:tabs;y:heading.height+20;spacing:28
                     Repeater {model:[["missions","Intentions"],["windows","Windows"],["apps","Applications"],["controls","Connections"]]
                         Column {required property var modelData;spacing:9
-                            DetailLink {text:parent.modelData[1];baseColor:tide.mode===parent.modelData[0] ? Theme.accent : Theme.dim;font.pixelSize:14;onClicked:tide.show(parent.modelData[0])}
+                            DetailLink {text:parent.modelData[1];baseColor:tide.mode===parent.modelData[0] ? Theme.accent : Theme.dim;font.pixelSize:Theme.font(14);onClicked:tide.show(parent.modelData[0])}
                             Rectangle {width:parent.width;height:1;color:tide.mode===parent.modelData[0] ? Theme.accent : "transparent"}
                         }
                     }
@@ -74,7 +75,8 @@ Scope {
             }
             Component {id:windowsPage;WindowBody {world:tide.windowState;embedded:true}}
             Component {id:appsPage;AppLibrary {shell:tide.shell;onOpened:tide.hide()}}
-            Component {id:controlsPage;Flickable {contentHeight:controls.implicitHeight+power.implicitHeight+36;clip:true;boundsBehavior:Flickable.StopAtBounds
+            Component {id:controlsPage;Flickable {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}contentHeight:controls.implicitHeight+power.implicitHeight+36;clip:true;boundsBehavior:Flickable.StopAtBounds
                 Column {width:Math.min(1000,parent.width);anchors.horizontalCenter:parent.horizontalCenter;spacing:24
                     ControlsBody {id:controls;width:parent.width}
                     PowerActions {id:power;width:parent.width;shell:tide.shell;host:tide}
@@ -92,12 +94,13 @@ Scope {
                     Keys.onReturnPressed:if(!tide.creating)tide.travel(tide.selected)
                     Column {
                         id:rail;width:Math.min(360,missions.width*.4);height:parent.height;spacing:16
-                        Text {text:"A PLACE FOR EACH INTENTION";font.family:Theme.ui;font.pixelSize:10;font.letterSpacing:1.5;color:Theme.dim}
+                        Text {text:"A PLACE FOR EACH INTENTION";font.family:Theme.ui;font.pixelSize:Theme.font(10);font.letterSpacing:1.5;color:Theme.dim}
                         Rectangle {width:parent.width;height:40;radius:8;color:Theme.a(Theme.surface,.7);border.width:1;border.color:search.activeFocus ? Theme.accent : Theme.a(Theme.line,.14)
-                            TextInput {id:search;anchors.fill:parent;anchors.margins:10;font.family:Theme.ui;font.pixelSize:13;color:Theme.ink;clip:true;onTextEdited:tide.query=text;Accessible.name:"Find a mission"}
-                            Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Find an intention…";font.family:Theme.ui;font.pixelSize:13;color:Theme.dim}
+                            TextInput {id:search;anchors.fill:parent;anchors.margins:10;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink;clip:true;onTextEdited:tide.query=text;Accessible.name:"Find a mission"}
+                            Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Find an intention…";font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim}
                         }
                         ListView {
+                Controls.ScrollBar.vertical:SurfaceScrollBar {}
                             id:list;width:parent.width;height:Math.max(40,rail.height-y-begin.height-24);clip:true;spacing:8;model:tide.places;currentIndex:missions.selectedIndex
                             onCurrentIndexChanged:positionViewAtIndex(currentIndex,ListView.Contain)
                             delegate:Rectangle {
@@ -106,14 +109,14 @@ Scope {
                                 width:list.width;height:96;radius:12;color:chosen ? Theme.a(Theme.accent,.08) : "transparent"
                                 Rectangle {x:0;y:18;width:2;height:parent.height-36;radius:1;color:Theme.accent;visible:mission.chosen}
                                 Column {x:18;y:14;width:parent.width-36;spacing:7
-                                    Text {width:parent.width;text:Missions.label(mission.modelData);font.family:Theme.display;font.pixelSize:23;color:mission.chosen ? Theme.ink : Theme.soft;elide:Text.ElideRight}
-                                    Text {width:parent.width;text:Missions.goalOf(mission.modelData) || (Missions.label(mission.modelData)===Missions.currentName ? "You are here." : "Room to begin.");font.family:Theme.ui;font.pixelSize:12;color:Theme.dim;elide:Text.ElideRight}
-                                    Text {text:Missions.windowsOf(mission.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:10;color:Theme.dim}
+                                    Text {width:parent.width;text:Missions.label(mission.modelData);font.family:Theme.display;font.pixelSize:Theme.font(23);color:mission.chosen ? Theme.ink : Theme.soft;elide:Text.ElideRight}
+                                    Text {width:parent.width;text:Missions.goalOf(mission.modelData) || (Missions.label(mission.modelData)===Missions.currentName ? "You are here." : "Room to begin.");font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.dim;elide:Text.ElideRight}
+                                    Text {text:Missions.windowsOf(mission.modelData).length+" open windows";font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim}
                                 }
                                 MouseArea {anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:missions.choose(mission.index);onDoubleClicked:tide.travel(mission.modelData)}
                                 Accessible.role:Accessible.Button;Accessible.name:Missions.label(modelData);Accessible.onPressAction:missions.choose(index)
                             }
-                            Text {anchors.centerIn:parent;visible:!list.count;text:"No intentions match.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:13}
+                            Text {anchors.centerIn:parent;visible:!list.count;text:"No intentions match.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
                         }
                         ActionButton {id:begin;text:"+ A new intention";primary:tide.creating;onClicked: {tide.creating=true;tide.error=""}}
                     }
