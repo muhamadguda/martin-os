@@ -218,6 +218,7 @@ PanelWindow {
         // ---------------- intent: results above the line ----------------
         Brief {
             id: brief
+            intentModel:sharedIntent
             visible: win.intent && !win.q
             opacity: visible ? 1 : 0
             anchors.left: parent.left; anchors.right: parent.right

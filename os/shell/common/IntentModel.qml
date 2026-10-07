@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import "../services"
 import "../services/SearchRank.js" as Rank
+import "../services/IntentContext.js" as Context
 
 Item {
     visible: false
@@ -22,7 +23,7 @@ Item {
         if (!(event.modifiers & Qt.AltModifier) || event.key<Qt.Key_1 || event.key>Qt.Key_5 || !q) return false
         category=["all","apps","missions","commands","ask"][event.key-Qt.Key_1];event.accepted=true;return true
     }
-    function snapshot() { return {open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,effect:effect(item)}))} }
+    function snapshot() { return {open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,source:item.contextSource || "",request:item.request || "",jobId:item.jobId || "",effect:effect(item)}))} }
     property var shell
     property string text: ""
     property string message: ""
@@ -72,6 +73,7 @@ Item {
     }
     function effect(item) {
         if (!item) return ""
+        if (item.contextSource) return item.sub
         if (item.kind === "app") return "Launch app"
         if (item.kind === "ask") return "Ask " + Brain.name + " · " + (Brain.online ? "agent request" : "reconnecting")
         if (item.kind === "mission") return "Go to mission · keep your apps open"
@@ -103,7 +105,11 @@ Item {
         { kind: "cmd", title: "Bluetooth", sub:"Pair and connect devices", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Voice & transcript", aliases:["edit transcript","voice","spoken request"], sub:"Listen, interrupt, or edit your spoken request", run:()=>im.shell.openVoice() }]
-    readonly property var paths: [commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]
+    readonly property var paths: Context.build({missionName:Missions.currentName,goal:Missions.goalOf(Missions.current),windowCount:Missions.windowsOf(Missions.current).length,jobs:Brain.recentJobs},[commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]).map(item=>{
+        if (item.route === "windows") item.run=()=>im.shell.openWindows("mission")
+        if (item.route === "decision" || item.route === "result") item.run=()=>im.shell.openWork(item.jobId)
+        return item
+    })
     readonly property var items: category==="all" ? matches : matches.filter(item=>bucket(item)===category)
     readonly property var matches: {
         const out = []
@@ -112,6 +118,7 @@ Item {
         const apps = Apps.search(q.replace(/^(please )?(open|launch|start)\s+/i,""))
         const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)
         const cmds = commands.filter(c => Rank.score(q,[c.title].concat(c.aliases || []),c.sub)>0).map(c=>Object.assign({},c,{commandId:({Lock:"system.lock",Sleep:"system.suspend",Logout:"system.logout"})[c.title] || "native:"+Rank.normalize(c.title)}))
+        paths.filter(item=>item.contextSource && Rank.score(q,[item.title],item.sub)>0).forEach(item=>cmds.push(item))
         Commands.search(q).forEach(row=> { cmds.push({kind:"cmd",title:row.title,sub:row.sub,confirmation:row.confirmation,catalogRow:row,glyph:"\u{F0493}",run:()=>im.shell.runCatalog(row)}) })
         const ask = { kind: "ask", title: q, sub: "Ask " + Brain.name + (Brain.online ? "" : " (resting)"), glyph: "\u{F0B79}" }
         const lead = !apps.length && !ms.length && !cmds.length
@@ -129,6 +136,7 @@ Item {
         if (!it) return false
         if (busy) { message = "This action is still starting."; return false }
         failed = false; offlineRequest=false; message = ""; closeAfter.stop()
+        if (it.requiresOnline && !Brain.online) { failed=true;message="Martin is reconnecting. Your saved result remains available when he returns.";return false }
         pendingText = text
         pendingCategory = category
         if (it.kind === "app") {
@@ -141,7 +149,7 @@ Item {
         }
         if (it.kind === "ask") {
             if (!Brain.online) { failed=true;offlineRequest=true;message="Martin is reconnecting. This request has not been sent.";return false }
-            shell.sound("ask"); Brain.ask(it.title)
+            shell.sound("ask"); Brain.ask(it.request || it.title)
         } else if (it.kind === "mission") { shell.sound("focus"); Missions.go(it.ws) }
         else if (it.kind === "begin") {
             if (Missions.list.some(place => Missions.label(place).toLowerCase() === q.toLowerCase())) { failed=true;message="That mission already exists. Choose it to return to your work.";return false }

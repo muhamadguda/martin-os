@@ -11,25 +11,33 @@ import "../services"
 Column {
     id: br
     property var shell
+    required property var intentModel
     signal done()
     signal ask(string text)
     spacing: 18
-    IntentModel { id: paths; shell: br.shell }
+    IntentFeedback { width:br.width; visible:!!br.intentModel.message; intentModel:br.intentModel }
     Flow {
         width: br.width; spacing: 12
         Repeater {
-            model: paths.paths
+            model: br.intentModel.paths
             MouseArea {
                 id: path
                 required property var modelData
                 width: pathLabel.implicitWidth; height: 34
                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                Accessible.role: Accessible.Button; Accessible.name: modelData.title
-                Accessible.onPressAction: { br.done(); paths.run(path.modelData) }
-                onClicked: { br.done(); paths.run(path.modelData) }
+                Accessible.role: Accessible.Button; Accessible.name: modelData.title+". "+modelData.sub
+                Accessible.onPressAction: { if (br.intentModel.run(path.modelData)) br.done() }
+                onClicked: { if (br.intentModel.run(path.modelData)) br.done() }
                 Text { id: pathLabel; anchors.verticalCenter: parent.verticalCenter; text: path.modelData.title; font.family: Theme.ui; font.pixelSize: 13; color: Theme.accent; font.underline: path.containsMouse }
             }
         }
+    }
+    Text {
+        width:br.width; visible:!!text
+        text:br.intentModel.paths.filter(item=>item.contextSource && item.contextSource!=="current mission").map(item=>item.sub).join(" · ")
+        wrapMode:Text.WordWrap;maximumLineCount:2;elide:Text.ElideRight
+        font.family:Theme.ui;font.pixelSize:11;color:Theme.dim
+        Accessible.role:Accessible.StaticText
     }
     // stagger in
     property real t: 0

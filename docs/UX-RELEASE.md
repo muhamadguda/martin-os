@@ -15,7 +15,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 6 | Voice states and editable transcript | Complete: actual UI/message flows verified across all 7 realms |
 | 7 | Search ranking, aliases and deduplication | Complete: pure ranking and seven-realm real-index overlap verified |
 | 8 | Search categories | Complete: keyboard/pointer filtering verified in all 7 realms at both sizes |
-| 9 | Explicit contextual suggestions | Pending |
+| 9 | Explicit contextual suggestions | Complete: goal, decision and saved-result flows verified in all 7 realms at both sizes |
 | 10 | Mission window arrangement and working continuity | Pending |
 | 11 | Window switching previews and keyboard behavior | Pending |
 | 12 | Notifications, grouping, actions and history | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–8 are complete. Next: explicit contextual suggestions (item 9).
+Items 1–9 are complete. Next: mission window arrangement and working continuity (item 10).
 
 ## Agent activity (item 2)
 
@@ -174,3 +174,17 @@ empty feedback, reopening, ranking and saved-mission identity at 1280×720 and 1
 Halo, Monolith, Solace and Atlas screenshots were inspected. Button tap handlers explicitly
 grab their input so background dismissal handlers cannot consume filter clicks. All seven
 native mission/app/control/close-preservation flows pass after this input change.
+
+## Contextual suggestions (item 9)
+
+The six native directions use explicit sources: current mission/window count, the declared
+mission goal, an actual pending decision, or a completed job with a saved artifact. Pending
+decisions take priority over results. Selecting either opens the exact recorded job in the
+work surface. Goal suggestions quote the goal and ask for one next step without execution;
+nothing is submitted merely by opening search. Source descriptions remain visible, and
+these directions are searchable alongside the original routes. Offline requests stay open.
+
+Pure construction tests and real keyboard/isolated WebSocket tests pass across all seven
+realms at 1536×864 and 1280×720. Rendered Halo, Atlas and Observatory were inspected;
+Halo explicitly shows the goal source above the brief. Tests use disposable jobs and do
+not submit requests to the user's live agent.

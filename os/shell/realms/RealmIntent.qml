@@ -72,7 +72,7 @@ Scope {
                 }
             }
             IntentCategories {windowNamespace:"martin-realm-intent";id:categories;visible:!!intent.q;intentModel:intent;x:question.x;y:question.y+question.height+8;width:question.width}
-            IntentFeedback { id:feedback; visible:!!intent.q || !!intent.message; x:question.x; y:categories.y+(categories.visible ? categories.implicitHeight+8 : 0); width:question.width; intentModel:intent; selectedItem:intent.items[window.selected] || null }
+            IntentFeedback { id:feedback; visible:!!intent.q || (!!intent.message && (window.atlas || window.tide)); x:question.x; y:categories.y+(categories.visible ? categories.implicitHeight+8 : 0); width:question.width; intentModel:intent; selectedItem:intent.items[window.selected] || null }
             ListView {
                 id:search
                 visible:!!intent.q
@@ -85,7 +85,7 @@ Scope {
             // Atlas keeps the map visible beyond its route drawer.
             Column {
                 visible:window.atlas && !intent.q
-                x:48;y:242;width:Math.min(368,window.width*0.38);spacing:12
+                x:48;y:intent.message ? 260 : 242;width:Math.min(368,window.width*0.38);spacing:intent.message ? 8 : 12
                 Repeater {
                     model:intent.paths
                     Direction { required property var modelData; required property int index; width:parent.width; item:modelData; number:String(index+1).padStart(2,"0"); selected:index===window.selected; onHovered:window.selected=index; onChosen: {if(intent.run(item))portal.open=false} }
@@ -107,7 +107,7 @@ Scope {
                         Rectangle { width:parent.width;height:1;color:Theme.a(Theme.accent,way.index===window.selected ? 0.8 : 0.20) }
                         Text { y:15;width:parent.width;text:way.modelData.title;font.family:Theme.display;font.pixelSize:21;color:way.index===window.selected ? Theme.accent : Theme.ink;elide:Text.ElideRight }
                         Text { y:47;width:parent.width;text:way.modelData.sub;font.family:Theme.ui;font.pixelSize:11;color:Theme.dim;elide:Text.ElideRight }
-                        Accessible.role:Accessible.Button;Accessible.name:modelData.title
+                        Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+modelData.sub
                         Accessible.onPressAction: {if(intent.run(way.modelData))portal.open=false}
                     }
                 }
@@ -147,8 +147,8 @@ Scope {
                         onContainsMouseChanged:if(containsMouse)window.selected=index
                         onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { x:parent.width/2-5;y:9;width:10;height:10;radius:5;color:star.index===window.selected ? Theme.accent2 : Theme.accent }
-                        Text { y:34;width:parent.width;text:star.modelData.title;horizontalAlignment:Text.AlignHCenter;font.family:Theme.ui;font.pixelSize:13;color:star.index===window.selected ? Theme.accent2 : Theme.ink }
-                        Accessible.role:Accessible.Button;Accessible.name:modelData.title
+                        Text { y:34;width:parent.width;text:star.modelData.title;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:13;color:star.index===window.selected ? Theme.accent2 : Theme.ink }
+                        Accessible.role:Accessible.Button;Accessible.name:modelData.title+". "+modelData.sub
                         Accessible.onPressAction: {if(intent.run(star.modelData))portal.open=false}
                     }
                 }
@@ -156,6 +156,7 @@ Scope {
             Column {
                 visible:orbit.visible
                 x:window.width*0.74;y:window.height*0.43;width:window.width*0.20;spacing:14
+                IntentFeedback { width:parent.width;visible:!!intent.message;intentModel:intent }
                 Text { text:"IN THIS DIRECTION";font.family:Theme.mono;font.pixelSize:9;font.letterSpacing:2;color:Theme.accent2 }
                 Text { width:parent.width;text:intent.paths[window.selected] ? intent.paths[window.selected].title : "";wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:30;color:Theme.ink }
                 Text { width:parent.width;text:intent.paths[window.selected] ? intent.paths[window.selected].sub : "";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.dim }

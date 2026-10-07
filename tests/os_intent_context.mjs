@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('os/shell/services/IntentContext.js','utf8').replace('.pragma library',''),ctx);
+const base=Array.from({length:6},(_,i)=>({title:'Base '+i}));
+const build=data=>ctx.build({missionName:'QA mission',windowCount:3,...data},base);
+assert.equal(build({}).length,6);assert.equal(build({})[4].title,'Base 4');assert.equal(build({})[5].title,'Base 5');
+const goal='Ship "good" work\nwithout rushing';const planned=build({goal})[5];assert.equal(planned.contextSource,'mission goal');assert.ok(planned.request.includes(JSON.stringify(goal)));assert.ok(planned.request.includes('do not execute'));
+assert.equal(build({jobs:[{id:'a',status:'done'}]})[4].title,'Base 4');
+assert.equal(build({jobs:[{id:'a',status:'done',artifact:'file'}]})[4].jobId,'a');
+assert.equal(build({jobs:[{id:'a',status:'done',artifact:'file'},{id:'b',pending:[{id:'p'}]}]})[4].jobId,'b');
+assert.equal(base[1].title,'Base 1');console.log('PASS sourced context, pending priority, result availability, six directions and quoted non-executing plan');
