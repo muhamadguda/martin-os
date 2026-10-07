@@ -51,3 +51,5 @@ ResourcePreview 1.0 ResourcePreview.qml
 CommandParameters 1.0 CommandParameters.qml
 PlanEditor 1.0 PlanEditor.qml
 DelegationSheet 1.0 DelegationSheet.qml
+ArtifactView 1.0 ArtifactView.qml
+ResultsShelf 1.0 ResultsShelf.qml

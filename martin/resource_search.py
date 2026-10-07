@@ -109,7 +109,9 @@ def inspect(value):
     if size>MAX_FILE_BYTES:raise ValueError('This file is too large for the inline preview. Open its source instead.')
     if artifact:
         body='\n\n'.join(str(block.get('text','')) for block in artifact.get('blocks',[]) if isinstance(block,dict))
-        return dict(ok=True,body=body[:50000],artifact=artifact,bytes=size,modified=path.stat().st_mtime)
+        from martin.result_shelf import preview
+        artifact,limited=preview(artifact)
+        return dict(ok=True,body=body[:50000],artifact=artifact,truncated=limited,bytes=size,modified=path.stat().st_mtime)
     suffix=path.suffix.lower()
     if suffix not in {'.md','.txt','.log','.json','.jsonl','.csv','.py','.js','.ts','.tsx','.jsx','.qml','.yaml','.yml','.toml','.ini','.conf','.html','.css','.xml','.sh','.rs','.go','.c','.h','.cpp','.sql'}:
         return dict(ok=True,body=str(value.get('preview','')),bytes=size,modified=path.stat().st_mtime,previewOnly=True)

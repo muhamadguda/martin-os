@@ -96,7 +96,8 @@ def prepare(data: dict) -> dict:
                     it["image"] = _cache_image(it["image"], folder)
     art = {"id": aid, "title": data["title"], "subtitle": data.get("subtitle", ""),
            "created": time.strftime("%Y-%m-%d %H:%M"), "blocks": blocks,
-           "live": bool(data.get("live")), "status": data.get("status", "")}
+           "live": bool(data.get("live")), "status": data.get("status", ""),
+           "mission": str(data.get("mission") or "")[:100], "jobId": str(data.get("jobId") or "")[:100]}
     ROOT.mkdir(parents=True, exist_ok=True)
     (ROOT / f"{aid}.json").write_text(json.dumps(art, indent=2))
     return art

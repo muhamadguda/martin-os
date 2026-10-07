@@ -255,7 +255,10 @@ class Jobs(JobTalk):
         if result.exists():
             try:
                 from martin import artifacts as A
-                art = A.prepare(json.loads(result.read_text()))
+                data = json.loads(result.read_text())
+                data["mission"] = j.mission
+                data["jobId"] = j.id
+                art = A.prepare(data)
                 j.artifact = art["id"] if art else None
             except Exception as e:
                 j.error = f"result unreadable: {e}"[:200]

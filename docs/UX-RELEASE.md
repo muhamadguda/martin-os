@@ -27,7 +27,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 18 | Inline command parameters | Complete: typed volume/brightness/timer review, validation, retained edits and acknowledgements in all 7 realms at both sizes |
 | 19 | Editable agent plans and steering | Complete: private queued revisions, real stream-reported steps and retained-draft steering across all 7 realms at both sizes |
 | 20 | Task delegation boundaries | Complete: scoped worker and all 7 native flows at both sizes |
-| 21 | Mission results shelf | Pending |
+| 21 | Mission results shelf | Complete: offline rich results and explicit mission filing |
 | 22 | Change receipts and supported recovery | Pending |
 | 23 | Inspect, correct, forget and pin memory | Pending |
 | 24 | Saved routines | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–20 are complete. Next: mission results shelf (item 21).
+Items 1–21 are complete. Next: change receipts and recovery (item 22).
 
 ## Agent activity (item 2)
 
@@ -456,3 +456,29 @@ unscoped engine. Installed Claude 2.1.284 help and the
 realms at 1280×720 and 1536×864: scope selection, service choice, retained drafts
 and exactly one explicitly created task persisted with its reviewed metadata.
 Rendered Halo sheet inspected.
+
+## Mission results shelf (item 21)
+
+Every realm opens a local results shelf from search or Agent activity. Current mission,
+All results and Unassigned filters use persisted metadata; older artifacts stay Unassigned
+until explicitly filed. Keep in mission and Unassign use content fingerprints and private
+atomic replacement, preserve every original block and acknowledge only completed writes.
+New job artifacts carry their actual mission and job ID. The shelf reads the newest
+100 saved files in a background process and states that limit.
+
+Saved artifacts render offline in their realm palette with all 21 supported block types,
+text scaling, reduced motion and keyboard scrolling. Old choice cards are display-only;
+reopening a relative timer does not restart it. Preview limits bound block counts, tables,
+charts, text and local image decodes. Remote images are not fetched by preview, including
+Markdown/HTML images; source files retain the complete original. Unsupported blocks and
+large previews explain how to open the source. Open source, reveal, copy and explicit
+agent composition retain their source identity checks.
+
+`result_shelf_check.py` passes real disk identities, private filing, stale-write guards,
+original preservation and preview limits. Existing resource search/actions checks pass.
+`os_results_shelf_check.py` passes actual filing, Unassign, offline structured reading,
+keyboard scroll and Escape in all seven realms at both sizes. The large-display run
+refreshes monitor dimensions per pointer action after a resolution transition.
+`os_result_blocks_check.py` verifies all 21 actual loaded block delegates across every
+realm; a missing-image URL warning found in that sweep was corrected. Halo and Solace
+rendered results were inspected.

@@ -27,7 +27,7 @@ async def main():
                 await key('-k','Return');s=await ready();assert s['detail']['ok'] and body in s['body'],(name,s)
                 assert 0<s['back']['y']<m['height'] and s['reveal']['enabled'],s
                 if kind=='file':assert '<b>remain literal</b>' in s['body']
-                if kind=='output':assert not s['source']['enabled'],'Offline result action promised an agent connection'
+                if kind=='output':assert s['rich'] and s['source']['enabled'],'Saved results must render and open their source offline'
                 run(['grim',str(shots/(name+'-'+category+'.png'))]);await key('-k','Escape');await asyncio.sleep(.2);assert not (await preview())['open']
                 await ipc('intent');await asyncio.sleep(.2);await replace('Aurora');await wait(lambda s:not s['resourceBusy'] and any(x['kind']==kind for x in s['items']))
             # A finished older process cannot publish under the newer query.

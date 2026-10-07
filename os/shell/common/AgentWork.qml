@@ -96,6 +96,7 @@ Scope {
                         model:[["active","Active"],["decisions","Needs you"],["finished","Recent results"],["all","All"]]
                         ActionButton { text:modelData[1]; primary:work.filter===modelData[0] && !work.filesMode; onClicked:{work.filesMode=false;work.filter=modelData[0];work.selectedId="";work.receipt="";Brain.jobActionMessage=""} }
                     }
+                    ActionButton {text:"Results shelf";onClicked:work.shell.openResults()}
                     ActionButton {id:delegateButton;text:"Delegate task";enabled:Brain.online;onClicked:delegation.show()}
                     ActionButton { id:recoveryButton; text:"File recovery"; primary:work.filesMode; enabled:Brain.online; onClicked:work.recovery() }
                 }

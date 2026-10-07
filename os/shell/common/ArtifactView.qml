@@ -1,0 +1,1 @@
+../../../qml/ArtifactView.qml
