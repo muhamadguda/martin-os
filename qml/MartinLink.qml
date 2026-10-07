@@ -16,6 +16,7 @@ Item {
     property var jobs: []
     property var tasks: []               // heartbeat alerts, one Island each (heartbeat.py)
     property var attention: ({ mode: "auto" })   // listening mode: auto | engaged | quiet (attention.py)
+    signal routineResult(var result)
     signal delegationResult(var result)
     signal parameterCommandResult(var result)
     signal jobResult(var result)
@@ -85,6 +86,7 @@ Item {
             var m
             try { m = JSON.parse(message) } catch (e) { return }
             if (m.type === "checkpoint_result") { link.checkpointResult(m); return }
+            if(m.type === "routine_result"){link.routineResult(m);return}
             if(m.type === "delegation_result"){link.delegationResult(m);return}
             if(m.type === "parameter_command_result"){link.parameterCommandResult(m);return}
             if (m.type === "job_result") {

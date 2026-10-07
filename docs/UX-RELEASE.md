@@ -30,7 +30,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 21 | Mission results shelf | Complete: offline rich results and explicit mission filing |
 | 22 | Change receipts and supported recovery | Complete: partial retry, unique copies, gated job checkpoints |
 | 23 | Inspect, correct, forget and pin memory | Complete: real sources, guarded corrections, durable recall policy |
-| 24 | Saved routines | Pending |
+| 24 | Saved routines | Complete |
 | 25 | Supported styling throughout apps and system surfaces | Pending |
 
 ## Current implementation
@@ -539,3 +539,19 @@ correction notes in all seven realms at both sizes. The exchange fixtures use di
 record identities between runs because the exclusion policy correctly survives them.
 The native stale-draft test verifies refusal, retained text, and explicit reload of the
 independent newer source. Halo rendered library inspected.
+
+## Reviewed saved routines (item 24)
+
+Every realm has a native offline editor for up to eight stored actions, ordered steps,
+validated parameters and a mission label. Opening, saving, and selecting a routine
+never executes it. Running checks the saved definition and current catalog action
+versions. Sensitive steps pause for approval; launching an app pauses before the next
+step. Stop prevents future steps. Receipts survive restarts; unconfirmed or interrupted
+effects cannot be automatically replayed. Deleting a definition retains run receipts
+and records a recoverable file checkpoint. Escape retains the unsaved draft.
+
+`routines_check.py` passes actual ordered command effects, approvals, stop, duplicate
+step refusal, catalog change refusal, interruption and parameter validation.
+`os_routines_check.py` passes in all seven realms at compact and larger sizes with
+real pointer/keyboard input, literal parameters, the actual reminder writer, ordered
+commands, approval pauses and durable receipts. Halo approval screen inspected.

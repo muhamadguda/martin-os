@@ -3330,6 +3330,11 @@ class Martin:
                         result=dict(type='delegation_result',ok=True,job=job,text='Task created with '+('Read & report' if spec['policy']=='read_only' else 'Review changes')+' scope.')
                     except (ValueError,OSError) as error:result=dict(type='delegation_result',ok=False,text=str(error))
                     await ws.send(json.dumps(dict(result,requestId=str(cmd.get('requestId','')))))
+                elif c == "routine":
+                    from martin.routines import run_request
+                    try:result=await asyncio.to_thread(run_request,cmd,self)
+                    except (OSError,ValueError,TypeError,KeyError) as error:result=dict(ok=False,text=str(error))
+                    await ws.send(json.dumps(dict(result,type="routine_result",requestId=str(cmd.get("requestId","")))))
                 elif c == "parameter_command":
                     from martin.command_params import execute
                     result = await asyncio.to_thread(execute, str(cmd.get("id", "")), cmd.get("parameters"), self)
