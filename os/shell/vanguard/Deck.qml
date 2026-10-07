@@ -141,7 +141,7 @@ Scope {
         property bool active: false
         function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = IntentDraft.text; im.text=prompt.text; prompt.forceActiveFocus(); prompt.cursorPosition=prompt.text.length; sel = 0 } }
         property int sel: 0
-        Connections { target:im; function onDismissRequested(){cmdBar.active=false} }
+        Connections { target:im; function onDismissRequested(){cmdBar.active=false} function onCategoryChanged(){cmdBar.sel=0} }
         IntentModel { id: im; shell: deck.shell; presenting:cmdBar.active }
         Item {
             id: bar
@@ -200,6 +200,7 @@ Scope {
                     cursorDelegate: Rectangle { width: 8; height: 16; color: deck.amber; visible: prompt.cursorVisible }
                     Text { visible: !prompt.text; text: cmdBar.active ? "DISPATCH, OPEN, OR ASK…" : "SUPER+SPACE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.6; color: Theme.faint }
                     Keys.onPressed: e => {
+                        if(im.handleCategoryKey(e))return
                         if (e.key === Qt.Key_Escape) { cmdBar.focusPrompt(); e.accepted = true }
                         else if (e.key === Qt.Key_Up || e.key === Qt.Key_Tab) { cmdBar.sel = Math.max(0, Math.min(cmdBar.sel + 1, im.items.length - 1)); e.accepted = true }
                         else if (e.key === Qt.Key_Down) { cmdBar.sel = Math.max(0, cmdBar.sel - 1); e.accepted = true }
@@ -209,11 +210,12 @@ Scope {
             }
 
         }
+        IntentCategories {windowNamespace:"martin-command";id:categories;visible:cmdBar.active && !!im.q;intentModel:im;width:Math.min(520,parent.width*0.4);anchors {right:parent.right;rightMargin:8;bottom:bar.top;bottomMargin:6}}
         ListView {
             id: results
             visible: cmdBar.active
             anchors.right: parent.right; anchors.rightMargin: 8
-            anchors.bottom: bar.top; anchors.bottomMargin: 6
+            anchors.bottom: categories.visible ? categories.top : bar.top; anchors.bottomMargin: 6
             width: Math.min(520, parent.width * 0.4)
             spacing: 2
             height: Math.min(contentHeight, 300)

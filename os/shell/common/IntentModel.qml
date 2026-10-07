@@ -9,8 +9,20 @@ Item {
     visible: false
     id: im
     property bool presenting: false
-    onPresentingChanged: if (presenting && shell && Quickshell.env("MARTIN_OS_TEST")==="1") shell.intentTestModel=im
-    function snapshot() { return {open:presenting, text:text, message:message, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,effect:effect(item)}))} }
+    onPresentingChanged: {
+        if (!presenting) category="all"
+        if (presenting && shell && Quickshell.env("MARTIN_OS_TEST")==="1") shell.intentTestModel=im
+    }
+    property string category:"all"
+    property var categoryGeometry:({})
+    readonly property string emptyMessage:q && !items.length ? "No matches here. Choose All or edit your search." : ""
+    onCategoryChanged: if (!busy) {message="";failed=false;closeAfter.stop()}
+    function bucket(item) { return item.kind==="ask" ? "ask" : item.kind==="mission" || item.kind==="begin" ? "missions" : item.kind==="app" || (item.catalogRow && item.catalogRow.type==="app") ? "apps" : "commands" }
+    function handleCategoryKey(event) {
+        if (!(event.modifiers & Qt.AltModifier) || event.key<Qt.Key_1 || event.key>Qt.Key_5 || !q) return false
+        category=["all","apps","missions","commands","ask"][event.key-Qt.Key_1];event.accepted=true;return true
+    }
+    function snapshot() { return {open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,effect:effect(item)}))} }
     property var shell
     property string text: ""
     property string message: ""
@@ -18,19 +30,21 @@ Item {
     property bool offlineRequest: false
     property string pendingRequest: ""
     property string pendingText: ""
+    property string pendingCategory: "all"
     signal dismissRequested()
     property var pendingApp: null
     property string pendingMode: ""
     readonly property bool busy: !!pendingRequest || !!pendingMode
     onTextChanged: {
         if (presenting) IntentDraft.text = text
+        if (!text.trim()) category="all"
         if (!busy) { message = ""; failed = false; offlineRequest=false; closeAfter.stop() }
     }
     Connections {
         target: Commands
         function onCompleted(request, result) {
             if (request !== im.pendingRequest) return
-            const sameInput = im.text === im.pendingText
+            const sameInput = im.text === im.pendingText && im.category === im.pendingCategory
             im.pendingRequest = ""
             im.message = result.text || "No result was received."
             im.failed = !result.ok
@@ -48,7 +62,7 @@ Item {
         function onModeChanged() {
             if (im.pendingMode && Brain.mode === im.pendingMode) {
                 im.pendingMode="";modeDeadline.stop();im.message="Listening mode updated."
-                if (im.presenting && im.text === im.pendingText) closeAfter.restart()
+                if (im.presenting && im.text === im.pendingText && im.category === im.pendingCategory) closeAfter.restart()
             }
         }
         function onOnlineChanged() {
@@ -90,7 +104,8 @@ Item {
         { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Voice & transcript", aliases:["edit transcript","voice","spoken request"], sub:"Listen, interrupt, or edit your spoken request", run:()=>im.shell.openVoice() }]
     readonly property var paths: [commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]
-    readonly property var items: {
+    readonly property var items: category==="all" ? matches : matches.filter(item=>bucket(item)===category)
+    readonly property var matches: {
         const out = []
         if (!q) return paths
         const ql = Rank.query(q)
@@ -115,6 +130,7 @@ Item {
         if (busy) { message = "This action is still starting."; return false }
         failed = false; offlineRequest=false; message = ""; closeAfter.stop()
         pendingText = text
+        pendingCategory = category
         if (it.kind === "app") {
             shell.sound("launch")
             if (Quickshell.env("MARTIN_OS_TEST") === "1") { Apps.launch(it.entry); text = ""; return true }

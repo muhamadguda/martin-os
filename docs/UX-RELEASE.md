@@ -14,7 +14,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 5 | Transitions, navigation, input retention and offline recovery | Complete: drafts and recovery verified in all 7 realms at both sizes |
 | 6 | Voice states and editable transcript | Complete: actual UI/message flows verified across all 7 realms |
 | 7 | Search ranking, aliases and deduplication | Complete: pure ranking and seven-realm real-index overlap verified |
-| 8 | Search categories | Pending |
+| 8 | Search categories | Complete: keyboard/pointer filtering verified in all 7 realms at both sizes |
 | 9 | Explicit contextual suggestions | Pending |
 | 10 | Mission window arrangement and working continuity | Pending |
 | 11 | Window switching previews and keyboard behavior | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–7 are complete. Next: search categories (item 8).
+Items 1–8 are complete. Next: explicit contextual suggestions (item 9).
 
 ## Agent activity (item 2)
 
@@ -156,3 +156,21 @@ polite requests and identity semantics. `tests/os_search_rank_check.py` creates 
 desktop/catalog overlaps and verifies actual search results in every realm, including
 exact-command precedence, alias matching, native app deduplication and separate equal-label
 commands. Both pass. The backend exact → bounded Laya → LLM routing remains unchanged.
+Saved missions use their names when the compositor's placeholder ID is zero, keeping
+multiple inactive saved missions independently reachable. Pure and actual UI regression
+checks cover that case.
+
+## Search categories (item 8)
+
+All, Apps, Missions, Commands and Ask filter the same ranked model in every realm.
+Compact realm-themed chips work with pointer input or Alt+1–5 from the query field.
+Changing a category resets result selection, empty categories explain how to recover,
+and reopening restores All while retaining the draft. App-backed catalog actions count as
+Apps; mission creation stays with Missions. Older completions cannot dismiss a newly
+selected category. Native bottom prompts keep category controls near the input.
+
+The expanded seven-realm search check passes keyboard filtering, actual chip clicks,
+empty feedback, reopening, ranking and saved-mission identity at 1280×720 and 1536×864.
+Halo, Monolith, Solace and Atlas screenshots were inspected. Button tap handlers explicitly
+grab their input so background dismissal handlers cannot consume filter clicks. All seven
+native mission/app/control/close-preservation flows pass after this input change.

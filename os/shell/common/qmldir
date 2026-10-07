@@ -41,3 +41,4 @@ AppLibrary 1.0 AppLibrary.qml
 MissionEditor 1.0 MissionEditor.qml
 AgentWork 1.0 AgentWork.qml
 IntentFeedback 1.0 IntentFeedback.qml
+IntentCategories 1.0 IntentCategories.qml

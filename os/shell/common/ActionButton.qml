@@ -43,5 +43,5 @@ Rectangle {
         id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons:Qt.NoButton
     }
     // Every completed tap is a button action, including the second of a rapid pair.
-    TapHandler {id:tap;enabled:button.enabled;onTapped:button.clicked()}
+    TapHandler {id:tap;enabled:button.enabled;gesturePolicy:TapHandler.ReleaseWithinBounds;onTapped:button.clicked()}
 }

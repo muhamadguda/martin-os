@@ -25,7 +25,7 @@ function identity(item) {
     if (item.kind==="app") return "app:"+appId(item.entry.id)
     if (item.catalogRow && item.catalogRow.id.startsWith("app:")) return "app:"+appId(item.catalogRow.id.slice(4))
     if (item.commandId || item.catalogRow) return "cmd:"+(item.commandId || item.catalogRow.id)
-    if (item.kind==="mission") return "mission:"+item.ws.id
+    if (item.kind==="mission") return "mission:"+(item.ws.id===0 ? item.ws.name : item.ws.id)
     return item.kind+":"+normalize(item.title)
 }
 function order(items,value) {

@@ -18,7 +18,7 @@ Item {
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     IntentModel { id: im; shell: cmd.shell; presenting:cmd.open }
 
-    Connections { target:im; function onDismissRequested(){cmd.open=false} }
+    Connections { target:im; function onDismissRequested(){cmd.open=false} function onCategoryChanged(){cmd.sel=0} }
     Rectangle { x: cmd.rail; width: parent.width - cmd.rail; height: parent.height; color: Theme.bg }
     Column {
         x: cmd.rail + 18; y: 24
@@ -37,6 +37,7 @@ Item {
                 onTextChanged: { im.text = text; cmd.sel = 0; cmd.shell.sound("type") }
                 cursorDelegate: Rectangle { width: 9; height: 18; color: Theme.accent; visible: input.cursorVisible }
                 Keys.onPressed: e => {
+                    if(im.handleCategoryKey(e))return
                     if (e.key === Qt.Key_Escape) { cmd.toggle(); e.accepted = true }
                     else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { cmd.sel = Math.max(0, Math.min(cmd.sel + 1, im.items.length - 1)); cmd.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Up) { cmd.sel = Math.max(0, cmd.sel - 1); cmd.shell.sound("select"); e.accepted = true }
@@ -45,11 +46,12 @@ Item {
             }
         }
         Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.2) }
+        IntentCategories {windowNamespace:"martin-spine";id:categories;visible:!!im.q;width:parent.width;intentModel:im}
         IntentFeedback { width:parent.width; intentModel:im; selectedItem:im.items[cmd.sel] || null }
         ListView {
             id: suggestions
             width: parent.width
-            height: Math.max(0, cmd.height - 178)
+            height: Math.max(0, cmd.height - suggestions.y - 48)
             clip: true
             spacing: 6
             currentIndex: cmd.sel

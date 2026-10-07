@@ -30,6 +30,7 @@ Scope {
             color: "transparent"
             property real t: 0
             property int sel: 0
+            Connections {target:im;function onCategoryChanged(){win.sel=0}}
             Component.onCompleted: { tIn.start(); input.text=IntentDraft.text; im.text=input.text; input.forceActiveFocus(); input.cursorPosition=input.text.length }
             NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
             Rectangle { anchors.fill: parent; color: Qt.rgba(0.95, 0.91, 0.86, 0.72); opacity: win.t }
@@ -57,18 +58,20 @@ Scope {
                         onTextChanged: { im.text = text; win.sel = 0; lt.shell.sound("type") }
                         Text { visible: !input.text; text: "what do you need?"; font: input.font; color: Theme.faint }
                         Keys.onPressed: e => {
+                            if(im.handleCategoryKey(e))return
                             if (e.key === Qt.Key_Escape) { lt.open = false; e.accepted = true }
                             else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { win.sel = Math.max(0, Math.min(win.sel + 1, im.items.length - 1)); e.accepted = true }
                             else if (e.key === Qt.Key_Up) { win.sel = Math.max(0, win.sel - 1); e.accepted = true }
                             else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[win.sel]; if (im.run(it)) lt.open = false; e.accepted = true }
                         }
                     }
+                    IntentCategories {windowNamespace:"martin-letter";id:categories;visible:!!im.q;width:parent.width;intentModel:im}
                     IntentFeedback { width:parent.width; intentModel:im; selectedItem:im.items[win.sel] || null }
                     Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.ink, 0.10) }
                     ListView {
                         id: suggestions
                         width: col.width
-                        height: Math.min(contentHeight, Math.max(80, win.height - 380))
+                        height: Math.min(contentHeight, Math.max(80, win.height - 380 - (categories.visible ? categories.implicitHeight + col.spacing : 0)))
                         clip: true
                         spacing: 8
                         model: im.items

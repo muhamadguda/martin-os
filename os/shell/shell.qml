@@ -170,6 +170,7 @@ ShellRoot {
         function create():void { sh.createMission() }
         function navigationForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" && sh.realmSheet ? JSON.stringify(sh.realmSheet.navigationGeometry || {}) : "{}"}
         function previewMissions(count:int):void {if(Quickshell.env("MARTIN_OS_TEST")!=="1")return;let meta={};for(let i=0;i<count;i++)meta["Page mission "+String(i+1).padStart(2,"0")]={goal:"Pagination QA",created:i+1};Missions.meta=meta;Missions.save()}
+        function previewReloadMissions():void {if(Quickshell.env("MARTIN_OS_TEST")==="1")Missions.refresh()}
         function missionForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.realmSheet ? sh.realmSheet.testGeometry : missions.testGeometry) : "{}" }
         function now(): void { sh.openNow() }
         function work(): void { sh.openWork() }

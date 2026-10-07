@@ -17,6 +17,7 @@ Singleton {
         onLoadFailed: m.meta = {}
     }
     function save() { file.setText(JSON.stringify(meta, null, 1)) }
+    function refresh() { file.reload() }
 
     readonly property var current: Hyprland.focusedWorkspace
     readonly property string currentName: current ? label(current) : "Home"

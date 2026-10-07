@@ -13,7 +13,7 @@ Item {
     Text {
         id:caption
         x:12; width:parent.width-20; anchors.verticalCenter:parent.verticalCenter
-        text:feedback.intentModel.message || feedback.intentModel.effect(feedback.selectedItem)
+        text:feedback.intentModel.message || feedback.intentModel.emptyMessage || feedback.intentModel.effect(feedback.selectedItem)
         wrapMode:Text.WordWrap; maximumLineCount:2; elide:Text.ElideRight
         font.family:Theme.upper ? Theme.mono : Theme.ui; font.pixelSize:11
         color:feedback.intentModel.failed ? Theme.neg : Theme.soft

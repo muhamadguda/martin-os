@@ -27,6 +27,7 @@ Scope {
             readonly property bool atlas:Theme.id==="atlas"
             readonly property bool tide:Theme.id==="tide"
             property int selected:0
+            Connections {target:intent;function onCategoryChanged(){window.selected=0}}
             property real reveal:0
             Component.onCompleted: { reveal=1;input.text=IntentDraft.text;intent.text=input.text;input.forceActiveFocus();input.cursorPosition=input.text.length }
             Behavior on reveal { NumberAnimation { duration:Theme.slow; easing.type:Easing.OutCubic } }
@@ -62,6 +63,7 @@ Scope {
                     onTextChanged: { intent.text=text;window.selected=0 }
                     Text { visible:!input.text; text:window.atlas ? "Ask, open, or go somewhere…" : window.tide ? "What would you like?" : "Ask Martin or find an app…"; font.family:input.font.family; font.pixelSize:input.font.pixelSize; color:Theme.dim; anchors.verticalCenter:parent.verticalCenter }
                     Keys.onPressed:event=> {
+                        if(intent.handleCategoryKey(event))return
                         if(event.key===Qt.Key_Escape) {portal.open=false;event.accepted=true}
                         else if(event.key===Qt.Key_Down || event.key===Qt.Key_Tab) {window.selected=Math.min(intent.items.length-1,window.selected+1);event.accepted=true}
                         else if(event.key===Qt.Key_Up) {window.selected=Math.max(0,window.selected-1);event.accepted=true}
@@ -69,11 +71,12 @@ Scope {
                     }
                 }
             }
-            IntentFeedback { id:feedback; visible:!!intent.q || !!intent.message; x:question.x; y:question.y+question.height+8; width:question.width; intentModel:intent; selectedItem:intent.items[window.selected] || null }
+            IntentCategories {windowNamespace:"martin-realm-intent";id:categories;visible:!!intent.q;intentModel:intent;x:question.x;y:question.y+question.height+8;width:question.width}
+            IntentFeedback { id:feedback; visible:!!intent.q || !!intent.message; x:question.x; y:categories.y+(categories.visible ? categories.implicitHeight+8 : 0); width:question.width; intentModel:intent; selectedItem:intent.items[window.selected] || null }
             ListView {
                 id:search
                 visible:!!intent.q
-                x:question.x;y:question.y+question.height+(feedback.visible ? 64 : 20);width:question.width
+                x:question.x;y:feedback.y+(feedback.visible ? feedback.height+12 : 20);width:question.width
                 height:Math.min(contentHeight,window.height-y-64);clip:true;spacing:6
                 model:intent.q ? intent.items : [];currentIndex:window.selected
                 onCurrentIndexChanged:positionViewAtIndex(currentIndex,ListView.Contain)

@@ -45,7 +45,7 @@ PanelWindow {
 
     // ---------------- size per mode ----------------
     readonly property real targetW: Math.min(win.width - 16, mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 76))
-    readonly property real targetH: mode === "intent" ? (q ? Math.min(560, restH + 22 + results.contentHeight + (results.count ? 14 : 0)) : restH + brief.implicitHeight + 34)
+    readonly property real targetH: mode === "intent" ? (q ? Math.min(560, restH + 30 + searchCategories.implicitHeight + results.contentHeight + (results.count ? 14 : 0)) : restH + brief.implicitHeight + 34)
                                   : mode === "live" ? Math.min(300, restH + 26 + liveText.paintedHeight + 18) : restH
     Item {
         id: cap
@@ -187,6 +187,7 @@ PanelWindow {
                     font: field.font; color: Theme.faint
                 }
                 Keys.onPressed: e => {
+                    if(sharedIntent.handleCategoryKey(e))return
                     if (e.key === Qt.Key_Escape) { win.closeIntent(); e.accepted = true }
                     else if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier))) { results.decrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) { results.incrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
@@ -226,13 +227,15 @@ PanelWindow {
             onDone: win.closeIntent()
             onAsk: t => { win.closeIntent(); win.shell.sound("ask"); Brain.ask(t) }
         }
+        IntentCategories {windowNamespace:"martin-halo";id:searchCategories;intentModel:sharedIntent;visible:win.intent && !!win.q;anchors {left:parent.left;right:parent.right;bottom:bottomRow.top;leftMargin:16;rightMargin:16;bottomMargin:6}}
         ListView {
             id: results
             visible: win.intent && win.q
             anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottom: bottomRow.top
+            anchors.bottom: searchCategories.top
+            anchors.bottomMargin:6
             anchors.leftMargin: 10; anchors.rightMargin: 10
-            height: Math.min(contentHeight, cap.height - win.restH - 16)
+            height: Math.min(contentHeight, cap.height - win.restH - 24 - searchCategories.implicitHeight)
             verticalLayoutDirection: ListView.BottomToTop
             interactive: contentHeight > height
             clip: true
@@ -271,7 +274,7 @@ PanelWindow {
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
     IntentModel { id:sharedIntent; shell:win.shell; presenting:win.intent }
-    Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} }
+    Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} function onCategoryChanged(){results.currentIndex=0} }
     readonly property var commands:sharedIntent.commands
     readonly property var items: sharedIntent.items
     function run(i) {

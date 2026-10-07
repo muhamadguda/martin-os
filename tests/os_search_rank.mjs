@@ -19,6 +19,7 @@ const local={kind:'cmd',title:'Logout',commandId:'system.logout'};
 const imported={kind:'cmd',title:'Logout',catalogRow:{id:'system.logout',names:['logout']}};
 assert.equal(rank.order([local,imported],'logout').length,1);
 assert.equal(rank.order([local,{...imported,catalogRow:{id:'other.logout',names:['logout']}}],'logout').length,2);
+assert.equal(rank.order([{kind:'mission',title:'Project Alpha',ws:{id:0,name:'Project Alpha'}},{kind:'mission',title:'Project Beta',ws:{id:0,name:'Project Beta'}}],'Project').length,2);
 results=rank.order([{kind:'app',title:'QA Palette Helper',entry:{id:'helper'},matchScore:75},{kind:'cmd',title:'QA Palette',commandId:'qa.palette'}],'QA Palette');
 assert.equal(results[0].title,'QA Palette');
 console.log('PASS exact-name/alias precedence, token prefixes, Unicode, polite requests, app/command identity dedup and distinct actions');
