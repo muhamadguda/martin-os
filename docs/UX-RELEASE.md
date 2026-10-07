@@ -17,7 +17,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 8 | Search categories | Complete: keyboard/pointer filtering verified in all 7 realms at both sizes |
 | 9 | Explicit contextual suggestions | Complete: goal, decision and saved-result flows verified in all 7 realms at both sizes |
 | 10 | Mission window arrangement and working continuity | Complete: actual window arrangement/undo, travel continuity and live mission edits verified |
-| 11 | Window switching previews and keyboard behavior | Pending |
+| 11 | Window switching previews and keyboard behavior | Complete: actual previews, cycling/release, close-safe selection and restore verified across all 7 realms |
 | 12 | Notifications, grouping, actions and history | Pending |
 | 13 | Consistent interaction states | Pending |
 | 14 | Responsive layouts, scaling and multiple monitors | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–10 are complete. Next: window switching previews and keyboard behavior (item 11).
+Items 1–11 are complete. Next: notifications, grouping, actions and history (item 12).
 
 ## Agent activity (item 2)
 
@@ -218,3 +218,28 @@ compositor. Default pointer/keyboard interaction remains tracked for item 13.
 A prior long-lived preview exited with a Wayland invalid-object error; its bounded logs
 are retained under the diagnostic artifacts. The fresh preview completed the seven-realm
 runs, and the live shell remained active. No identical root cause is claimed.
+
+## Window switching (item 11)
+
+Window order freezes by address across the full MRU list while the switcher is open.
+Selection retains its window identity when an earlier window closes, chooses a surviving
+neighbor when the selected window closes, and starts at the first window for a fresh
+overview. Deferred opening resets cannot interrupt cycling. Home/End and forward/reverse
+cycling work consistently; actual Alt-key release commits the shown window. Empty or
+already-closed targets do not dismiss the overview.
+
+Visible preview cards capture live app frames; off-viewport cards stop live capture. QA
+reports actual ScreencopyView content instead of the former child-object placeholder.
+Floating title bars stay hidden in fullscreen. Observatory now loads its app search only
+on the Applications page, removing a hidden focused input from Orbits and avoiding an
+unneeded app grid. Its keyboard selection also follows the shared window identity.
+
+Real-window tests pass in all seven realms at 1280×720 and 1536×864: live content,
+frozen MRU, Escape without focus change, earlier-window closure retaining selection,
+and one-step minimized restore. The larger sweep additionally checks both forward and
+reverse cycling with raw Alt key release. Tests exercise compositor IPC plus unconsumed
+virtual-keyboard events; they do not claim that a virtual keyboard reproduces hardware
+shortcut delivery. Observatory's actual mission/app-launch regression also passes.
+Pure tests exercise the actual reconciliation/opening handlers, including an empty list
+and a cycle beginning before the deferred overview reset. QA waits for fresh keyboard
+readiness rather than using an old view's geometry.

@@ -35,6 +35,7 @@ Scope {
     property alias windowState:state
     onSelChanged: {if(mode==="missions"){creating=sel>=stars.length;selectedName=selected ? Missions.label(selected) : ""}}
     WindowState {id:state;onOpenChanged:if(!open && sky.mode==="windows")sky.hide()}
+    Connections {target:state;function onSelectedAddressChanged() {if(sky.mode==="windows"){sky.focusWin=state.windows[state.selected] || null;sky.reveal(sky.focusWin)}}}
     function showApps() {show("apps")}
     function pageTo(p) {chartPage=Math.max(0,Math.min(pageCount-1,p));sel=0;creating=false;selectedName=selected ? Missions.label(selected) : "";confirm=""}
     function reveal(t) {if(!t)return;const i=Missions.list.findIndex(w=>Missions.windowsOf(w).includes(t) || sky.hidden(t) && WindowMode.minimized[Missions.address(t)]===Missions.selector(w));if(i>=0)chartPage=Math.floor(i/8)}
@@ -554,6 +555,8 @@ Scope {
                     else if (sky.mode === "missions" && (e.key === Qt.Key_Left || e.key === Qt.Key_Up || e.key === Qt.Key_Backtab)) { sky.sel = (sky.sel - 1 + total) % total; sky.shell.sound("select") }
                     else if (sky.mode === "missions" && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { if (reading.star) sky.travel(reading.star); else nameField.focusIt() }
                     else if (sky.mode === "missions" && e.text && e.text.length === 1 && e.text > " ") { sky.sel = sky.stars.length; sky.creating=true; nameField.focusIt(); nameField.text += e.text }
+                    else if (sky.mode === "windows" && (e.key===Qt.Key_Tab || e.key===Qt.Key_Backtab) && (e.modifiers & Qt.AltModifier)) {state.cycle(!!(e.modifiers & Qt.ShiftModifier));sky.focusWin=state.windows[state.selected] || null;sky.reveal(sky.focusWin)}
+                    else if (sky.mode === "windows" && (e.key===Qt.Key_Home || e.key===Qt.Key_End)) {state.selected=e.key===Qt.Key_Home ? 0 : Math.max(0,state.windows.length-1);sky.focusWin=state.windows[state.selected] || null;sky.reveal(sky.focusWin)}
                     else if (sky.mode === "windows" && sky.orbiting.length && (e.key === Qt.Key_Right || e.key === Qt.Key_Left)) {
                         const i = state.windows.indexOf(sky.focusWin), n = state.windows.length
                         state.selected=((i<0 ? -1 : i)+(e.key===Qt.Key_Right ? 1 : -1)+n)%n;sky.focusWin=state.windows[state.selected];sky.reveal(sky.focusWin);sky.shell.sound("select")
@@ -561,10 +564,11 @@ Scope {
                     else if (sky.mode === "windows" && sky.focusWin && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) sky.enter(sky.focusWin)
                     e.accepted = true
                 }
+                Keys.onReleased:e=>{if(e.key===Qt.Key_Alt && state.cycling)sky.enter(state.windows[state.selected])}
             }
             Rectangle {
                 visible:sky.mode==="apps";x:48;y:win.compact ? 210 : 170;width:win.width-96;height:win.height-y-48;radius:20;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.accent,.2)
-                AppLibrary {anchors.fill:parent;anchors.margins:24;shell:sky.shell;onOpened:sky.hide()}
+                Loader {anchors.fill:parent;anchors.margins:24;active:sky.mode==="apps";sourceComponent:Component {AppLibrary {shell:sky.shell;onOpened:sky.hide()}}}
                 Keys.onEscapePressed:sky.hide()
             }
             Row {
@@ -580,7 +584,7 @@ Scope {
                     const point=item=> {const p=item.mapToItem(null,item.width/2,item.height/2);return {x:p.x,y:p.y}}
                     if(sky.creating)sky.testGeometry={name:point(nameField),goal:point(goalField),create:point(lightIt),error:sky.error,creating:true,mode:sky.mode,confirm:sky.confirm}
                     let rows=[];for(let i=0;i<starRepeater.count;i++)rows=rows.concat(starRepeater.itemAt(i).rows())
-                    sky.windowState.testGeometry={rows:rows,page:sky.chartPage,pages:sky.pageCount,selected:state.selected,cycling:state.cycling,order:state.windows.map(w=>Missions.address(w)),focus:sky.focusWin ? Missions.address(sky.focusWin) : ""}
+                    sky.windowState.testGeometry={ready:keys.activeFocus,rows:rows,page:sky.chartPage,pages:sky.pageCount,selected:state.selected,cycling:state.cycling,order:state.windows.map(w=>Missions.address(w)),focus:sky.focusWin ? Missions.address(sky.focusWin) : "",preview:shot.hasContent,selectedAddress:state.selectedAddress}
                     sky.navigationGeometry={page:sky.chartPage,pages:sky.pageCount,next:point(nextStars),previous:point(previousStars),names:sky.stars.map(s=>Missions.label(s))}
                 }
             }

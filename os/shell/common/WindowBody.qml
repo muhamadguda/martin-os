@@ -15,7 +15,8 @@ Item {
                 Keys.onEscapePressed:world.open=false
                 Keys.onPressed:event=> {
                     const columns=Math.max(1,Math.floor(cards.width/290))
-                    if(event.key===Qt.Key_Tab && event.modifiers & Qt.AltModifier) {world.selected=(world.selected+(event.modifiers & Qt.ShiftModifier ? -1 : 1)+world.windows.length)%Math.max(1,world.windows.length);world.cycling=true;event.accepted=true}
+                    if((event.key===Qt.Key_Tab || event.key===Qt.Key_Backtab) && event.modifiers & Qt.AltModifier) {world.cycle(!!(event.modifiers & Qt.ShiftModifier));event.accepted=true} // Fallback for shortcuts not consumed by the compositor.
+                    else if(event.key===Qt.Key_Home || event.key===Qt.Key_End) {world.selected=event.key===Qt.Key_Home ? 0 : Math.max(0,world.windows.length-1);event.accepted=true}
                     else if(event.key===Qt.Key_Right || event.key===Qt.Key_Left || event.key===Qt.Key_Up || event.key===Qt.Key_Down) {const step=event.key===Qt.Key_Right ? 1 : event.key===Qt.Key_Left ? -1 : event.key===Qt.Key_Down ? columns : -columns;world.selected=Math.max(0,Math.min(world.windows.length-1,world.selected+step));event.accepted=true}
                     else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter) {world.enter(world.windows[world.selected]);event.accepted=true}
                 }
@@ -77,6 +78,7 @@ Item {
                     delegate:Rectangle {
                         id:card;required property var modelData
                         required property int index
+                        readonly property bool hasPreview:image.hasContent
                         width:cards.cellWidth-16;height:cards.cardHeight;radius:Theme.upper ? 2 : 14;color:Theme.surface
                         border.width:world.selected===index ? 2 : 1;border.color:hover.containsMouse || world.selected===index ? Theme.accent : Theme.a(Theme.line,0.2)
                         Accessible.role:Accessible.Button;Accessible.name:(world.hidden(modelData) ? "Restore " : "Return to ")+(modelData.title || "app")
@@ -88,7 +90,7 @@ Item {
                                 id:image;anchors.centerIn:parent
                                 width:sourceSize.width>0 ? Math.min(parent.width,parent.height*sourceSize.width/sourceSize.height) : parent.width
                                 height:sourceSize.height>0 ? Math.min(parent.height,parent.width*sourceSize.height/sourceSize.width) : parent.height
-                                captureSource:card.modelData.wayland;live:world.open;paintCursor:false;constraintSize:Qt.size(preview.width,preview.height)
+                                captureSource:card.modelData.wayland;live:world.open && card.y+card.height>cards.contentY && card.y<cards.contentY+cards.height;paintCursor:false;constraintSize:Qt.size(preview.width,preview.height)
                             }
                             Image { anchors.centerIn:parent;width:44;height:44;source:Apps.iconFor(world.appId(card.modelData));visible:!image.hasContent }
                             MouseArea {
@@ -137,10 +139,10 @@ Item {
                 interval:200;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1"
                 onTriggered: {
                     const rows=[],places=[]
-                    for(let i=0;i<cards.count;i++) {const item=cards.itemAtIndex(i);if(item) {const p=item.mapToItem(null,item.width/2,(item.height-96)/2+10),m=item.mapToItem(null,42,item.height-20);rows.push({address:Missions.address(item.modelData),point:{x:p.x,y:p.y},minimize:{x:m.x,y:m.y},preview:!!item.children[1]})}}
+                    for(let i=0;i<cards.count;i++) {const item=cards.itemAtIndex(i);if(item) {const p=item.mapToItem(null,item.width/2,(item.height-96)/2+10),m=item.mapToItem(null,42,item.height-20);rows.push({address:Missions.address(item.modelData),point:{x:p.x,y:p.y},minimize:{x:m.x,y:m.y},preview:item.hasPreview})}}
                     for(let i=0;i<missions.count;i++) {const item=missions.itemAtIndex(i);if(item) {const p=item.mapToItem(null,item.width/2,item.height/2);places.push({name:Missions.label(item.modelData),point:{x:p.x,y:p.y}})}}
                     const f=minimizedFilter.mapToItem(null,minimizedFilter.width/2,minimizedFilter.height/2)
-                    world.testGeometry={selected:world.selected,rows:rows,missions:places,restore:rows.length ? rows[0].point : {},filter:world.filter,minimized:{x:f.x,y:f.y},open:world.open}
+                    world.testGeometry={ready:space.activeFocus,cycling:world.cycling,frozen:world.frozenOrder,selected:world.selected,selectedAddress:world.selectedAddress,order:world.windows.map(w=>Missions.address(w)),rows:rows,missions:places,restore:rows.length ? rows[0].point : {},filter:world.filter,minimized:{x:f.x,y:f.y},open:world.open}
                 }
             }
 }
