@@ -90,11 +90,13 @@ for (const width of [1280, 1536]) {
 }
 console.log('PASS mission pages: 1–40 entries at 1280x720 and 1536x864');
 
-const Qt = Object.fromEntries(['Escape','Down','Up','Tab','Backtab','Left','Right','Return','Enter'].map((k,i)=>['Key_'+k,i+1]));
+const Qt = Object.fromEntries(['Escape','Down','Up','Tab','Backtab','Left','Right','Return','Enter','Home','End'].map((k,i)=>['Key_'+k,i+1]));
+Qt.ShiftModifier=0x02000000;
+const navigationIndex=new Function('Qt','event','current','count','reverse',block(read('common/IntentModel.qml'),'function navigationIndex(event,current,count,reverse)'));
 for (const [file, name, direction] of [['solace/Letter.qml','win','Down'], ['monolith/Command.qml','cmd','Down'], ['vanguard/Deck.qml','cmdBar','Up']]) {
     let chosen;
     const state = {sel:0, open:true, active:true, shell:{sound(){}}, focusPrompt(){this.active=false}, toggle(){this.open=false}};
-    const im = {items:Array.from({length:20},(_,i)=>({title:String(i)})),run(it){chosen=it},handleCategoryKey(){return false}};
+    const im = {items:Array.from({length:20},(_,i)=>({title:String(i)})),run(it){chosen=it},handleCategoryKey(){return false},navigationIndex:(event,current,count,reverse)=>navigationIndex(Qt,event,current,count,reverse)};
     const c = vm.createContext({Qt, [name]:state, im, lt:{open:true}});
     const handler = vm.runInContext(`e => { ${block(read(file),'Keys.onPressed: e =>')} }`,c);
     for(let i=0;i<30;i++) handler({key:Qt['Key_'+direction]});

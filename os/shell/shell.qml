@@ -68,6 +68,8 @@ ShellRoot {
 
     readonly property bool routinesOpen:routineLibrary.open
     readonly property bool bundlesOpen:bundleSheet.open
+    readonly property bool screenLocked:locker.locked
+    function clearDesk(window){dismiss();if(ClearDesk.active)ClearDesk.request({action:"return"});else ClearDesk.start(window)}
     function openBundles(){useScreen();dismiss();bundleSheet.show()}
     readonly property bool memoryOpen:memoryLibrary.open
     readonly property bool resultsOpen:resultsShelf.open
@@ -133,6 +135,7 @@ ShellRoot {
     ResourcePreview {id:resourcePreview;shell:sh;screenModel:sh.surfaceScreen}
     ReadingSettings {id:reading;shell:sh;screenModel:sh.surfaceScreen}
     BundleSheet {id:bundleSheet;shell:sh;screenModel:sh.surfaceScreen}
+    ClearDeskBar {shell:sh}
     Connections {target:UiPreferences;function onShowRequested(){sh.openReading()}}
     VoiceReview { screenModel:sh.surfaceScreen; id:voicePanel; shell:sh }
     Connections {target:Brain;function onVoiceUnavailable(){sh.openVoice()}}
@@ -243,6 +246,9 @@ ShellRoot {
         function dismiss():void { sh.dismiss() }
         function windows(): void { sh.openWindows() }
         function bundles():void {sh.openBundles()}
+        function clearDesk():void {sh.clearDesk()}
+        function clearDeskForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},ClearDesk.testPoints,{active:ClearDesk.active,busy:ClearDesk.busy,members:ClearDesk.members,current:ClearDesk.current,message:ClearDesk.message})) : "{}"}
+        function clearDeskRequest(value:string):void {if(Quickshell.env("MARTIN_OS_TEST")==="1")ClearDesk.request(JSON.parse(value))}
         function bundleForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},bundleSheet.testGeometry,{open:bundleSheet.open,busy:WindowBundles.busy,loading:WindowBundles.loading,items:WindowBundles.items,clients:WindowBundles.clients,version:WindowBundles.version,message:WindowBundles.message})) : "{}"}
         function bundleRequest(value:string):void {if(Quickshell.env("MARTIN_OS_TEST")==="1")WindowBundles.request(JSON.parse(value))}
         function cycle():void { sh.useScreen(); if(sh.realmSheet && sh.realmSheet.cycle!==undefined) {if(sh.realmSheet.mode!=="windows")dismiss();sh.realmSheet.cycle(false)} else {if(!windows.open)dismiss();windows.cycle(false)} }
@@ -250,6 +256,7 @@ ShellRoot {
         function arrangementForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify({geometry:WindowMode.arrangementTestGeometry,undo:WindowMode.canUndoArrangement,style:WindowMode.style,message:WindowMode.arrangementMessage,goal:Missions.goalOf(Missions.current),missionError:Missions.loadError}) : "{}"}
         function recover():void { WindowMode.recoverAll() }
         function freeWindows():void { if(Quickshell.env("MARTIN_OS_TEST")==="1")WindowMode.choose("free") }
+        function tileWindows():void { if(Quickshell.env("MARTIN_OS_TEST")==="1")WindowMode.choose("tiles") }
         function windowForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},sh.realmSheet && sh.realmSheet.windowState && sh.realmSheet.mode==="windows" ? sh.realmSheet.windowState.testGeometry : windows.testGeometry,{open:windows.open || sh.realmSheet && sh.realmSheet.mode==="windows"})) : "{}" }
         function orbForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.orbTestGeometry) : "{}" }
         function guide(): void { sh.openGuide() }

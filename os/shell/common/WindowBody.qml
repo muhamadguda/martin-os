@@ -59,21 +59,24 @@ Item {
                         DropArea { id:drop;anchors.fill:parent;keys:["martin-window"];onDropped:event=> { WindowMode.moveTo(world.draggedWindow,place.modelData);event.acceptProposedAction() } }
                     }
                 }
-                Row {
+                Flow {
                     id:filters;x:0;y:space.embedded ? 124 : 160;spacing:10
+                    width:Math.max(200,parent.width-styleButtons.width-16)
                     ActionButton { text:"This mission";primary:world.filter==="mission";onClicked:world.filter="mission" }
                     ActionButton { text:"All missions";primary:world.filter==="all";onClicked:world.filter="all" }
                     ActionButton { text:"Bundles";onClicked:world.shell.openBundles() }
+                    ActionButton {text:ClearDesk.active ? "Return to desk" : "Clear desk";enabled:ClearDesk.active || world.windows.length>0;onClicked:world.shell.clearDesk(world.windows[world.selected])}
                     ActionButton { id:minimizedFilter;text:"Minimized · "+Hyprland.toplevels.values.filter(w=>world.hidden(w)).length;primary:world.filter==="minimized";onClicked:world.filter="minimized" }
                 }
                 Row {
+                    id:styleButtons
                     anchors.right:parent.right;y:filters.y;spacing:8
                     ActionButton { text:"Tiles";primary:WindowMode.style==="tiles";onClicked:WindowMode.choose("tiles") }
                     ActionButton { text:"Free windows";primary:WindowMode.style==="free";onClicked:WindowMode.choose("free") }
                 }
                 GridView {
                 Controls.ScrollBar.vertical:SurfaceScrollBar {}
-                    id:cards;x:0;y:space.embedded ? 174 : 218;width:parent.width;height:parent.height-y-arrangementControls.height-12;clip:true
+                    id:cards;x:0;y:Math.max(space.embedded ? 174 : 218,filters.y+filters.height+14);width:parent.width;height:parent.height-y-arrangementControls.height-12;clip:true
                     cellWidth:width/Math.max(1,Math.floor(width/290));cellHeight:cardHeight+18
                     readonly property real cardHeight:Math.min(224,Math.max(128,height-8))
                     model:world.windows

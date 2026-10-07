@@ -6,8 +6,8 @@ The existing UI and agent roadmap remain separate.
 
 | # | Capability | State |
 |---|---|---|
-| 1 | Window bundles | Implemented; nine backend checks and isolated real-window checks pass. Main-session activation pending. |
-| 2 | Clear desk with exact return | Next |
+| 1 | Window bundles | Live; bc462a5. Nine backend checks and isolated real-window checks pass. |
+| 2 | Clear desk with exact return | Implemented; isolated tiled, floating, bundle cycle, real Return click, receipt reload and closed-window checks pass. |
 | 3 | Pull-out app pockets | Queued |
 | 4 | Remembered monitor setups | Queued |
 | 5 | Desktop map | Queued |
@@ -58,6 +58,28 @@ original floating geometry, mission moves, second-display movement, seven realm
 captures, Escape, closed-member pruning, and dissolution without closing apps.
 Captures: `~/diagnostics/martin-window-bundles`.
 
-The pre-existing `tests/os_realms.mjs` failed on both the base branch and this
-branch because its fake IntentModel lacks `navigationIndex`. This is a test
-harness mismatch, not a window-bundle failure.
+The pre-existing `tests/os_realms.mjs` initially failed because its fake
+IntentModel lacked `navigationIndex`. The harness now exercises the real
+navigation function; all realm model and keyboard checks pass.
+
+## Clear desk
+
+Search **Clear desk**, select a window and use the window view's **Clear desk**,
+or choose **Clear desk** on a bundle. A persistent **Return to desk** control
+appears above the app. Bundles use Previous/Next to cycle members. Members must
+be together in one mission and display; restore minimized members first.
+
+The view uses compositor fullscreen without forcing application fullscreen.
+Underlying windows stay in their original workspaces and tiling tree; both
+tiled and floating layouts return to their original geometry. The original
+focus and fullscreen states are restored. Receipt recovery survives shell
+restart in the same compositor session. Closing the active member exits the view.
+No model call, daemon operation, or application relaunch is required.
+
+```sh
+python3 tests/os_clear_desk_check.py <isolated-runtime>
+```
+
+Captures: `~/diagnostics/martin-clear-desk`. The test uses real terminal windows,
+actual compositor states, and the real Return button. Other app-specific
+fullscreen behavior requires separate runtime evidence.

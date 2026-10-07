@@ -220,7 +220,7 @@ Singleton {
     }
     Timer { interval:600;repeat:true;running:true;triggeredOnStart:true;onTriggered:mode.refresh() }
     function apply(force) {
-        if(bundleBusy)return
+        if(bundleBusy || ClearDesk.active || ClearDesk.busy)return
         Missions.windowsOf(Missions.current).forEach(window=> {
             const address=Missions.address(window)
             const client=clients.find(c=>c.address===address.slice(8))

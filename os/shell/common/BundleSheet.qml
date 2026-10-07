@@ -95,6 +95,7 @@ Scope {
                                 Flow {
                                     id:mainActions;width:parent.width;spacing:8
                                     ActionButton {text:"Edit";enabled:!WindowBundles.busy;onClicked:sheet.edit(bundleCard.modelData)}
+                                    ActionButton {text:"Clear desk";enabled:!WindowBundles.busy && !ClearDesk.active && bundleCard.modelData.count>0 && bundleCard.modelData.hiddenCount===0;onClicked:{sheet.shell.dismiss();ClearDesk.request({action:"start",bundle:bundleCard.modelData.id})}}
                                     ActionButton {id:hideButton;text:"Hide bundle";enabled:!WindowBundles.busy && bundleCard.modelData.count>bundleCard.modelData.hiddenCount;onClicked:WindowBundles.request({action:"hide",id:bundleCard.modelData.id})}
                                     ActionButton {id:restoreButton;text:"Restore bundle";enabled:!WindowBundles.busy && bundleCard.modelData.hiddenCount>0;onClicked:WindowBundles.request({action:"restore",id:bundleCard.modelData.id})}
                                     ActionButton {text:"Dissolve";enabled:!WindowBundles.busy;onClicked:{WindowBundles.request({action:"delete",id:bundleCard.modelData.id});if(sheet.editingId===bundleCard.modelData.id){sheet.editingId="";sheet.selected=[];name.text=""}}}
