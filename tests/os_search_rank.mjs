@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../os/shell/services/SearchRank.js',import.meta.url),'utf8').replace(/^\.pragma library\s*/, '');
+const rank=vm.createContext({});vm.runInContext(source,rank);
+assert(rank.score('Firefox',['Firefox'],'')>rank.score('Firefox',['Firefox Helpers'],''));
+assert(rank.score('open browser',['Firefox','open browser'],'')>rank.score('open browser',['Browser Guide'],'Open browser help'));
+assert(rank.score('editor',['Text Editor'],'')>rank.score('editor',['Editorship tools'],''));
+assert.equal(rank.score('do not logout',['Logout','log out'],'Leave session'),0);
+assert.equal(rank.query('Please could you log out please'),'log out');
+assert.equal(rank.normalize('Ｆｉｒｅｆｏｘ'),'firefox');
+const app={kind:'app',title:'Firefox',entry:{id:'firefox'},matchScore:100};
+const catalogApp={kind:'cmd',title:'Firefox',catalogRow:{id:'app:firefox.desktop',names:['firefox']}};
+let results=rank.order([app,catalogApp], 'firefox');
+assert.equal(results.length,1);assert.equal(results[0].kind,'app'); // Preserve the native launcher/icon for the same app.
+results=rank.order([{...app,matchScore:101},catalogApp],'firefox');
+assert.equal(results.length,1);assert.equal(results[0].kind,'app');
+const local={kind:'cmd',title:'Logout',commandId:'system.logout'};
+const imported={kind:'cmd',title:'Logout',catalogRow:{id:'system.logout',names:['logout']}};
+assert.equal(rank.order([local,imported],'logout').length,1);
+assert.equal(rank.order([local,{...imported,catalogRow:{id:'other.logout',names:['logout']}}],'logout').length,2);
+results=rank.order([{kind:'app',title:'QA Palette Helper',entry:{id:'helper'},matchScore:75},{kind:'cmd',title:'QA Palette',commandId:'qa.palette'}],'QA Palette');
+assert.equal(results[0].title,'QA Palette');
+console.log('PASS exact-name/alias precedence, token prefixes, Unicode, polite requests, app/command identity dedup and distinct actions');

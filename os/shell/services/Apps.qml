@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "SearchRank.js" as Rank
 
 Singleton {
     id: a
@@ -28,19 +29,15 @@ Singleton {
     }
     readonly property var frequent: all.slice().sort((x, y) => (uses[y.id] || 0) - (uses[x.id] || 0)).slice(0, 8)
     function search(q) {
-        q = String(q || "").toLowerCase().trim()
+        q = Rank.query(q).replace(/^(open|launch|start)\s+/,"")
         if (!q) return []
         const sc = e => {
-            const n = e.name.toLowerCase()
-            let s = n.startsWith(q) ? 4 : n.split(/\s+/).some(w => w.startsWith(q)) ? 3 : n.indexOf(q) >= 0 ? 2 : 0
-            if (!s) {
-                const k = ((e.genericName || "") + " " + (e.keywords || []).join(" ")).toLowerCase()
-                s = k.indexOf(q) >= 0 ? 1 : 0
-            }
-            return s ? s + Math.min(1, (uses[e.id] || 0) / 20) : 0
+            const s=Rank.score(q,[e.name,e.genericName || ""].concat(e.keywords || []),e.comment || "")
+            return s ? s + Math.min(2, (uses[e.id] || 0) / 20) : 0
         }
         return all.map(e => [sc(e), e]).filter(x => x[0] > 0).sort((x, y) => y[0] - x[0]).slice(0, 6).map(x => x[1])
     }
+    function matchScore(entry,q) {return Rank.score(Rank.query(q).replace(/^(open|launch|start)\s+/,""),[entry.name,entry.genericName || ""].concat(entry.keywords || []),entry.comment || "") + Math.min(2,(uses[entry.id] || 0)/20)}
     function iconFor(appId) {
         const e = DesktopEntries.heuristicLookup(appId)
         return Quickshell.iconPath(e ? e.icon : appId, "application-x-executable")

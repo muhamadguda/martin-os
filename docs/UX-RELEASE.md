@@ -13,7 +13,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 4 | Orb gesture discovery | Complete: hover discovery and actual gestures verified in all 7 realms |
 | 5 | Transitions, navigation, input retention and offline recovery | Complete: drafts and recovery verified in all 7 realms at both sizes |
 | 6 | Voice states and editable transcript | Complete: actual UI/message flows verified across all 7 realms |
-| 7 | Search ranking, aliases and deduplication | Pending |
+| 7 | Search ranking, aliases and deduplication | Complete: pure ranking and seven-realm real-index overlap verified |
 | 8 | Search categories | Pending |
 | 9 | Explicit contextual suggestions | Pending |
 | 10 | Mission window arrangement and working continuity | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–6 are complete. Next: search ranking, aliases and deduplication (item 7).
+Items 1–7 are complete. Next: search categories (item 8).
 
 ## Agent activity (item 2)
 
@@ -141,3 +141,18 @@ which emits every completed tap; the reproducer previously lost rapid button cli
 MouseArea double-click handling. Disabled keyboard and accessibility activation is guarded.
 The voice checks validate UI and protocol behavior; this item does not replace or evaluate
 the existing microphone capture, speech recognition or speech synthesis engines.
+
+## Search ranking (item 7)
+
+App, mission and catalog results share Unicode-normalized ranking. Exact canonical names
+and aliases precede token, prefix, substring and description matches. App frequency is
+bounded so it cannot displace a materially stronger name match. Polite launch requests
+work through the same normalization. App desktop IDs and stored command IDs drive
+deduplication: native app icons/launch behavior are preserved, known native system routes
+merge with their catalog entries, and distinct actions with equal labels stay separate.
+
+`tests/os_search_rank.mjs` exercises exact/alias precedence, token matching, Unicode,
+polite requests and identity semantics. `tests/os_search_rank_check.py` creates disposable
+desktop/catalog overlaps and verifies actual search results in every realm, including
+exact-command precedence, alias matching, native app deduplication and separate equal-label
+commands. Both pass. The backend exact → bounded Laya → LLM routing remains unchanged.

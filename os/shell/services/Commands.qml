@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "SearchRank.js" as Rank
 
 Singleton {
     id: catalog
@@ -43,15 +44,12 @@ Singleton {
     }
     Timer { interval:60000;running:true;repeat:true;onTriggered:if(!loader.running)loader.running=true }
     function refresh() { if(!loader.running)loader.running=true }
-    function normalize(s) { return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim() }
+    function normalize(s) { return Rank.normalize(s) }
     function search(text) {
-        const q=normalize(text).replace(/^(hey )?(martin )?(please )?(can you |could you |would you )?/,"").replace(/ please$/,"")
+        const q=Rank.query(text)
         if(!q)return []
-        const words=q.split(/\s+/)
         return rows.map(row=> {
-            const exact=row.names.indexOf(q)>=0
-            const hay=normalize(row.names.join(" ")+" "+row.description)
-            const score=exact ? 100 : hay.indexOf(q)>=0 ? 50 : words.every(w=>hay.indexOf(w)>=0) ? 20 : 0
+            const score=Rank.score(q,[row.title].concat(row.names || []),row.description)
             return {row:row,score:score}
         }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,12).map(x=>x.row)
     }
