@@ -91,22 +91,28 @@ def _now():
 class Job:
     def __init__(self, d: dict):
         self.__dict__.update(d)
+        self._save_lock=threading.RLock()
 
     @property
     def dir(self) -> Path:
         return ROOT / self.id
 
     def save(self):
+        with self._save_lock:self._save()
+
+    def _save(self):
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / "job.json.tmp"
-        tmp.write_text(json.dumps(self.public(full=True), ensure_ascii=False, indent=1))
+        fd=os.open(tmp,os.O_CREAT | os.O_WRONLY | os.O_TRUNC,0o600)
+        os.fchmod(fd,0o600)
+        with os.fdopen(fd,"w") as stream:json.dump(self.public(full=True),stream,ensure_ascii=False,indent=1)
         tmp.replace(self.dir / "job.json")
 
     def public(self, full=False) -> dict:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
                 "summary", "brain", "error", "artifact", "not_before", "retries", "kind"]
         if full:
-            keys += ["instructions", "pid", "cwd", "model", "effort", "watch"]
+            keys += ["instructions", "pid", "cwd", "model", "effort", "watch", "observed_plan"]
         return {k: getattr(self, k, None) for k in keys}
 
 
@@ -336,6 +342,9 @@ class Jobs(JobTalk):
                     for b in (m.get("message") or {}).get("content") or []:
                         if b.get("type") == "tool_use":
                             inp = b.get("input") or {}
+                            if b.get("name")=="TodoWrite" and isinstance(inp.get("todos"),list):
+                                j.observed_plan=[dict(text=str(todo.get("content", ""))[:1000],status=todo.get("status") if todo.get("status") in ("pending","in_progress","completed") else "pending") for todo in inp["todos"][:30] if isinstance(todo,dict) and str(todo.get("content", "")).strip()]
+                                j.save()
                             what = inp.get("description") or inp.get("query") or inp.get("url") or inp.get("command") or ""
                             j.steps += 1
                             j.activity = self._activity(b.get("name", ""), str(what))

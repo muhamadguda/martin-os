@@ -25,7 +25,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 16 | Unified files, recent outputs and indexed memory search | Complete: actual search/preview in all 7 realms at both sizes; exact source/folder app opening |
 | 17 | Object actions and dropping files onto the orb | Complete: real external Wayland drops, clipboard and reviewed requests across all 7 realms at both sizes |
 | 18 | Inline command parameters | Complete: typed volume/brightness/timer review, validation, retained edits and acknowledgements in all 7 realms at both sizes |
-| 19 | Editable agent plans and steering | Pending |
+| 19 | Editable agent plans and steering | Complete: private queued revisions, real stream-reported steps and retained-draft steering across all 7 realms at both sizes |
 | 20 | Task delegation boundaries | Pending |
 | 21 | Mission results shelf | Pending |
 | 22 | Change receipts and supported recovery | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–18 are complete. Next: editable agent plans and steering (item 19).
+Items 1–19 are complete. Next: task delegation boundaries (item 20).
 
 ## Agent activity (item 2)
 
@@ -409,3 +409,28 @@ hardware-failure receipts, retained edits, offline timers and exact acknowledgem
 across all seven realms at both sizes; rendered Halo form inspected. The idle live daemon
 was reloaded with no active jobs; its new endpoint acknowledges/rejects an unknown ID
 without acting.
+
+## Editable task briefs and agent plans (item 19)
+
+Agent activity opens a native task brief editor. Queued revisions save privately, with
+a fingerprint check under the same queue lock that starts work. A stale brief or a job
+that already started is refused; the draft remains available. Running Claude jobs receive
+an explicit revised-plan guidance message through the existing acknowledged worker
+stream. Completed and unsupported Codex jobs show their actual limits. Nothing claims
+that guidance rewinds completed actions. Escape/reopen retains drafts; Reload latest
+is explicit. Matching request/job IDs prevent unrelated replies from replacing the editor.
+
+Claude TodoWrite stream entries persist as agent-reported steps, with their reported
+status. They are distinct from verified outcomes. Plans are fetched for the selected job,
+not added to every state broadcast. Job files are mode 0600 and concurrent saves serialize
+before atomic replacement. Save/guidance receipts remain visible; missing acknowledgements
+never cause automatic retries.
+
+`job_plan_check.py` passes private/concurrent saves, stale-version/start guards and exact
+selected guidance. The existing real-subprocess `job_talk_check.py` now also verifies
+reported steps arriving from worker stdout and persisting; all previous conversation,
+approval, cancellation and fallback checks pass. `os_job_plan_check.py` passes actual
+pointer/keyboard edits, disk persistence, draft retention, queued-to-running steering,
+reported steps and Codex boundaries in every realm at both sizes. The compact test
+explicitly reloads the newer fixture version after the stale-version guard rejects it.
+Rendered Halo editor inspected.

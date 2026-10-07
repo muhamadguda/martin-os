@@ -71,6 +71,7 @@ while True:
  echo(m)
  if i==0:
   print(json.dumps({'type':'assistant','message':{'content':[{'type':'tool_use','name':'Bash','input':{'command':'git status','description':'Review repository'}}]}}),flush=True)
+  print(json.dumps({'type':'assistant','message':{'content':[{'type':'tool_use','name':'TodoWrite','input':{'todos':[{'content':'Inspect project','status':'in_progress'},{'content':'Report evidence','status':'pending'}]}}]}}),flush=True)
   while not Path('release').exists():time.sleep(.01)
   while not messages.empty():echo(messages.get())
  quota=m['message']['content'].startswith('Quota')
@@ -83,7 +84,9 @@ while True:
         outcome = []
         worker = threading.Thread(target=lambda: outcome.append(jobs._run_claude(j, 'Original goal')))
         worker.start()
-        until(lambda: j.steps == 1)
+        until(lambda: j.steps == 2)
+        assert jobs.plan(j.id)["steps"][0]==dict(text="Inspect project",status="in_progress")
+        assert json.loads((j.dir/"job.json").read_text())["observed_plan"][1]["status"]=="pending"
         assert 'Sent' in jobs.steer('Horus', 'Also cover staff punctuality')
         until(lambda: len((root/'Martin/received.jsonl').read_text().splitlines()) == 2)
         assert jobs.unacked[j.id]

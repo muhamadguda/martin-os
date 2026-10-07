@@ -203,6 +203,7 @@ ShellRoot {
         function now(): void { sh.openNow() }
         function notifications():void {sh.openNotifications()}
         function reading():void {sh.openReading()}
+        function planForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(agentWork.planGeometry) : "{}"}
         function parameterForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},commandParameters.testGeometry,{open:commandParameters.open})) : "{}"}
         function resourceForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},resourcePreview.testGeometry,{open:resourcePreview.open})) : "{}"}
         function readingForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},reading.testGeometry,{open:reading.open})) : "{}"}

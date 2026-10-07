@@ -10,6 +10,7 @@ No additional config. Socket handlers must call these methods off the asyncio lo
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -299,11 +300,38 @@ class JobTalk:
             dict(type='table', columns=['Waiting for you', 'Item'], rows=[[p['text'], p['id']] for p in b['pending']]),
             dict(type='text', text='**Summary**\n' + (b['summary'] or 'Starting'))])
 
+    def plan(self, ref):
+        j=self.find(ref)
+        if not j:raise ValueError('Select one existing job.')
+        instructions=str(getattr(j,'instructions',''))
+        return dict(ref=j.id,status=j.status,brain=j.brain,instructions=instructions[:32000],
+                    truncated=len(instructions)>32000,version=hashlib.sha256(instructions.encode()).hexdigest(),
+                    steps=getattr(j,'observed_plan',[]) or [])
+
+    def update_plan(self, ref, text, version):
+        text=str(text).strip()
+        if not text or len(text)>32000:raise ValueError('A task brief of 1–32000 characters is required.')
+        with self.lock:
+            j=self.find(ref)
+            if not j or j.status!='queued':raise ValueError('This job has started or finished. Review its current state and send guidance if supported.')
+            before=j.instructions
+            if hashlib.sha256(before.encode()).hexdigest()!=version:raise ValueError('The task brief changed. Review the latest version before saving.')
+            j.instructions=text
+            try:j.save()
+            except OSError:j.instructions=before;raise
+        self._trace(j,'plan','User revised the queued task brief')
+        self._push(force=True)
+        return 'Queued task brief saved.'
+
     def request(self, req):
         """Shared CLI/socket/queued-request surface. Errors are explicit and fail closed."""
         try:
             action, ref = req.get('action'), str(req.get('ref', ''))
-            if action == 'tell':
+            if action == 'plan':
+                return dict(type='job_result',ok=True,action=action,ref=ref,requestId=req.get('requestId',''),plan=self.plan(ref),text='Task brief loaded.')
+            elif action == 'plan_update':
+                text=self.update_plan(ref,req.get('text',''),str(req.get('version','')))
+            elif action == 'tell':
                 text = self.steer(ref, str(req.get('text', '')), req.get('item'))
             elif action == 'ask':
                 text = self.ask(ref, str(req.get('text', '')))
@@ -326,9 +354,9 @@ class JobTalk:
                 text = self.waiting()
             else:
                 raise ValueError('Unknown job action.')
-            return dict(type='job_result', ok=True, action=action, ref=ref, text=text)
+            return dict(type='job_result', ok=True, action=action, ref=ref, requestId=req.get('requestId',''), text=text)
         except (ValueError, OSError) as e:
-            return dict(type='job_result', ok=False, action=req.get('action'), ref=str(req.get('ref', '')), text=str(e), reason=str(e))
+            return dict(type='job_result', ok=False, action=req.get('action'), ref=str(req.get('ref', '')), requestId=req.get('requestId',''), text=str(e), reason=str(e))
 
     def talk_intent(self, text):
         """Conservative local intents; ambiguous job/item references never grant approval."""

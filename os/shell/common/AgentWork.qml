@@ -11,6 +11,9 @@ Scope {
     property var screenModel:Quickshell.screens[0]
     property var shell
     property bool open: false
+    onOpenChanged:if(!open)planEditor.open=false
+    PlanEditor {id:planEditor;screenModel:work.screenModel}
+    property alias planGeometry:planEditor.testGeometry
     property string selectedId: ""
     property string filter: "active"
     property bool filesMode: false
@@ -38,7 +41,7 @@ Scope {
             const item = railItems.itemAt(i), position = point(item)
             choices.push(position ? Object.assign(position, {id:item.modelData.id}) : null)
         }
-        return {filters:filters, choices:choices, open:open, online:Brain.online, selected:selectedJob ? selectedJob.id : "", decisions:decisions, stop:point(stopJobButton), result:point(resultButton), recovery:point(recoveryButton), undo:point(undoButton), review:review, receipt:receipt}
+        return {filters:filters, choices:choices, open:open, online:Brain.online, selected:selectedJob ? selectedJob.id : "", decisions:decisions, stop:point(stopJobButton), plan:point(planButton),planEditor:planEditor.testGeometry,result:point(resultButton), recovery:point(recoveryButton), undo:point(undoButton), review:review, receipt:receipt}
     }
     function recovery() { filesMode = true; review = null; receipt = ""; Brain.link.send({cmd:"checkpoint", action:"list"}) }
     Connections {
@@ -60,7 +63,7 @@ Scope {
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "martin-agent-work"
-        WlrLayershell.keyboardFocus: work.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: work.open && !planEditor.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         onVisibleChanged: if (visible) pane.forceActiveFocus()
         MouseArea { anchors.fill:parent; onClicked:work.open=false }
         Rectangle { anchors.fill:parent; color:Qt.rgba(0,0,0,.46) }
@@ -148,6 +151,7 @@ Scope {
                             Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.summary || work.selectedJob.error || work.selectedJob.activity || "Waiting to start" : Brain.line || "Select a job to inspect its activity and decisions."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.soft }
                             Flow {
                                 width:parent.width; spacing:8
+                                ActionButton {id:planButton;text:"Task brief & plan";visible:!!work.selectedJob;enabled:Brain.online;onClicked:planEditor.show(work.selectedJob)}
                                 ActionButton { id:stopJobButton; visible:work.selectedJob && ["running","queued"].includes(work.selectedJob.status); text:work.selectedJob && work.selectedJob.status==="queued" ? "Cancel queued job" : "Stop this job"; enabled:Brain.online; onClicked:Brain.stopJob(work.selectedJob) }
                                 ActionButton { id:resultButton; visible:work.selectedJob && work.selectedJob.status==="done"; text:work.selectedJob && work.selectedJob.artifact ? "Open result" : "No saved result"; enabled:Brain.online && work.selectedJob && !!work.selectedJob.artifact; onClicked:Brain.link.send({cmd:"job",action:"result",ref:work.selectedJob.id}) }
                                 ActionButton { visible:Brain.live; text:"Stop current conversation"; enabled:Brain.online; onClicked:Brain.cancel() }
