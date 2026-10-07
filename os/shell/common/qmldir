@@ -50,3 +50,4 @@ SurfaceScrollBar 1.0 SurfaceScrollBar.qml
 ResourcePreview 1.0 ResourcePreview.qml
 CommandParameters 1.0 CommandParameters.qml
 PlanEditor 1.0 PlanEditor.qml
+DelegationSheet 1.0 DelegationSheet.qml

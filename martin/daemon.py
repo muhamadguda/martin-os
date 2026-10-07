@@ -3319,6 +3319,15 @@ class Martin:
                         await ws.send(json.dumps({"type": "ok", "id": art["id"] if art else None}))
                     except Exception as e:
                         await ws.send(json.dumps({"type": "error", "error": str(e)}))
+                elif c == "delegate":
+                    from martin.job_boundaries import delegation
+                    try:
+                        spec=delegation(cmd,Path.home())
+                        if spec['connectors'] and not self.cfg.get('jobs_connectors',True):raise ValueError('Connected services are disabled for background jobs.')
+                        job=await asyncio.to_thread(self.jobs.start,**spec)
+                        result=dict(type='delegation_result',ok=True,job=job,text='Task created with '+('Read & report' if spec['policy']=='read_only' else 'Review changes')+' scope.')
+                    except (ValueError,OSError) as error:result=dict(type='delegation_result',ok=False,text=str(error))
+                    await ws.send(json.dumps(dict(result,requestId=str(cmd.get('requestId','')))))
                 elif c == "parameter_command":
                     from martin.command_params import execute
                     result = await asyncio.to_thread(execute, str(cmd.get("id", "")), cmd.get("parameters"), self)

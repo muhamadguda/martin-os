@@ -11,8 +11,10 @@ Scope {
     property var screenModel:Quickshell.screens[0]
     property var shell
     property bool open: false
-    onOpenChanged:if(!open)planEditor.open=false
+    onOpenChanged:if(!open){planEditor.open=false;delegation.open=false}
     PlanEditor {id:planEditor;screenModel:work.screenModel}
+    DelegationSheet {id:delegation;screenModel:work.screenModel}
+    property alias delegationGeometry:delegation.testGeometry
     property alias planGeometry:planEditor.testGeometry
     property string selectedId: ""
     property string filter: "active"
@@ -41,7 +43,7 @@ Scope {
             const item = railItems.itemAt(i), position = point(item)
             choices.push(position ? Object.assign(position, {id:item.modelData.id}) : null)
         }
-        return {filters:filters, choices:choices, open:open, online:Brain.online, selected:selectedJob ? selectedJob.id : "", decisions:decisions, stop:point(stopJobButton), plan:point(planButton),planEditor:planEditor.testGeometry,result:point(resultButton), recovery:point(recoveryButton), undo:point(undoButton), review:review, receipt:receipt}
+        return {filters:filters, choices:choices, open:open, online:Brain.online, selected:selectedJob ? selectedJob.id : "", decisions:decisions, stop:point(stopJobButton), delegate:point(delegateButton),plan:point(planButton),planEditor:planEditor.testGeometry,result:point(resultButton), recovery:point(recoveryButton), undo:point(undoButton), review:review, receipt:receipt}
     }
     function recovery() { filesMode = true; review = null; receipt = ""; Brain.link.send({cmd:"checkpoint", action:"list"}) }
     Connections {
@@ -63,7 +65,7 @@ Scope {
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "martin-agent-work"
-        WlrLayershell.keyboardFocus: work.open && !planEditor.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: work.open && !planEditor.open && !delegation.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         onVisibleChanged: if (visible) pane.forceActiveFocus()
         MouseArea { anchors.fill:parent; onClicked:work.open=false }
         Rectangle { anchors.fill:parent; color:Qt.rgba(0,0,0,.46) }
@@ -94,6 +96,7 @@ Scope {
                         model:[["active","Active"],["decisions","Needs you"],["finished","Recent results"],["all","All"]]
                         ActionButton { text:modelData[1]; primary:work.filter===modelData[0] && !work.filesMode; onClicked:{work.filesMode=false;work.filter=modelData[0];work.selectedId="";work.receipt="";Brain.jobActionMessage=""} }
                     }
+                    ActionButton {id:delegateButton;text:"Delegate task";enabled:Brain.online;onClicked:delegation.show()}
                     ActionButton { id:recoveryButton; text:"File recovery"; primary:work.filesMode; enabled:Brain.online; onClicked:work.recovery() }
                 }
                 Text { visible:!!work.receipt || !!Brain.jobActionMessage; width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? work.receipt : Brain.jobActionMessage; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.soft }
@@ -148,6 +151,7 @@ Scope {
                             width:parent.width; spacing:12; visible:!work.filesMode
                             Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.title : Brain.live ? "With you now" : "Ready when you are"; font.family:Theme.display; font.pixelSize:Theme.font(25); color:Theme.ink }
                             Text { visible:!!work.selectedJob; width:parent.width; text:work.selectedJob ? work.selectedJob.status.toUpperCase()+"  ·  "+(work.selectedJob.brain || "agent")+"  ·  "+(work.selectedJob.steps || 0)+" observed tool calls" : ""; font.family:Theme.mono; font.pixelSize:Theme.font(10); color:Theme.dim }
+                            Text {visible:!!work.selectedJob && !!work.selectedJob.policy && work.selectedJob.policy!=="standard";width:parent.width;wrapMode:Text.WordWrap;text:work.selectedJob ? (work.selectedJob.policy==="read_only" ? "Read & report" : "Review changes")+" · "+(work.selectedJob.connectors ? "Connected services included" : "Connected services excluded")+" · Starts in "+work.selectedJob.working_dir : "";textFormat:Text.PlainText;color:Theme.accent;font.family:Theme.ui;font.pixelSize:Theme.font(12)}
                             Text { width:parent.width; wrapMode:Text.WordWrap; text:work.selectedJob ? work.selectedJob.summary || work.selectedJob.error || work.selectedJob.activity || "Waiting to start" : Brain.line || "Select a job to inspect its activity and decisions."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.soft }
                             Flow {
                                 width:parent.width; spacing:8

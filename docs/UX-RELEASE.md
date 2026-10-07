@@ -26,7 +26,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 17 | Object actions and dropping files onto the orb | Complete: real external Wayland drops, clipboard and reviewed requests across all 7 realms at both sizes |
 | 18 | Inline command parameters | Complete: typed volume/brightness/timer review, validation, retained edits and acknowledgements in all 7 realms at both sizes |
 | 19 | Editable agent plans and steering | Complete: private queued revisions, real stream-reported steps and retained-draft steering across all 7 realms at both sizes |
-| 20 | Task delegation boundaries | Pending |
+| 20 | Task delegation boundaries | Complete: scoped worker and all 7 native flows at both sizes |
 | 21 | Mission results shelf | Pending |
 | 22 | Change receipts and supported recovery | Pending |
 | 23 | Inspect, correct, forget and pin memory | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–19 are complete. Next: task delegation boundaries (item 20).
+Items 1–20 are complete. Next: mission results shelf (item 21).
 
 ## Agent activity (item 2)
 
@@ -434,3 +434,25 @@ pointer/keyboard edits, disk persistence, draft retention, queued-to-running ste
 reported steps and Codex boundaries in every realm at both sizes. The compact test
 explicitly reloads the newer fixture version after the stale-version guard rejects it.
 Rendered Halo editor inspected.
+
+## Delegation boundaries (item 20)
+
+Every realm provides an explicit task title, editable brief, starting folder, mission,
+connected-service choice and Read & report / Review changes scope. Escape and offline
+states retain drafts. Creation requires a matching acknowledgement; missing replies
+never trigger retries. The starting folder is a tool boundary, not an OS sandbox.
+
+Scoped Claude workers use restricted configuration and an explicit all-tool Martin
+gate. Read-only tasks allow reads and task-local result files; other actions are denied.
+Review tasks require exact one-time approval for other actions. Symlink escapes and
+unincluded connected services are refused. Scoped tasks cannot fall back to an
+unscoped engine. Installed Claude 2.1.284 help and the
+[official CLI reference](https://code.claude.com/docs/en/cli-reference) and
+[hook reference](https://code.claude.com/docs/en/hooks) verified these controls.
+
+`job_boundaries_check.py`, `job_scoped_worker_check.py` and existing
+`job_talk_check.py` pass, including a real isolated worker subprocess.
+`os_delegation_check.py` passes actual keyboard/pointer interactions in all seven
+realms at 1280×720 and 1536×864: scope selection, service choice, retained drafts
+and exactly one explicitly created task persisted with its reviewed metadata.
+Rendered Halo sheet inspected.

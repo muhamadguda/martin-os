@@ -115,12 +115,12 @@ class JobTalk:
 
     def gate(self, ref, tool, inp, cwd):
         """Allow an exact approved invocation once, otherwise register it and deny now."""
-        from martin.gate import classify_tool
-        desc = classify_tool(tool, inp)
-        if not desc:
-            return dict(ok=True, reason='No approval needed.')
+        from martin.job_boundaries import tool_policy
         with self.talk:
             j = self._live(ref)
+            decision,desc=tool_policy(j,tool,inp)
+            if decision=='allow':return dict(ok=True,reason=desc)
+            if decision=='deny':return dict(ok=False,reason=desc)
             invocation = dict(tool=tool, input=inp, cwd=cwd)
             items = self.pending(j, True)
             p = next((p for p in reversed(items) if p.get('invocation') == invocation

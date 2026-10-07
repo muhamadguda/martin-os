@@ -30,6 +30,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import signal
 import subprocess
 import threading
@@ -110,7 +111,7 @@ class Job:
 
     def public(self, full=False) -> dict:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
-                "summary", "brain", "error", "artifact", "not_before", "retries", "kind"]
+                "summary", "brain", "error", "artifact", "not_before", "retries", "kind", "policy", "working_dir", "mission", "connectors"]
         if full:
             keys += ["instructions", "pid", "cwd", "model", "effort", "watch", "observed_plan"]
         return {k: getattr(self, k, None) for k in keys}
@@ -170,12 +171,13 @@ class Jobs(JobTalk):
 
     # ---- lifecycle ----
     def start(self, title: str, instructions: str, kind: str = "job", model: str | None = None,
-              effort: str | None = None, watch: str | None = None, connectors: bool = False) -> dict:
+              effort: str | None = None, watch: str | None = None, connectors: bool = False,
+              policy: str = "standard", working_dir: str | None = None, mission: str = "") -> dict:
         title = (title or "Background job").strip()[:80]
         j = Job({"id": slug(title), "title": title, "instructions": instructions.strip(), "status": "queued",
                  "created": _now(), "started": None, "finished": None, "activity": "Waiting to start",
                  "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None,
-                 "kind": kind, "model": model, "effort": effort, "watch": watch, "connectors": bool(connectors)})
+                 "kind": kind, "policy":policy,"working_dir":working_dir,"mission":mission,"model": model, "effort": effort, "watch": watch, "connectors": bool(connectors)})
         j.save()
         self.pending_cache[j.id] = []
         with self.lock:
@@ -232,7 +234,9 @@ class Jobs(JobTalk):
                       f"\n\nTHE JOB: {j.title}\n{j.instructions}")
         ok = self._run_claude(j, prompt)
         if ok is None and j.status == "running" and not self.pending(j):  # Keep decisions on Claude
-            ok = self._run_codex(j, prompt)
+            if getattr(j,"policy","standard") in ("read_only","review_changes"):
+                ok=False;j.error="This scoped task requires Claude; unscoped fallback was not started."
+            else:ok = self._run_codex(j, prompt)
         if j.status == "cancelled":
             return
         if ok is None and j.status == "running" and (getattr(j, "retries", 0) or 0) < 8:
@@ -299,6 +303,12 @@ class Jobs(JobTalk):
         kind_ = getattr(j, "kind", None) or "job"
         use_conn = (kind_ == "check" and getattr(j, "connectors", False)) or \
                    (kind_ in ("job", "helper") and self.m.cfg.get("jobs_connectors", True))
+        if getattr(j,"policy","standard") in ("read_only","review_changes"):use_conn=bool(getattr(j,"connectors",False)) and self.m.cfg.get("jobs_connectors",True)
+        if getattr(j,"policy","standard") in ("read_only","review_changes"):
+            gate_program=shutil.which("martin") or str(HOME/".local/bin/martin")
+            settings={"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":shlex.quote(gate_program)+" gate-hook","timeout":10}]}]}}
+            cmd += ["--restricted","--settings",json.dumps(settings),"--add-dir",str(j.dir),"--tools","Read,Glob,Grep,Write,Edit,WebSearch,WebFetch,Bash,TodoWrite,TaskCreate,TaskUpdate,TaskGet,TaskList"]
+            prompt += "\n\nREVIEWED TASK BOUNDARY: "+j.policy+". Use Read/Glob/Grep for inspection. Save result files inside "+str(j.dir)+". Other tools are checked by MARTIN’s gate; do not bypass it."
         if not use_conn:
             cmd.append("--strict-mcp-config")
         if getattr(j, "kind", None) == "check":              # a silent check needs no planning, agents or scheduling tools
@@ -311,7 +321,7 @@ class Jobs(JobTalk):
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
         j.brain = "claude"
         try:
-            p = subprocess.Popen(_nice(cmd), cwd=HOME / "Martin", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            p = subprocess.Popen(_nice(cmd), cwd=Path(getattr(j,"working_dir",None) or HOME / "Martin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env, start_new_session=True)
         except OSError:
             return None
@@ -325,7 +335,7 @@ class Jobs(JobTalk):
                 self.procs[j.id], j.pid = p, p.pid
                 for message in self.inbox.pop(j.id, []):
                     self._send(j, message)
-            j.cwd = str(HOME / "Martin")
+            j.cwd = str(getattr(j,"working_dir",None) or HOME / "Martin")
             j.save()
             for line in p.stdout:
                 try:

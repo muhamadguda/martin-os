@@ -218,6 +218,12 @@ async def gate_hook():
                          "permissionDecision": "deny" if bad else "allow",
                          "permissionDecisionReason": "A silent check is read-only: this would change something, so it's blocked." if bad else ""}}))
         return 0
+    if os.environ.get("MARTIN_JOB"):
+        try:
+            result = await job_rpc(dict(action="gate",ref=os.environ["MARTIN_JOB"],tool=tool,input=inp,cwd=ev.get("cwd") or os.getcwd()))
+            ok,reason=bool(result.get("ok")),result.get("reason","Denied.")
+        except Exception:ok,reason=False,"MARTIN's job gate is unreachable; this action is blocked."
+        print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow" if ok else "deny","permissionDecisionReason":reason}}));return 0
     desc = classify_tool(tool, inp)
     if not desc:
         m = re.match(r"mcp__claude_ai_(\w+?)__", tool)
@@ -226,17 +232,6 @@ async def gate_hook():
             taint.mark("your " + m.group(1).replace("_", " "))
         return 0                                   # not risky: normal flow
     full = describe(str(inp.get("command", tool)), desc)
-    if os.environ.get("MARTIN_JOB"):
-        try:
-            result = await job_rpc(dict(action="gate", ref=os.environ["MARTIN_JOB"],
-                                        tool=tool, input=inp, cwd=ev.get("cwd") or os.getcwd()))
-            ok, reason = bool(result.get("ok")), result.get("reason", "Denied.")
-        except Exception:
-            ok, reason = False, "MARTIN's job gate is unreachable; this action is blocked."
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                         "permissionDecision": "allow" if ok else "deny",
-                         "permissionDecisionReason": reason}}))
-        return 0
     ok, reason = False, "Declined: no answer from the user."
     try:
         async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2) as ws:
