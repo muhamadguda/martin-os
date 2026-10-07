@@ -47,3 +47,8 @@ gallery screenshot was visually inspected.
 The underlying upstream descriptor/thread failure has not been reproduced in a
 fresh shell. The lifecycle change reduces its suspected trigger; supervision
 contains the observed failure if it recurs. Overnight stability remains to verify.
+
+After the complete UX/application styling changes, another isolated 1280×720 pass
+completed 20 opens, seven keyboard previews per opening, and Escape. Opening checks
+were 0.198–0.367 seconds; RSS stayed within 310.2–318.4 MiB, ending at 314.8 MiB.
+The test checks new log output during its run, preserving earlier diagnostic history.

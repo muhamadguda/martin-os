@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Install supported realm styling, preserving user settings and a rollback snapshot."""
+import configparser,json,os,re,shutil,subprocess,sys,tempfile,time
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'identity'))
+from forge.themes import get
+from forge.apps import ACCENTS
+
+def atomic(target,data):
+ target.parent.mkdir(parents=True,exist_ok=True)
+ if target.is_symlink():raise ValueError('Refusing to replace a user settings symlink: '+str(target))
+ fd,name=tempfile.mkstemp(prefix='.appearance-',dir=target.parent)
+ try:
+  with os.fdopen(fd,'w') as f:f.write(data);f.flush();os.fsync(f.fileno())
+  os.replace(name,target)
+ finally:Path(name).unlink(missing_ok=True)
+
+def install(tid):
+ t=get(tid);c=Path(os.environ.get('XDG_CONFIG_HOME',str(Path.home()/'.config')));d=Path(os.environ.get('XDG_DATA_HOME',str(Path.home()/'.local/share')))
+ source=ROOT/'identity/themes'/tid/'apps';fragment=c/'martin/os/foot-theme.ini';foot=c/'foot/foot.ini'
+ portal=c/'xdg-desktop-portal/martin-portals.conf'
+ backend=d/'xdg-desktop-portal/portals/martin.portal';activation=d/'dbus-1/services/org.freedesktop.impl.portal.desktop.martin.service';dropin=c/'systemd/user/xdg-desktop-portal.service.d/martin-appearance.conf'
+ files=[portal,backend,activation,dropin,c/'gtk-3.0/settings.ini',c/'gtk-4.0/settings.ini',c/'xsettingsd/xsettingsd.conf',foot,fragment]
+ if any(p.is_symlink() for p in files):raise ValueError('Appearance settings symlinks require an explicit user-managed destination.')
+ snapshot=c/'martin/os/appearance-backups'/str(time.time_ns());snapshot.mkdir(parents=True,mode=0o700)
+ manifest=[]
+ for i,p in enumerate(files):
+  manifest.append({'path':str(p),'existed':p.exists(),'copy':str(i)})
+  if p.exists():shutil.copy2(p,snapshot/str(i))
+ (snapshot/'files.json').write_text(json.dumps(manifest,indent=2))
+ try:
+  # Native GTK3 theme inherits the installed toolkit rather than a private CSS clone.
+  theme=d/'themes'/t['kname']/'gtk-3.0';theme.mkdir(parents=True,exist_ok=True)
+  shutil.copy2(source/'gtk-3.0/gtk.css',theme/'gtk.css')
+  for major in (3,4):
+   target=c/f'gtk-{major}.0/settings.ini';parser=configparser.ConfigParser(interpolation=None);parser.optionxform=str
+   if target.exists():parser.read(target)
+   if not parser.has_section('Settings'):parser.add_section('Settings')
+   settings={'gtk-font-name':f"{t['type']['ui']} {t['type']['size']}",'gtk-icon-theme-name':t['kname']+'-Icons','gtk-application-prefer-dark-theme':str(t['dark']).lower()}
+   if major==3:settings['gtk-theme-name']=t['kname']
+   else:
+    settings.pop('gtk-application-prefer-dark-theme',None)
+    parser.remove_option('Settings','gtk-application-prefer-dark-theme')
+    settings['gtk-interface-color-scheme']='dark' if t['dark'] else 'light'
+   for key,value in settings.items():parser.set('Settings',key,value)
+   import io
+   output=io.StringIO();parser.write(output,space_around_delimiters=False);atomic(target,output.getvalue())
+  xsettings=c/'xsettingsd/xsettingsd.conf';xs=xsettings.read_text() if xsettings.exists() else ''
+  for key,value in {'Net/ThemeName':t['kname'],'Net/IconThemeName':t['kname']+'-Icons','Gtk/FontName':f"{t['type']['ui']} {t['type']['size']}"}.items():
+   line=key+' '+json.dumps(value)
+   xs=re.sub(r'^'+re.escape(key)+r'\s+.*$',lambda _:line,xs,flags=re.M) if re.search(r'^'+re.escape(key)+r'\s',xs,re.M) else xs.rstrip()+'\n'+line+'\n'
+  atomic(xsettings,xs)
+  atomic(fragment,(source/'foot.ini').read_text())
+  original=foot.read_text() if foot.exists() else '[main]\nterm=xterm-256color\n'
+  begin='# BEGIN MARTIN REALM APPEARANCE';end='# END MARTIN REALM APPEARANCE'
+  if begin in original:
+   before,rest=original.split(begin,1)
+   if end not in rest:raise ValueError('Incomplete managed foot appearance block; settings retained in '+str(snapshot))
+   original=before+rest.split(end,1)[1]
+  combined=original.rstrip()+f'\n\n{begin}\n[main]\ninclude={fragment}\n{end}\n'
+  # Check the complete config, including preserved user bindings, before replacing it.
+  fd,name=tempfile.mkstemp(prefix='foot-check-',suffix='.ini',dir=snapshot)
+  with os.fdopen(fd,'w') as f:f.write(combined)
+  check=subprocess.run(['foot','--check-config','--config',name],capture_output=True,text=True)
+  Path(name).unlink()
+  if check.returncode:raise ValueError('Foot settings were not changed: '+check.stderr.strip())
+  atomic(foot,combined)
+  # Only appearance uses Martin's read-only backend; other portal handlers retain their defaults.
+  portal.parent.mkdir(parents=True,exist_ok=True)
+  existing=c/'xdg-desktop-portal/portals.conf'
+  parser=configparser.ConfigParser(interpolation=None);parser.optionxform=str
+  if portal.exists():parser.read(portal)
+  elif existing.exists():parser.read(existing)
+  else:parser.read('/usr/share/xdg-desktop-portal/hyprland-portals.conf')
+  if not parser.has_section('preferred'):parser.add_section('preferred')
+  parser.set('preferred','org.freedesktop.impl.portal.Settings','martin')
+  output=io.StringIO();parser.write(output,space_around_delimiters=False);atomic(portal,output.getvalue())
+  backend=d/'xdg-desktop-portal/portals/martin.portal'
+  atomic(backend,'[portal]\nDBusName=org.freedesktop.impl.portal.desktop.martin\nInterfaces=org.freedesktop.impl.portal.Settings;\nUseIn=MARTIN\n')
+  activation=d/'dbus-1/services/org.freedesktop.impl.portal.desktop.martin.service'
+  atomic(activation,'[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.martin\nExec='+str(ROOT/'os/bin/martin-appearance-portal')+'\n')
+  data_dirs=':'.join(dict.fromkeys([str(d)]+os.environ.get('XDG_DATA_DIRS','/usr/local/share:/usr/share').split(':')))
+  escaped=data_dirs.replace('\\','\\\\').replace('"','\\"').replace('%','%%')
+  atomic(dropin,'[Service]\nEnvironment="XDG_DATA_DIRS='+escaped+'"\n')
+  # GTK4/libadwaita follows supported platform color/accent settings; no global CSS overrides.
+  if os.environ.get('MARTIN_APPEARANCE_NO_GSETTINGS')!='1':
+   values={'color-scheme':'prefer-dark' if t['dark'] else 'prefer-light','accent-color':ACCENTS[tid],'font-name':f"{t['type']['ui']} {t['type']['size']}",'monospace-font-name':f"{t['type']['mono']} {t['type']['termSize']}",'icon-theme':t['kname']+'-Icons','gtk-theme':t['kname']}
+   keys=set(subprocess.check_output(['gsettings','list-keys','org.gnome.desktop.interface'],text=True).split());saved={}
+   for key,value in values.items():
+    if key not in keys:continue
+    saved[key]=subprocess.check_output(['gsettings','get','org.gnome.desktop.interface',key],text=True).strip()
+   (snapshot/'gsettings.json').write_text(json.dumps(saved,indent=2))
+   for key,value in values.items():
+    if key in keys:subprocess.run(['gsettings','set','org.gnome.desktop.interface',key,value],check=True)
+  portal_changed=any(not item['existed'] or (snapshot/item['copy']).read_bytes()!=Path(item['path']).read_bytes() for item in manifest[:4])
+  if os.environ.get('MARTIN_OS_SESSION')=='1' and os.environ.get('MARTIN_OS_TEST')!='1':
+   if portal_changed:
+    subprocess.run(['systemctl','--user','daemon-reload'],check=True)
+    subprocess.run(['systemctl','--user','restart','xdg-desktop-portal.service'],check=True)
+   subprocess.run(['pkill','-HUP','-u',str(os.getuid()),'-x','xsettingsd'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+  print(json.dumps({'ok':True,'realm':tid,'backup':str(snapshot),'gtk3Theme':t['kname'],'gnomeAccent':ACCENTS[tid],'portalAccent':t['c']['accent'],'portalReloaded':portal_changed and os.environ.get('MARTIN_OS_SESSION')=='1' and os.environ.get('MARTIN_OS_TEST')!='1','foot':str(fragment)}))
+ except (ValueError,OSError,subprocess.SubprocessError,configparser.Error):
+  for item in manifest:
+   target=Path(item['path'])
+   if item['existed']:atomic(target,(snapshot/item['copy']).read_text())
+   else:target.unlink(missing_ok=True)
+  if (snapshot/'gsettings.json').exists():
+   for key,value in json.loads((snapshot/'gsettings.json').read_text()).items():
+    subprocess.run(['gsettings','set','org.gnome.desktop.interface',key,value],capture_output=True)
+  raise
+if __name__=='__main__':
+ try:install(sys.argv[1])
+ except (ValueError,OSError,subprocess.SubprocessError,configparser.Error,KeyError) as error:print(str(error),file=sys.stderr);sys.exit(1)

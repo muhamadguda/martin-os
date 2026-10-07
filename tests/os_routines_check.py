@@ -45,7 +45,7 @@ async def main():
     for name in ['halo','monolith','solace','vanguard','atlas','tide','observatory']:
      effects.write_text('');writer.REMINDERS.write_text('[]');await realm(name);await ipc('routines');await asyncio.sleep(.6);await click((await form())['new']);await edit((await form())['name'],'QA '+name+' studio')
      await add('set timer','os.timer');s=await ready(lambda s:len(s.get('fields',[]))==2)
-     await edit(s['fields'][0],'7');await edit((await form())['fields'][1],name+' tea $(literal)')
+     await edit(s['fields'][0],'7');await asyncio.sleep(.3);await key('-k','Tab');await key('-M','ctrl','-k','a','-m','ctrl',name+' tea $(literal)');await ready(lambda s:s['steps'][0]['parameters'].get('label')==name+' tea $(literal)')
      await add('QA record first','qa.routine.first');await add('QA reviewed action','qa.routine.review')
      s=await form();assert s['steps'][0]['parameters']=={'minutes':'7','label':name+' tea $(literal)'},s
      await key('-k','Escape');await asyncio.sleep(.2);await ipc('routines');s=await ready(lambda s:s.get('open') and len(s.get('steps',[]))==3)

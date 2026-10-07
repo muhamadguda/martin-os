@@ -1,15 +1,15 @@
-"""python3 -m forge build [theme|all] | list | check
+"""python3 -m forge build|apply|apps [theme|all] | list | check
 
 Builds every surface of a MARTIN OS theme into identity/themes/<id>/.
 """
 import sys
 
-from . import aurorae, colors, hypr, icons, konsole, kvantum, plasma, tokens
+from . import apps, aurorae, colors, hypr, icons, konsole, kvantum, plasma, tokens
 from .themes import THEMES, get
 from .util import contrast
 
 STEPS = [("colors", colors.build), ("plasma style", plasma.build), ("kvantum", kvantum.build),
-         ("decoration", aurorae.build), ("konsole", konsole.build), ("icons", icons.build), ("engine", hypr.build), ("shell tokens", tokens.build)]
+         ("decoration", aurorae.build), ("konsole", konsole.build), ("icons", icons.build), ("engine", hypr.build), ("shell tokens", tokens.build), ("supported apps", apps.build)]
 
 
 def check(t):
@@ -45,6 +45,9 @@ def main(argv):
         for tid in (list(THEMES) if len(argv) < 2 or argv[1] == "all" else [argv[1]]):
             print(tid, "wallpaper ->", wallpaper.build(get(tid)))
         return 0
+    if cmd not in ("build", "apply", "apps", "check"):
+        print("Use build, apply, apps, check, list, sounds or wallpaper", file=sys.stderr)
+        return 2
     which = list(THEMES) if len(argv) < 2 or argv[1] == "all" else [argv[1]]
     if cmd == "check":
         bad = 0
@@ -55,8 +58,12 @@ def main(argv):
     for tid in which:
         t = get(tid)
         for name, fn in STEPS:
+            if cmd == "apps" and name != "supported apps":
+                continue
+            if cmd == "apply" and name == "icons" and (icons.out_dir(t, "icons") / (t["kname"] + "-Icons") / "index.theme").exists():
+                continue
             fn(t)
-        print(f"{tid}: built ({', '.join(n for n, _ in STEPS)})")
+        print(f"{tid}: {cmd} complete")
     return 0
 
 

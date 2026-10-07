@@ -77,12 +77,12 @@ Scope {
                 Rectangle {width:1;height:parent.height;color:Theme.a(Theme.line,.14)}
                 Column {id:builder;width:body.width-body.children[0].width-body.spacing*2-1;height:parent.height;spacing:10
                     Rectangle {width:parent.width;height:44;radius:10;color:Theme.surface;border.width:1;border.color:nameInput.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-                        TextInput {id:nameInput;anchors.fill:parent;anchors.margins:12;maximumLength:80;clip:true;selectByMouse:true;color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(17);Accessible.name:"Routine name";onTextEdited:form.dirty=true}
+                        TextInput {id:nameInput;activeFocusOnTab:true;anchors.fill:parent;anchors.margins:12;maximumLength:80;clip:true;selectByMouse:true;color:Theme.ink;font.family:Theme.display;font.pixelSize:Theme.font(17);Accessible.name:"Routine name";onTextEdited:form.dirty=true}
                         Text {anchors.fill:nameInput;visible:!nameInput.text;text:"Name this routine";font.family:Theme.ui;font.pixelSize:Theme.font(15);color:Theme.dim}
                     }
                     Text {width:parent.width;text:form.mission ? "For "+form.mission : "Available across missions";font.family:Theme.mono;font.pixelSize:Theme.font(11);color:Theme.dim;wrapMode:Text.WordWrap}
                     Rectangle {width:parent.width;height:40;radius:10;color:Theme.surface;border.width:1;border.color:addQuery.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-                        TextInput {id:addQuery;anchors.fill:parent;anchors.margins:10;maximumLength:200;selectByMouse:true;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);Accessible.name:"Find a stored action to add"}
+                        TextInput {id:addQuery;activeFocusOnTab:true;anchors.fill:parent;anchors.margins:10;maximumLength:200;selectByMouse:true;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);Accessible.name:"Find a stored action to add"}
                         Text {anchors.fill:addQuery;visible:!addQuery.text;text:"Find an action to add…";font.family:Theme.ui;font.pixelSize:Theme.font(14);color:Theme.dim}
                     }
                     ListView {id:choices;width:parent.width;height:90;model:addQuery.text ? Commands.search(addQuery.text).slice(0,4) : [];clip:true;spacing:4;boundsBehavior:Flickable.StopAtBounds
@@ -108,7 +108,7 @@ Scope {
                                     Column {required property var modelData;width:stepColumn.width;spacing:6
                                         Text {text:modelData.label;font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.dim}
                                         Rectangle {width:parent.width;height:40;radius:8;color:Theme.bg;border.width:1;border.color:parameter.activeFocus ? Theme.accent : Theme.a(Theme.line,.18)
-                                            TextInput {id:parameter;anchors.fill:parent;anchors.margins:10;text:String(step.values[parent.parent.modelData.key]!==undefined ? step.values[parent.parent.modelData.key] : parent.parent.modelData.default);selectByMouse:true;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);Accessible.name:parent.parent.modelData.label;onTextEdited:{step.values=Object.assign({},step.values,{[parent.parent.modelData.key]:text});form.steps[step.index].parameters=Object.assign({},step.values);form.dirty=true}onActiveFocusChanged:if(activeFocus){const p=mapToItem(stepRows.contentItem,0,0);stepRows.contentY=Math.max(0,Math.min(stepRows.contentHeight-stepRows.height,p.y-stepRows.height/2))}}
+                                            TextInput {id:parameter;activeFocusOnTab:true;anchors.fill:parent;anchors.margins:10;text:String(step.values[parent.parent.modelData.key]!==undefined ? step.values[parent.parent.modelData.key] : parent.parent.modelData.default);selectByMouse:true;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);Accessible.name:parent.parent.modelData.label;onTextEdited:{step.values=Object.assign({},step.values,{[parent.parent.modelData.key]:text});form.steps[step.index].parameters=Object.assign({},step.values);form.dirty=true}onActiveFocusChanged:if(activeFocus){const p=mapToItem(stepRows.contentItem,0,0);stepRows.contentY=Math.max(0,Math.min(stepRows.contentHeight-stepRows.height,p.y-stepRows.height/2))}}
                                         }
                                         property alias input:parameter
                                     }

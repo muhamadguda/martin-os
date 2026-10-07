@@ -37,22 +37,29 @@ Scope {
     Column {id:body;width:parent.width;spacing:14
      Text {text:"Task title";color:Theme.soft;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
      Rectangle {width:parent.width;height:48;radius:10;color:Theme.surface;border.width:1;border.color:title.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-      TextInput {id:title;anchors.fill:parent;anchors.margins:12;maximumLength:80;clip:true;selectByMouse:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(16);Accessible.name:"Task title"}
+      TextInput {id:title;activeFocusOnTab:true;anchors.fill:parent;anchors.margins:12;maximumLength:80;clip:true;selectByMouse:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(16);Accessible.name:"Task title"}
      }
      Text {text:"Task brief and desired result";color:Theme.soft;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
      Rectangle {width:parent.width;height:Math.max(140,brief.contentHeight+28);radius:12;color:Theme.surface;border.width:1;border.color:brief.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-      TextEdit {id:brief;x:14;y:14;width:parent.width-28;wrapMode:TextEdit.Wrap;selectByMouse:true;textFormat:TextEdit.PlainText;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);Accessible.name:"Task brief and desired result";onActiveFocusChanged:if(activeFocus)Qt.callLater(()=>{const p=parent.mapToItem(body,0,0);content.contentY=Math.max(0,Math.min(p.y,content.contentHeight-content.height))})}
+      TextEdit {id:brief;activeFocusOnTab:true;x:14;y:14;width:parent.width-28;wrapMode:TextEdit.Wrap;selectByMouse:true;textFormat:TextEdit.PlainText;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);Accessible.name:"Task brief and desired result";onActiveFocusChanged:if(activeFocus)Qt.callLater(()=>{const p=parent.mapToItem(body,0,0);content.contentY=Math.max(0,Math.min(p.y,content.contentHeight-content.height))})}
      }
      Text {text:"Starting folder";color:Theme.soft;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
      Rectangle {width:parent.width;height:48;radius:10;color:Theme.surface;border.width:1;border.color:folder.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
-      TextInput {id:folder;anchors.fill:parent;anchors.margins:12;text:Quickshell.env("HOME")+"/Martin";selectByMouse:true;clip:true;color:Theme.ink;font.family:Theme.mono;font.pixelSize:Theme.font(12);Accessible.name:"Starting folder"}
+      TextInput {id:folder;activeFocusOnTab:true;anchors.fill:parent;anchors.margins:12;text:Quickshell.env("HOME")+"/Martin";selectByMouse:true;clip:true;color:Theme.ink;font.family:Theme.mono;font.pixelSize:Theme.font(12);Accessible.name:"Starting folder"}
      }
      Flow {width:parent.width;spacing:8
       ActionButton {id:readOnly;text:"Read & report";primary:delegate.policy==="read_only";Accessible.checkable:true;Accessible.checked:primary;onClicked:delegate.policy="read_only"}
       ActionButton {id:review;text:"Review changes";primary:delegate.policy==="review_changes";Accessible.checkable:true;Accessible.checked:primary;onClicked:delegate.policy="review_changes"}
      }
      Text {width:parent.width;wrapMode:Text.WordWrap;text:delegate.policy==="read_only" ? "Reading tools and task-local result files are allowed. Other actions are blocked." : "Reading tools and task-local results are allowed. Other actions require your exact approval.";color:Theme.soft;font.family:Theme.ui;font.pixelSize:Theme.font(12)}
-     Controls.Switch {id:connections;text:"Include connected services";checked:false;palette.windowText:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(13);Accessible.name:text}
+     Controls.Switch {id:connections;text:"Include connected services";checked:false;font.family:Theme.ui;font.pixelSize:Theme.font(13);Accessible.name:text
+      padding:6;spacing:12;implicitWidth:indicator.width+contentItem.implicitWidth+24;implicitHeight:Math.max(40,contentItem.implicitHeight+12)
+      indicator:Rectangle {implicitWidth:44;implicitHeight:26;x:connections.leftPadding;y:(connections.height-height)/2;radius:Theme.upper ? 3 : 13;color:connections.checked ? Theme.accent : Theme.surface2;border.width:1;border.color:connections.activeFocus ? Theme.accent : Theme.a(Theme.line,.28)
+       Rectangle {width:18;height:18;y:4;x:connections.checked ? parent.width-width-4 : 4;radius:Theme.upper ? 2 : 9;color:connections.checked ? Theme.onAccent : Theme.ink;Behavior on x {NumberAnimation {duration:Theme.motion(120)}}}
+      }
+      contentItem:Text {text:connections.text;color:Theme.ink;font:connections.font;leftPadding:connections.indicator.width+connections.spacing;verticalAlignment:Text.AlignVCenter;wrapMode:Text.Wrap}
+      Rectangle {anchors.fill:parent;anchors.margins:-2;color:"transparent";radius:6;border.width:1;border.color:Theme.accent;visible:connections.activeFocus}
+     }
      Text {width:parent.width;wrapMode:Text.WordWrap;text:"Requires Claude and Martin’s tool gate. The starting folder is not a filesystem sandbox.";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(11)}
     }
    }

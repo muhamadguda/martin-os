@@ -453,8 +453,8 @@ def build_config(t):
             n, f, p, tt = TX[sec]
             sx["text.normal.color"], sx["text.focus.color"], sx["text.press.color"], sx["text.toggle.color"] = n, f, p, tt
         for kk in list(sx.keys()):
-            if kk.startswith("text.") and kk.endswith(".color") and sx[kk].startswith("#000"):
-                sx[kk] = INK
+            if kk.startswith("text.") and kk.endswith(".color") and sec not in TX:
+                sx[kk] = DIM if "disabled" in kk else BRIGHT if any(state in kk for state in ("focus", "press", "toggle")) else INK
     if mono:
         for sec in ("PanelButtonCommand", "PanelButtonTool", "Tab", "HeaderSection", "MenuBarItem"):
             if sec in cp:

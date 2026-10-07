@@ -10,7 +10,7 @@ case "$T" in halo|monolith|solace|vanguard|atlas|tide|observatory) ;; *) echo "U
 TD=$ID/themes/$T
 [ -d "$TD" ] || { echo "no such experience: $T"; exit 1; }
 cd "$ID"
-python3 -m forge build "$T" >/dev/null
+python3 -m forge apply "$T" >/dev/null
 [ -d "$TD/sounds/ui" ] || ~/.local/share/martin/venv/bin/python -m forge sounds "$T" >/dev/null
 C=${XDG_CONFIG_HOME:-$HOME/.config}; D=${XDG_DATA_HOME:-$HOME/.local/share}
 mkdir -p "$C/martin" "$D/color-schemes" "$D/icons" "$D/konsole"
@@ -32,6 +32,15 @@ atomic_copy "$TD/shell/theme.json" "$C/martin/os/theme.json"
 # apps (Qt/KDE): colours, widget style, icons, fonts, terminal. Only inside the real
 # MARTIN OS session (a nested test must never restyle the host desktop's apps).
 if [ "${MARTIN_OS_SESSION:-0}" != 1 ]; then echo "$T" > "$C/martin/os/experience"; echo "MARTIN OS · $T (shell + engine)"; exit 0; fi
+mkdir -p "$C/martin/os/appearance-backups"
+qt_snapshot=$(mktemp -d "$C/martin/os/appearance-backups/qt-XXXXXX")
+chmod 700 "$qt_snapshot"
+for qt_settings in kdeglobals konsolerc Kvantum/kvantum.kvconfig; do
+    if [ -f "$C/$qt_settings" ]; then
+        mkdir -p "$qt_snapshot/$(dirname -- "$qt_settings")"
+        cp -p -- "$C/$qt_settings" "$qt_snapshot/$qt_settings"
+    fi
+done
 ln -sfn "$TD/colors/$KNAME.colors" "$D/color-schemes/$KNAME.colors"
 mkdir -p "$C/Kvantum"; ln -sfn "$TD/kvantum/$KNAME" "$C/Kvantum/$KNAME"
 ln -sfn "$TD/icons/$KNAME-Icons" "$D/icons/$KNAME-Icons"
@@ -44,5 +53,6 @@ f() { echo "$1,$2,-1,5,$3,0,0,0,0,0,0,0,0,0,0,1"; }
 kwriteconfig6 --file kdeglobals --group General --key font "$(f "$UI" "$SIZE" 400)"
 kwriteconfig6 --file kdeglobals --group General --key fixed "$(f "$MONO" "$SIZE" 400)"
 kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$KNAME.profile"
+"$ROOT/os/bin/martin-app-appearance" "$T"
 echo "$T" > "$C/martin/os/experience"
 echo "MARTIN OS · $T"

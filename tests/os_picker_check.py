@@ -33,6 +33,8 @@ pid = json.loads(run(["quickshell", "list", "--all", "--json"]))[0]["pid"]
 def rss():
     return int(next(line.split()[1] for line in Path(f"/proc/{pid}/status").read_text().splitlines() if line.startswith("VmRSS:")))
 
+log_path=runtime.parent / "shell.log"
+log_start=log_path.stat().st_size
 samples = []
 latencies = []
 for index in range(args.cycles):
@@ -52,7 +54,7 @@ for index in range(args.cycles):
     print(f"{index + 1}: open {latencies[-1]:.3f}s; RSS {samples[-1] / 1024:.1f} MiB", flush=True)
 assert max(latencies) < 3, "Picker became unresponsive"
 assert samples[-1] - samples[min(4, len(samples)-1)] < 64 * 1024, "Unbounded memory growth"
-log = (runtime.parent / "shell.log").read_text()
+log = log_path.read_bytes()[log_start:].decode("utf-8",errors="replace")
 assert "QSocketNotifier: Invalid socket" not in log, "Socket notifier failure"
 assert "Failed to load configuration" not in log, "QML load failure"
 print(f"PASS {args.cycles} picker opens, previews and Escape; bounded memory", flush=True)

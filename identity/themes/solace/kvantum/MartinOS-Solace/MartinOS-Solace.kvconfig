@@ -137,7 +137,7 @@ frame.top=1
 frame.bottom=1
 frame.left=1
 frame.right=1
-text.normal.color=#ffffffc8
+text.normal.color=#2a211d
 frame.expansion=0
 
 [DockTitle]
@@ -157,21 +157,21 @@ interior=true
 frame.left=1
 indicator.element=spin
 indicator.size=10
-text.normal.color=#ffffffc8
+text.normal.color=#2a211d
 
 [RadioButton]
 inherits=PanelButtonCommand
 frame=false
 interior.element=radio
-text.normal.color=#ffffffc8
-text.focus.color=white
+text.normal.color=#2a211d
+text.focus.color=#2a211d
 
 [CheckBox]
 inherits=PanelButtonCommand
 frame=false
 interior.element=checkbox
-text.normal.color=#ffffffc8
-text.focus.color=white
+text.normal.color=#2a211d
+text.focus.color=#2a211d
 
 [Focus]
 inherits=PanelButtonCommand
@@ -218,9 +218,9 @@ indicator.size=9
 
 [ToolboxTab]
 inherits=PanelButtonCommand
-text.normal.color=#ffffffc8
-text.press.color=#ffffff96
-text.focus.color=white
+text.normal.color=#2a211d
+text.press.color=#2a211d
+text.focus.color=#2a211d
 
 [Tab]
 inherits=PanelButtonCommand
@@ -282,8 +282,8 @@ text.margin=0
 frame=false
 interior.element=menubar
 frame.element=menubar
-text.normal.color=#ffffffc8
-text.focus.color=white
+text.normal.color=#2a211d
+text.focus.color=#2a211d
 frame.bottom=0
 frame.expansion=0
 
@@ -308,10 +308,10 @@ inherits=PanelButtonCommand
 frame.element=progress
 interior.element=progress
 text.margin=0
-text.normal.color=#ffffffc8
-text.focus.color=white
-text.press.color=white
-text.toggle.color=white
+text.normal.color=#2a211d
+text.focus.color=#2a211d
+text.press.color=#2a211d
+text.toggle.color=#2a211d
 text.bold=false
 frame.expansion=0
 frame.top=3

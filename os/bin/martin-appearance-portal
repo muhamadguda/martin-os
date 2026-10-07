@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Read-only XDG Settings backend: realm appearance and supported toolkit settings."""
+import json,os,signal
+from pathlib import Path
+import gi
+from gi.repository import Gio,GLib
+NAME='org.freedesktop.impl.portal.desktop.martin'
+OBJECT='/org/freedesktop/portal/desktop'
+IFACE='org.freedesktop.impl.portal.Settings'
+XML='''<node><interface name="org.freedesktop.impl.portal.Settings">
+<method name="ReadAll"><arg type="as" direction="in"/><arg type="a{sa{sv}}" direction="out"/></method>
+<method name="Read"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/></method>
+<signal name="SettingChanged"><arg type="s"/><arg type="s"/><arg type="v"/></signal>
+<property name="version" type="u" access="read"/></interface></node>'''
+class Appearance:
+ def __init__(self):
+  self.config=Path(os.environ.get('XDG_CONFIG_HOME',str(Path.home()/'.config')))/'martin/os';self.signature=None;self.theme={};self.prefs={};self.values={};self.bus=None
+  self.settings=Gio.Settings.new('org.gnome.desktop.interface');self.settings.connect('changed',lambda *args:self.refresh(True));self.refresh(True)
+ def refresh(self,force=False):
+  paths=[self.config/'theme.json',self.config/'ui-preferences.json']
+  def stamp(p):
+   try:s=p.stat();return s.st_ino,s.st_mtime_ns,s.st_size
+   except OSError:return None
+  signature=tuple(stamp(p) for p in paths)
+  if not force and signature==self.signature:return True
+  self.signature=signature
+  for p,attribute in zip(paths,('theme','prefs')):
+   try:
+    if p.stat().st_size>100000:continue
+    value=json.loads(p.read_text())
+    if not isinstance(value,dict):continue
+    if attribute=='theme' and (not isinstance(value.get('dark'),bool) or not isinstance(value.get('c'),dict)):continue
+    setattr(self,attribute,value)
+   except (OSError,ValueError):pass # Atomic file changes retain the last complete settings.
+  keys=['font-name','monospace-font-name','icon-theme','gtk-theme','cursor-theme','cursor-size','enable-animations','gtk-decoration-layout','text-scaling-factor','font-antialiasing','font-hinting','font-rgba-order']
+  available=set(self.settings.props.settings_schema.list_keys());gtk={k:self.settings.get_value(k) for k in keys if k in available}
+  if self.prefs.get('reducedMotion') is True:gtk['enable-animations']=GLib.Variant('b',False)
+  appearance={'color-scheme':GLib.Variant('u',1 if self.theme.get('dark',True) else 2),'contrast':GLib.Variant('u',0),'reduced-motion':GLib.Variant('u',1 if self.prefs.get('reducedMotion') is True else 0)}
+  accent=self.theme.get('c',{}).get('accent','')
+  try:
+   if len(accent)!=7 or not accent.startswith('#'):raise ValueError()
+   appearance['accent-color']=GLib.Variant('(ddd)',tuple(int(accent[i:i+2],16)/255 for i in (1,3,5)))
+  except ValueError:appearance['accent-color']=GLib.Variant('(ddd)',(-1.,-1.,-1.))
+  values={'org.freedesktop.appearance':appearance,'org.gnome.desktop.interface':gtk}
+  if self.bus:
+   for namespace,items in values.items():
+    for key,value in items.items():
+     if self.values.get(namespace,{}).get(key)!=value:self.bus.emit_signal(None,OBJECT,IFACE,'SettingChanged',GLib.Variant('(ssv)',(namespace,key,value)))
+  self.values=values;return True
+ def method(self,bus,sender,path,iface,method,args,invocation):
+  self.refresh()
+  if method=='ReadAll':
+   patterns=args.unpack()[0];selected={ns:values for ns,values in self.values.items() if not patterns or any(not p or (p.endswith('*') and ns.startswith(p[:-1])) or ns==p for p in patterns)}
+   invocation.return_value(GLib.Variant('(a{sa{sv}})',(selected,)))
+  elif method=='Read':
+   namespace,key=args.unpack();value=self.values.get(namespace,{}).get(key)
+   if value is None:invocation.return_dbus_error('org.freedesktop.portal.Error.NotFound','Unknown appearance setting')
+   else:invocation.return_value(GLib.Variant('(v)',(value,)))
+ def acquired(self,bus,name):
+  self.bus=bus;bus.register_object(OBJECT,Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0],self.method,lambda *args:GLib.Variant('u',1),None)
+if __name__=='__main__':
+ appearance=Appearance();loop=GLib.MainLoop();owner=Gio.bus_own_name(Gio.BusType.SESSION,NAME,Gio.BusNameOwnerFlags.NONE,appearance.acquired,None,lambda *args:loop.quit());GLib.timeout_add(250,appearance.refresh)
+ GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGTERM,lambda:loop.quit() or False);loop.run();Gio.bus_unown_name(owner)

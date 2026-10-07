@@ -140,7 +140,7 @@ Item {
         {kind:"cmd",title:"Saved routines",aliases:["routines","saved actions","automation"],sub:"Review and reuse stored action sequences",run:()=>im.shell.openRoutines("")},
         {kind:"cmd",title:"Your memory",aliases:["memory library","correct memory","forget memory","pinned memories"],sub:"Inspect, correct, pin and exclude saved context",run:()=>im.shell.openMemory()},
         {kind:"cmd",title:"Mission results",aliases:["results shelf","saved outputs","saved results"],sub:"Read saved outcomes offline and file them in a mission",run:()=>im.shell.openResults()},
-        {kind:"cmd",title:"Reading & motion",aliases:["accessibility","text size","reduced motion"],sub:"Text size, comfortable motion and keyboard guidance",run:()=>im.shell.openReading()}].concat(Routines.items.map(item=>({kind:"cmd",title:"Run "+item.name,aliases:[item.name,"routine "+item.name],sub:item.steps.length+" saved actions · review before running",run:()=>im.shell.openRoutines(item.id)})))
+        {kind:"cmd",title:"Reading & motion",aliases:["accessibility","text size","reduced motion"],sub:"Text size, comfortable motion and keyboard guidance",run:()=>im.shell.openReading()}].concat(Routines.items.map(item=>({kind:"cmd",commandId:"routine:"+item.id,title:"Run "+item.name,aliases:[item.name,"routine "+item.name],sub:item.steps.length+" saved actions · review before running",run:()=>im.shell.openRoutines(item.id)})))
     readonly property var paths: Context.build({missionName:Missions.currentName,goal:Missions.goalOf(Missions.current),windowCount:Missions.windowsOf(Missions.current).length,jobs:Brain.recentJobs},[commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]).map(item=>{
         if (item.route === "windows") item.run=()=>im.shell.openWindows("mission")
         if (item.route === "decision" || item.route === "result") item.run=()=>im.shell.openWork(item.jobId)
@@ -153,7 +153,7 @@ Item {
         const ql = Rank.query(q)
         const apps = Apps.search(q.replace(/^(please )?(open|launch|start)\s+/i,""))
         const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)
-        const cmds = commands.filter(c => Rank.score(q,[c.title].concat(c.aliases || []),c.sub)>0).map(c=>Object.assign({},c,{commandId:({Lock:"system.lock",Sleep:"system.suspend",Logout:"system.logout"})[c.title] || "native:"+Rank.normalize(c.title)}))
+        const cmds = commands.filter(c => Rank.score(q,[c.title].concat(c.aliases || []),c.sub)>0).map(c=>Object.assign({},c,{commandId:c.commandId || ({Lock:"system.lock",Sleep:"system.suspend",Logout:"system.logout"})[c.title] || "native:"+Rank.normalize(c.title)}))
         paths.filter(item=>item.contextSource && Rank.score(q,[item.title],item.sub)>0).forEach(item=>cmds.push(item))
         const parameterHit=/^(?:set )?(volume|brightness)(?: to)? (\d{1,4})%?$/i.exec(q)
         const timerHit=/^(?:set )?timer (\d{1,4})(?:m|min| minutes?)?(?: (.+))?$/i.exec(q)

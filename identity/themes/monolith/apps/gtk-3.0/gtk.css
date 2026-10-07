@@ -1,0 +1,47 @@
+/* MARTIN OS Monolith · GTK3, based on installed Adwaita. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+@define-color theme_bg_color #000000;
+@define-color theme_fg_color #f2f2f2;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #f2f2f2;
+@define-color theme_selected_bg_color #f2f2f2;
+@define-color theme_selected_fg_color #000000;
+@define-color insensitive_fg_color #8c8c8c;
+@define-color borders #333333;
+window, dialog, .background {background-color:#000000;color:#f2f2f2;}
+headerbar, toolbar {background-image:none;background-color:#0c0c0c;color:#f2f2f2;border-color:#333333;box-shadow:inset 0 -1px #333333;}
+headerbar {min-height:40px;padding:8px 12px;}
+button {background-image:none;background-color:#111111;color:#f2f2f2;border:1px solid #333333;border-radius:0px;padding:7px 13px;box-shadow:inset 0 1px alpha(#ffffff,0.07);text-shadow:none;}
+button:hover {background-color:#171717;border-color:#420f0c;}
+button:active, button:checked {background-color:#f2f2f2;color:#000000;box-shadow:none;}
+button.suggested-action:not(:disabled) {background-image:none;box-shadow:none;text-shadow:none;background-color:#ff3b30;color:#000000;border-color:#ff3b30;}
+button.destructive-action {color:#ff3b30;}
+button:disabled:not(.suggested-action):not(.destructive-action), button.suggested-action:disabled {background-image:none;background-color:#0c0c0c;color:#8c8c8c;box-shadow:none;}
+entry, spinbutton, textview text {background-color:#000000;color:#f2f2f2;}
+entry, spinbutton {border:1px solid #333333;border-radius:0px;box-shadow:none;padding:7px 10px;caret-color:#ff3b30;}
+entry:focus, spinbutton:focus {border-color:#ff3b30;box-shadow:inset 0 0 0 1px alpha(#ff3b30,0.18);}
+*:focus {outline-color:#ff3b30;outline-style:solid;outline-width:2px;outline-offset:2px;}
+selection, entry selection, textview text selection {background-color:#f2f2f2;color:#000000;}
+list, treeview, viewport {background-color:#000000;color:#f2f2f2;}
+row {padding:10px 12px;border-bottom:1px solid alpha(#ffffff,0.08);}
+row:hover {background-color:#171717;}
+row:selected, treeview:selected {background-color:#f2f2f2;color:#000000;}
+popover, menu {background-color:#0c0c0c;color:#f2f2f2;border:1px solid #333333;border-radius:2px;}
+menuitem:hover {background-color:#f2f2f2;color:#000000;}
+separator {background-color:#333333;min-width:1px;min-height:1px;}
+switch {background-color:#171717;border:1px solid #333333;border-radius:16px;}
+switch:checked {background-color:#ff3b30;border-color:#ff3b30;}
+switch slider {background-image:none;background-color:#f2f2f2;border-radius:12px;box-shadow:0 1px 3px alpha(black,0.20);}
+switch:checked slider {background-color:#000000;}
+check, radio {background-image:none;background-color:#000000;border-color:#333333;color:#000000;}
+check:checked, radio:checked {background-color:#ff3b30;border-color:#ff3b30;}
+scale trough, progressbar trough {background-color:#171717;border-color:#333333;border-radius:5px;}
+scale highlight, progressbar progress {background-image:none;background-color:#ff3b30;border-color:#ff3b30;border-radius:5px;}
+scale slider {background-image:none;background-color:#f2f2f2;border-color:#333333;}
+scrollbar {background-color:transparent;}
+scrollbar slider {background-color:alpha(#8c8c8c,0.5);min-width:5px;min-height:5px;border-radius:8px;}
+scrollbar slider:hover {background-color:#8c8c8c;}
+notebook header {background-color:#0c0c0c;border-color:#333333;}
+notebook tab:checked {box-shadow:inset 0 -2px #ff3b30;}
+label.dim-label {color:#c2c2c2;}
+tooltip {background-color:#0c0c0c;color:#f2f2f2;border:1px solid #333333;border-radius:0px;}

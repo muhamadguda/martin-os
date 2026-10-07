@@ -31,7 +31,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 22 | Change receipts and supported recovery | Complete: partial retry, unique copies, gated job checkpoints |
 | 23 | Inspect, correct, forget and pin memory | Complete: real sources, guarded corrections, durable recall policy |
 | 24 | Saved routines | Complete |
-| 25 | Supported styling throughout apps and system surfaces | Pending |
+| 25 | Supported styling throughout apps and system surfaces | Complete: native Qt/GTK/foot, read-only appearance portal, all 7 realms |
 
 ## Current implementation
 
@@ -555,3 +555,64 @@ step refusal, catalog change refusal, interruption and parameter validation.
 `os_routines_check.py` passes in all seven realms at compact and larger sizes with
 real pointer/keyboard input, literal parameters, the actual reminder writer, ordered
 commands, approval pauses and durable receipts. Halo approval screen inspected.
+
+## Supported application appearance (item 25)
+
+The realm forge now produces GTK3 widget themes and foot profiles from the same
+palette, fonts and shape tokens as Qt/Kvantum. GTK3 inherits the installed Adwaita
+base and supplies explicit focus, hover, selected, disabled, switch and field states.
+Kvantum no longer inherits dark-template white labels in light-realm checkboxes,
+radio buttons, toolboxes, progress and other uncovered widget sections. The native
+delegation switch uses realm tokens and keyboard focus; routine fields support Tab
+navigation, and saved-routine search identities use their stable definition IDs.
+
+`martin-experience` applies GTK settings, GNOME appearance preferences and XSettings
+alongside the existing Qt/KDE styling. A managed final foot include supplies realm
+fonts and colors while preserving user bindings, scrollback and other settings.
+The complete terminal config is validated before replacement. Private snapshots
+retain previous settings; application failure restores the changed config files.
+Realm application preserves existing icon SVGs, including hand-edited icons; a fresh
+install builds missing icons. Existing terminal windows require reopening to read
+their new config; applications with their own styling retain their supported limits.
+
+GTK4/libadwaita receives appearance through a Martin read-only XDG Settings backend:
+exact realm RGB accent, light/dark preference, reduced motion and supported font,
+icon and cursor settings. It watches complete atomic realm/preference files and
+publishes changes. Unknown settings are refused, and incomplete files retain the
+last complete values. A Martin-session portal preference selects it only for Settings;
+other portal handlers retain existing defaults. Backend discovery includes user data,
+and first installation reloads the frontend. No global GTK4 CSS is injected.
+Libadwaita maps RGB accents to its supported nearest accent color; it cannot reproduce
+the complete Kvantum/GTK3 widget design. The live Halo portal returns
+`(0.6039215686, 0.6666666667, 1.0)`; GTK4 reports Geist 10 and dark mode.
+
+`app_appearance_check.py` passes real foot validation, retained GTK settings,
+terminal bindings and scaling, repeated realm application, private backups, and
+actual invalid-config rollback. `appearance_portal_check.py` passes the real backend
+and standard XDG frontend on a private bus across all seven realms, including
+accent values, light/dark, reduced motion, unknown-key refusal and incomplete-file
+retention. `os_app_appearance_check.py` renders actual installed Qt/Kvantum, GTK3,
+GTK4/libadwaita through that frontend, and foot in every realm. Qt palette/font,
+GTK font/scheme/accent and native-window presence are checked. Halo GTK3, Solace Qt,
+Monolith libadwaita and Tide foot renders inspected.
+
+The final compact accessibility pass exercises routines, delegation, memory and rich
+results in all seven realms at 125% text with reduced motion. The final picker pass
+opens/previews/closes 20 times: IPC opening checks 0.198–0.367 seconds, RSS
+310.2–318.4 MiB and ending at 314.8 MiB. These are responsiveness checks, not frame
+render-time measurements. The long-running disposable compositor was killed during
+an earlier rendering attempt; its SIGKILL has no compositor core or confirmed OOM
+evidence. Private Hyprland portal helpers showed teardown crashes. Restricting the
+appearance test frontend to its Settings backend and restarting the disposable desktop
+allowed the complete render pass; the live compositor and services stayed healthy.
+
+Integration references: [XDG Settings backend](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.Settings.html),
+[portal selection](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html),
+[GTK settings](https://docs.gtk.org/gtk4/class.Settings.html), and
+[libadwaita portal accent conversion](https://github.com/GNOME/libadwaita/blob/main/src/adw-settings-impl-portal.c).
+
+Final `os_preview_check.py --native-sheets` passes actual create, intention, rename,
+window previews, app/control routes, close confirmation and preservation of three real
+app windows in every realm. Shell supervisor normal exit, error propagation and
+invalid-socket recovery checks pass. Live Martin, shell and portal services are active
+with zero restarts; Hyprland reports no configuration errors. All 25 items complete.
