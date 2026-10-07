@@ -47,11 +47,13 @@ ShellRoot {
     // ---- verbs every experience shares ------------------------------------------------------
     signal intentRequested()
     signal intentDismissed()
+    property var intentTestModel:null
     property var orbOrigin:null
     property var orbTestGeometry:({})
     property var wallpaperTestGeometry:({})
         // a realm may draw missions, windows and controls in its own language (Observatory: the sky)
     property var realmSheet: null
+    readonly property bool agentWorkOpen: agentWork.open
     readonly property bool realmSheetOpen: !!realmSheet && realmSheet.mode !== ""
     function realmRoute(mode, opts) { const was=realmSheet.mode===mode; dismiss(); if (!was || (opts && opts.create)) realmSheet.show(mode, opts) }
     function openIntent(origin) { orbOrigin=origin || null; if (realmSheet) realmSheet.hide(); missions.open = false; now.open = false; agentWork.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentRequested() }
@@ -71,7 +73,7 @@ ShellRoot {
         if(row.id==="system.lock")return lock()
         if(row.id==="trigger.capture.screenshot")return openDeskTools("capture")
         if(row.confirmation) { dismiss();explore.open=true;explore.page="home";explore.catalogRow=row;explore.confirm="catalog" }
-        else executeCatalog(row.id)
+        else return Commands.executing ? false : Commands.execute(row)
     }
     function openApps() { if(realmSheet && realmSheet.showApps!==undefined)return realmRoute("apps"); dismiss(); explore.toggle(); explore.page="apps" }
     function openControls() { if (realmSheet) return realmRoute("controls"); const was=controls.open; dismiss(); if(!was)controls.toggle() }
@@ -159,6 +161,8 @@ ShellRoot {
     IpcHandler {      // qs -p ~/src/martin/os/shell ipc call shell <fn>
         target: "shell"
         function intent(): void { sh.openIntent() }
+        function intentForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.intentTestModel ? sh.intentTestModel.snapshot() : {open:false}) : "{}" }
+        function previewReloadCommands():void { if(Quickshell.env("MARTIN_OS_TEST")==="1")Commands.refresh() }
         function missions(): void { sh.openMissions() }
         function create():void { sh.createMission() }
         function navigationForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" && sh.realmSheet ? JSON.stringify(sh.realmSheet.navigationGeometry || {}) : "{}"}

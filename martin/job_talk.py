@@ -326,9 +326,9 @@ class JobTalk:
                 text = self.waiting()
             else:
                 raise ValueError('Unknown job action.')
-            return dict(type='job_result', ok=True, text=text)
+            return dict(type='job_result', ok=True, action=action, ref=ref, text=text)
         except (ValueError, OSError) as e:
-            return dict(type='job_result', ok=False, text=str(e), reason=str(e))
+            return dict(type='job_result', ok=False, action=req.get('action'), ref=str(req.get('ref', '')), text=str(e), reason=str(e))
 
     def talk_intent(self, text):
         """Conservative local intents; ambiguous job/item references never grant approval."""

@@ -15,6 +15,8 @@ Scope {
     required property var shell
     property bool open: false
     function toggle() { open = !open; shell.sound(open ? "open" : "close") }
+    IntentModel { id: im; shell: lt.shell; presenting:lt.open }
+    Connections { target:im; function onDismissRequested(){lt.open=false} }
     LazyLoader {
         active: lt.open
         PanelWindow {
@@ -30,7 +32,6 @@ Scope {
             property int sel: 0
             Component.onCompleted: { tIn.start(); input.forceActiveFocus() }
             NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
-            IntentModel { id: im; shell: lt.shell }
             Rectangle { anchors.fill: parent; color: Qt.rgba(0.95, 0.91, 0.86, 0.72); opacity: win.t }
             MouseArea { anchors.fill: parent; onClicked: lt.open = false }
             Item {
@@ -59,14 +60,15 @@ Scope {
                             if (e.key === Qt.Key_Escape) { lt.open = false; e.accepted = true }
                             else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { win.sel = Math.max(0, Math.min(win.sel + 1, im.items.length - 1)); e.accepted = true }
                             else if (e.key === Qt.Key_Up) { win.sel = Math.max(0, win.sel - 1); e.accepted = true }
-                            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[win.sel]; lt.open = false; im.run(it); e.accepted = true }
+                            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[win.sel]; if (im.run(it)) lt.open = false; e.accepted = true }
                         }
                     }
+                    IntentFeedback { width:parent.width; intentModel:im; selectedItem:im.items[win.sel] || null }
                     Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.ink, 0.10) }
                     ListView {
                         id: suggestions
                         width: col.width
-                        height: Math.min(contentHeight, Math.max(80, win.height - 330))
+                        height: Math.min(contentHeight, Math.max(80, win.height - 380))
                         clip: true
                         spacing: 8
                         model: im.items
@@ -77,7 +79,7 @@ Scope {
                             width: col.width; height: 40
                             hoverEnabled: true
                             onContainsMouseChanged: if (containsMouse) win.sel = index
-                            onClicked: { lt.open = false; im.run(modelData) }
+                            onClicked: { if (im.run(modelData)) lt.open = false }
                             Rectangle { anchors.fill: parent; radius: 12; color: win.sel === index ? Theme.a(Theme.accent, 0.12) : "transparent" }
                             IconImage { visible: !!modelData.icon; x: 10; anchors.verticalCenter: parent.verticalCenter; implicitSize: 22; source: modelData.icon || "" }
                             Text {

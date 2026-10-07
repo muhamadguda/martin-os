@@ -46,6 +46,19 @@ class CatalogTests(unittest.TestCase):
                 (user/'example.desktop').write_text(app+'Hidden=true\n')
                 self.assertEqual(cc.applications(),[])
 
+    def test_startup_reports_real_exit_and_unavailability(self):
+        success = dict(id='qa.success', title='Success', action='true')
+        failure = dict(id='qa.failure', title='Failure', action='false')
+        unavailable = dict(id='qa.unavailable', title='Unavailable', action='true', when='false')
+        self.assertEqual(cc.run_report(success['id'], [success])['state'], 'completed')
+        failed = cc.run_report(failure['id'], [failure])
+        self.assertFalse(failed['ok'])
+        self.assertEqual(failed['exitCode'], 1)
+        self.assertEqual(cc.run_report(unavailable['id'], [unavailable])['state'], 'unavailable')
+        self.assertFalse(cc.run_report('arbitrary shell text', [success])['ok'])
+        with patch.dict('os.environ', {'MARTIN_OS_TEST':'1'}):
+            self.assertFalse(cc.run_report('system.logout', [dict(id='system.logout',title='Logout',action='false')])['ok'])
+
     def test_exact_match_does_not_load_model(self):
         with patch('martin.decision.choose_command') as model:
             self.assertEqual(cc.match('logout',cc.catalog())['id'],'system.logout')

@@ -17,7 +17,7 @@ Scope {
     property string receipt: ""
     readonly property var shownJobs: Brain.recentJobs.filter(job => filter === "all" || filter === "active" && ["running", "queued"].includes(job.status) || filter === "decisions" && (job.pending || []).length || filter === "finished" && ["done", "failed", "cancelled"].includes(job.status))
     readonly property var selectedJob: Brain.recentJobs.find(job => job.id === selectedId) || shownJobs[0] || null
-    function show(id) { selectedId = id || ""; filesMode = false; open = true; Brain.link.send({cmd:"jobs"}) }
+    function show(id) { selectedId = id || ""; filesMode = false; receipt = ""; Brain.jobActionMessage = ""; open = true; Brain.link.send({cmd:"jobs"}) }
     function point(item) {
         if (!item || !item.visible) return null
         const where = item.mapToItem(window.contentItem, item.width / 2, item.height / 2)
@@ -41,6 +41,7 @@ Scope {
     function recovery() { filesMode = true; review = null; receipt = ""; Brain.link.send({cmd:"checkpoint", action:"list"}) }
     Connections {
         target: Brain.link
+        function onJobResult(result) { if (result.action === "result" && result.ok) work.open = false }
         function onCheckpointResult(result) {
             if (result.turns) work.turns = result.turns
             if (result.preview) work.review = result.preview
@@ -85,7 +86,7 @@ Scope {
                     Repeater {
                         id:filterButtons
                         model:[["active","Active"],["decisions","Needs you"],["finished","Recent results"],["all","All"]]
-                        ActionButton { text:modelData[1]; primary:work.filter===modelData[0] && !work.filesMode; onClicked:{work.filesMode=false;work.filter=modelData[0];work.selectedId=""} }
+                        ActionButton { text:modelData[1]; primary:work.filter===modelData[0] && !work.filesMode; onClicked:{work.filesMode=false;work.filter=modelData[0];work.selectedId="";work.receipt="";Brain.jobActionMessage=""} }
                     }
                     ActionButton { id:recoveryButton; text:"File recovery"; primary:work.filesMode; enabled:Brain.online; onClicked:work.recovery() }
                 }

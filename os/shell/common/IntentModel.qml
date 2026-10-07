@@ -4,10 +4,59 @@ import QtQuick
 import Quickshell
 import "../services"
 
-QtObject {
+Item {
+    visible: false
     id: im
+    property bool presenting: false
+    onPresentingChanged: if (presenting && shell && Quickshell.env("MARTIN_OS_TEST")==="1") shell.intentTestModel=im
+    function snapshot() { return {open:presenting, text:text, message:message, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,title:item.title,confirmation:!!item.confirmation,effect:effect(item)}))} }
     property var shell
     property string text: ""
+    property string message: ""
+    property bool failed: false
+    property string pendingRequest: ""
+    signal dismissRequested()
+    property var pendingApp: null
+    property string pendingMode: ""
+    readonly property bool busy: !!pendingRequest || !!pendingMode
+    onTextChanged: if (!busy) { message = ""; failed = false; closeAfter.stop() }
+    Connections {
+        target: Commands
+        function onCompleted(request, result) {
+            if (request !== im.pendingRequest) return
+            im.pendingRequest = ""
+            im.message = result.text || "No result was received."
+            im.failed = !result.ok
+            if (result.ok && im.pendingApp) { Apps.recordUse(im.pendingApp); im.pendingApp=null; im.text=""; im.dismissRequested() }
+            else if (result.ok) closeAfter.restart()
+            im.pendingApp = null
+        }
+    }
+    Timer { id:closeAfter; interval:900; onTriggered:{ im.text=""; im.dismissRequested() } }
+    Timer { id:modeDeadline; interval:5000; onTriggered:{ if(im.pendingMode){ im.pendingMode="";im.failed=true;im.message="Martin did not confirm the mode change. Try again." } } }
+    Connections {
+        target:Brain
+        function onModeChanged() {
+            if (im.pendingMode && Brain.mode === im.pendingMode) {
+                im.pendingMode="";modeDeadline.stop();im.message="Listening mode updated.";closeAfter.restart()
+            }
+        }
+        function onOnlineChanged() {
+            if (!Brain.online && im.pendingMode) { im.pendingMode="";modeDeadline.stop();im.failed=true;im.message="Disconnected before the mode change was confirmed." }
+        }
+    }
+    function effect(item) {
+        if (!item) return ""
+        if (item.kind === "app") return "Launch app"
+        if (item.kind === "ask") return "Ask " + Brain.name + " · " + (Brain.online ? "agent request" : "reconnecting")
+        if (item.kind === "mission") return "Go to mission · keep your apps open"
+        if (item.kind === "begin") return "Create a new mission"
+        if (item.confirmation) return "Review and confirm before running"
+        if (item.catalogRow) return "Run installed command · local action"
+        if (["Quiet mode", "Listening mode", "Auto mode"].includes(item.title)) return "Change Martin’s listening mode"
+        if (["Lock", "Sleep", "Logout"].includes(item.title)) return item.title === "Logout" ? "Review before leaving your session" : item.title === "Sleep" ? "Lock the screen, then sleep" : "Lock the screen"
+        return "Open " + item.title.toLowerCase()
+    }
     readonly property string q: text.trim()
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
@@ -36,7 +85,7 @@ QtObject {
         const apps = Apps.search(q.replace(/^(please )?(open|launch|start)\s+/i,""))
         const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)
         const cmds = commands.filter(c => [c.title].concat(c.aliases || []).some(n=>n.toLowerCase().indexOf(ql)>=0))
-        Commands.search(q).forEach(row=> { if(!cmds.some(c=>Commands.normalize(c.title)===Commands.normalize(row.title))) cmds.push({kind:"cmd",title:row.title,sub:row.sub,glyph:"\u{F0493}",run:()=>im.shell.runCatalog(row)}) })
+        Commands.search(q).forEach(row=> { if(!cmds.some(c=>Commands.normalize(c.title)===Commands.normalize(row.title))) cmds.push({kind:"cmd",title:row.title,sub:row.sub,confirmation:row.confirmation,catalogRow:row,glyph:"\u{F0493}",run:()=>im.shell.runCatalog(row)}) })
         const ask = { kind: "ask", title: q, sub: "Ask " + Brain.name + (Brain.online ? "" : " (resting)"), glyph: "\u{F0B79}" }
         const lead = !apps.length && !ms.length && !cmds.length
         if (lead) out.push(ask)
@@ -48,12 +97,38 @@ QtObject {
         return out
     }
     function run(it) {
-        if (!it) return
-        if (it.kind === "app") { shell.sound("launch"); Apps.launch(it.entry) }
-        else if (it.kind === "ask") { shell.sound("ask"); Brain.ask(it.title) }
-        else if (it.kind === "mission") { shell.sound("focus"); Missions.go(it.ws) }
-        else if (it.kind === "begin") { shell.sound("launch"); Missions.begin(q, q) }
-        else if (it.kind === "cmd") { shell.sound("press"); it.run() }
+        if (!it) return false
+        if (busy) { message = "This action is still starting."; return false }
+        failed = false; message = ""; closeAfter.stop()
+        if (it.kind === "app") {
+            shell.sound("launch")
+            if (Quickshell.env("MARTIN_OS_TEST") === "1") { Apps.launch(it.entry); text = ""; return true }
+            const id = it.entry.id.endsWith(".desktop") ? it.entry.id : it.entry.id + ".desktop"
+            pendingRequest = Commands.execute({id:"app:" + id, title:it.title})
+            if (!pendingRequest) { failed = true; message = "Another action is still starting. Try again shortly."; return false }
+            pendingApp = it.entry; message = "Launching " + it.title + "…"; return false
+        }
+        if (it.kind === "ask") {
+            if (!Brain.online) { failed=true;message="Martin is reconnecting. This request has not been sent.";return false }
+            shell.sound("ask"); Brain.ask(it.title)
+        } else if (it.kind === "mission") { shell.sound("focus"); Missions.go(it.ws) }
+        else if (it.kind === "begin") {
+            if (Missions.list.some(place => Missions.label(place).toLowerCase() === q.toLowerCase())) { failed=true;message="That mission already exists. Choose it to return to your work.";return false }
+            shell.sound("launch")
+            if (!Missions.begin(q,q)) { failed=true;message="Choose a mission name without reserved names or command punctuation.";return false }
+        } else if (it.kind === "cmd") {
+            if (["Quiet mode","Listening mode","Auto mode"].includes(it.title) && !Brain.online) { failed=true;message="Martin is reconnecting. The mode has not changed.";return false }
+            shell.sound("press")
+            const mode = ({"Quiet mode":"quiet","Listening mode":"engaged","Auto mode":"auto"})[it.title]
+            if (mode) {
+                if (Brain.mode === mode) { message="Already in " + it.title.toLowerCase() + ".";closeAfter.restart();return false }
+                pendingMode=mode;message="Changing listening mode…";modeDeadline.restart();it.run();return false
+            }
+            const request = it.run()
+            if (typeof request === "string" && request) { pendingRequest=request;message="Starting " + it.title + "…";return false }
+            if (request === false) { failed=true;message="Another action is still starting. Try again shortly.";return false }
+        }
         text = ""
+        return true
     }
 }

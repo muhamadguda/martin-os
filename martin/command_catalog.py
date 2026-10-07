@@ -175,14 +175,41 @@ def run(row):
     return True
 
 
+def run_report(identifier, rows=None):
+    """Report the stored action's actual startup outcome, never execute query text."""
+    rows = catalog() if rows is None else rows
+    row = next((item for item in rows if item['id'] == identifier), None)
+    if not row:
+        return dict(ok=False, state='failed', text='This action is no longer available.')
+    title = row['title']
+    if not available(row):
+        return dict(ok=False, state='unavailable', title=title, text=title + ' is unavailable in this session.')
+    if os.environ.get('MARTIN_OS_TEST') == '1' and not identifier.startswith('qa.'):
+        return dict(ok=False, state='failed', title=title, text='Action execution is disabled in this test session.')
+    try:
+        process = subprocess.Popen(['bash', '-lc', row['action']], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            code = process.wait(timeout=.4)
+        except subprocess.TimeoutExpired:
+            return dict(ok=True, state='started', title=title, text='Started ' + title + '.', pid=process.pid)
+        if code:
+            return dict(ok=False, state='failed', title=title, text='Could not run ' + title + '.', exitCode=code)
+        return dict(ok=True, state='completed', title=title, text='Command finished: ' + title + '.')
+    except OSError:
+        return dict(ok=False, state='failed', title=title, text='Could not start ' + title + '.')
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('verb', choices=['list', 'match', 'run'])
+    parser.add_argument('verb', choices=['list', 'match', 'run', 'run-report'])
     parser.add_argument('value', nargs='?', default='')
     args = parser.parse_args()
     rows = catalog()
     if args.verb == 'list':
         print(json.dumps([{k:v for k,v in r.items() if k not in ('action', 'when')} for r in rows if r.get('type') != 'app'], ensure_ascii=False))
+    elif args.verb == 'run-report':
+        print(json.dumps(run_report(args.value, rows), ensure_ascii=False))
     elif args.verb == 'match':
         row = match(args.value, rows)
         print(json.dumps({'id': row['id'] if row else None}))

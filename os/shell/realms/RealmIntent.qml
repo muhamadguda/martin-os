@@ -13,6 +13,8 @@ Scope {
     property bool open:false
     property var testGeometry:({})
     function toggle() { open=!open }
+    IntentModel { id:intent; shell:portal.shell; presenting:portal.open }
+    Connections { target:intent; function onDismissRequested(){portal.open=false} }
     LazyLoader {
         active:portal.open
         PanelWindow {
@@ -31,7 +33,6 @@ Scope {
             Rectangle { anchors.fill:parent; color:Theme.a(Theme.bg,window.atlas ? 0.45 : window.tide ? 0.94 : 0.90); opacity:window.reveal }
             MouseArea { anchors.fill:parent; onClicked:portal.open=false }
             Rectangle { visible:window.atlas; width:Math.min(480,window.width*0.46); height:parent.height; color:Theme.a(Theme.surface,0.98); border.width:1; border.color:Theme.a(Theme.accent,0.20) }
-            IntentModel { id:intent; shell:portal.shell }
             Text {
                 id:heading
                 x:window.tide ? (window.width-width)/2 : 48
@@ -64,18 +65,19 @@ Scope {
                         if(event.key===Qt.Key_Escape) {portal.open=false;event.accepted=true}
                         else if(event.key===Qt.Key_Down || event.key===Qt.Key_Tab) {window.selected=Math.min(intent.items.length-1,window.selected+1);event.accepted=true}
                         else if(event.key===Qt.Key_Up) {window.selected=Math.max(0,window.selected-1);event.accepted=true}
-                        else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter) {portal.open=false;intent.run(intent.items[window.selected]);event.accepted=true}
+                        else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter) {if(intent.run(intent.items[window.selected]))portal.open=false;event.accepted=true}
                     }
                 }
             }
+            IntentFeedback { id:feedback; visible:!!intent.q || !!intent.message; x:question.x; y:question.y+question.height+8; width:question.width; intentModel:intent; selectedItem:intent.items[window.selected] || null }
             ListView {
                 id:search
                 visible:!!intent.q
-                x:question.x;y:question.y+question.height+20;width:question.width
+                x:question.x;y:question.y+question.height+(feedback.visible ? 64 : 20);width:question.width
                 height:Math.min(contentHeight,window.height-y-64);clip:true;spacing:6
                 model:intent.q ? intent.items : [];currentIndex:window.selected
                 onCurrentIndexChanged:positionViewAtIndex(currentIndex,ListView.Contain)
-                delegate:Direction { required property var modelData; required property int index; width:search.width; item:modelData; selected:index===window.selected; onHovered:window.selected=index; onChosen: {portal.open=false;intent.run(item)} }
+                delegate:Direction { required property var modelData; required property int index; width:search.width; item:modelData; selected:index===window.selected; onHovered:window.selected=index; onChosen: {if(intent.run(item))portal.open=false} }
             }
             // Atlas keeps the map visible beyond its route drawer.
             Column {
@@ -83,7 +85,7 @@ Scope {
                 x:48;y:242;width:Math.min(368,window.width*0.38);spacing:12
                 Repeater {
                     model:intent.paths
-                    Direction { required property var modelData; required property int index; width:parent.width; item:modelData; number:String(index+1).padStart(2,"0"); selected:index===window.selected; onHovered:window.selected=index; onChosen: {portal.open=false;intent.run(item)} }
+                    Direction { required property var modelData; required property int index; width:parent.width; item:modelData; number:String(index+1).padStart(2,"0"); selected:index===window.selected; onHovered:window.selected=index; onChosen: {if(intent.run(item))portal.open=false} }
                 }
             }
             // Tide's directions appear along the shoreline.
@@ -98,12 +100,12 @@ Scope {
                         id:way;required property var modelData;required property int index
                         width:(shore.width-shore.spacing*2)/3;height:78;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
                         onContainsMouseChanged:if(containsMouse)window.selected=index
-                        onClicked: {portal.open=false;intent.run(modelData)}
+                        onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { width:parent.width;height:1;color:Theme.a(Theme.accent,way.index===window.selected ? 0.8 : 0.20) }
                         Text { y:15;width:parent.width;text:way.modelData.title;font.family:Theme.display;font.pixelSize:21;color:way.index===window.selected ? Theme.accent : Theme.ink;elide:Text.ElideRight }
                         Text { y:47;width:parent.width;text:way.modelData.sub;font.family:Theme.ui;font.pixelSize:11;color:Theme.dim;elide:Text.ElideRight }
                         Accessible.role:Accessible.Button;Accessible.name:modelData.title
-                        Accessible.onPressAction: {portal.open=false;intent.run(way.modelData)}
+                        Accessible.onPressAction: {if(intent.run(way.modelData))portal.open=false}
                     }
                 }
             }
@@ -140,11 +142,11 @@ Scope {
                         x:orbit.width/2+Math.cos(angle)*orbit.radius-width/2;y:orbit.height/2+Math.sin(angle)*orbit.radius-height/2
                         width:188;height:64;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
                         onContainsMouseChanged:if(containsMouse)window.selected=index
-                        onClicked: {portal.open=false;intent.run(modelData)}
+                        onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { x:parent.width/2-5;y:9;width:10;height:10;radius:5;color:star.index===window.selected ? Theme.accent2 : Theme.accent }
                         Text { y:34;width:parent.width;text:star.modelData.title;horizontalAlignment:Text.AlignHCenter;font.family:Theme.ui;font.pixelSize:13;color:star.index===window.selected ? Theme.accent2 : Theme.ink }
                         Accessible.role:Accessible.Button;Accessible.name:modelData.title
-                        Accessible.onPressAction: {portal.open=false;intent.run(star.modelData)}
+                        Accessible.onPressAction: {if(intent.run(star.modelData))portal.open=false}
                     }
                 }
             }

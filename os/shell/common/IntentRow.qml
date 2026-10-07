@@ -10,6 +10,10 @@ MouseArea {
     signal picked()
     signal hovered()
     height: 46
+    Accessible.role:Accessible.Button
+    Accessible.name:row.item ? row.item.title + ". " + (row.item.confirmation ? "Requires confirmation. " : "") + (row.item.sub || "") : ""
+    Accessible.onPressAction:row.picked()
+    cursorShape:Qt.PointingHandCursor
     hoverEnabled: true
     onClicked: row.picked()
     onContainsMouseChanged: if (containsMouse) row.hovered()

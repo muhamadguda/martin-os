@@ -141,7 +141,8 @@ Scope {
         property bool active: false
         function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = ""; prompt.forceActiveFocus(); sel = 0 } }
         property int sel: 0
-        IntentModel { id: im; shell: deck.shell }
+        Connections { target:im; function onDismissRequested(){cmdBar.active=false} }
+        IntentModel { id: im; shell: deck.shell; presenting:cmdBar.active }
         Item {
             id: bar
             anchors.bottom: parent.bottom
@@ -202,7 +203,7 @@ Scope {
                         if (e.key === Qt.Key_Escape) { cmdBar.focusPrompt(); e.accepted = true }
                         else if (e.key === Qt.Key_Up || e.key === Qt.Key_Tab) { cmdBar.sel = Math.max(0, Math.min(cmdBar.sel + 1, im.items.length - 1)); e.accepted = true }
                         else if (e.key === Qt.Key_Down) { cmdBar.sel = Math.max(0, cmdBar.sel - 1); e.accepted = true }
-                        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[cmdBar.sel]; cmdBar.active = false; im.run(it); e.accepted = true }
+                        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[cmdBar.sel]; if (im.run(it)) cmdBar.active = false; e.accepted = true }
                     }
                 }
             }
@@ -221,6 +222,7 @@ Scope {
             currentIndex: cmdBar.sel
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
             model: im.items
+            header: IntentFeedback { width:results.width; intentModel:im; selectedItem:im.items[cmdBar.sel] || null }
             delegate: MouseArea {
                     id: rr
                     readonly property int realIndex: index
@@ -228,7 +230,7 @@ Scope {
                     width: results.width; height: 36
                     hoverEnabled: true
                     onContainsMouseChanged: if (containsMouse) cmdBar.sel = realIndex
-                    onClicked: { cmdBar.active = false; im.run(modelData) }
+                    onClicked: { if (im.run(modelData)) cmdBar.active = false }
                     Chamfer { anchors.fill: parent; k: 5; fill: rr.on ? deck.amber : Theme.a(Theme.bg, 0.97); edge: Theme.a(deck.amber, 0.5) }
                     IconImage { visible: !!modelData.icon; x: 10; anchors.verticalCenter: parent.verticalCenter; implicitSize: 18; source: modelData.icon || "" }
                     Text {

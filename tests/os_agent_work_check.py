@@ -142,6 +142,8 @@ async def main():
                 await click((await form())["result"])
                 await until(lambda: hasattr(daemon, "opened"))
                 assert daemon.opened["id"] == artifact["id"]
+                assert not (await form())["open"]
+                await call("work"); await asyncio.sleep(.2)
                 await click((await form())["recovery"])
                 await asyncio.sleep(.3)
                 await click((await form())["choices"][0])

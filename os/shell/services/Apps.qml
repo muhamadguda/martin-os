@@ -14,10 +14,14 @@ Singleton {
         onLoaded: { try { a.uses = JSON.parse(text()) } catch (e) { a.uses = {} } }
         onLoadFailed: a.uses = {}
     }
-    function launch(e) {
+    function recordUse(e) {
         if (!e) return
         const u = Object.assign({}, uses); u[e.id] = (u[e.id] || 0) + 1; uses = u
         f.setText(JSON.stringify(uses))
+    }
+    function launch(e) {
+        if (!e) return
+        recordUse(e)
         // Give real apps their own systemd scope, so a shell restart preserves work.
         if(Quickshell.env("MARTIN_OS_TEST")==="1")e.execute()
         else Quickshell.execDetached(["uwsm","app","--",e.id.endsWith(".desktop") ? e.id : e.id+".desktop"])

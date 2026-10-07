@@ -238,6 +238,7 @@ PanelWindow {
             clip: true
             spacing: 2
             model: win.items
+            header: IntentFeedback { width:results.width; intentModel:sharedIntent; selectedItem:win.items[results.currentIndex] || null }
             currentIndex: 0
             highlightMoveDuration: 120
             highlight: Rectangle {
@@ -269,15 +270,15 @@ PanelWindow {
     readonly property string q: field.text.trim()
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
-    IntentModel { id:sharedIntent; shell:win.shell }
+    IntentModel { id:sharedIntent; shell:win.shell; presenting:win.intent }
+    Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} }
     readonly property var commands:sharedIntent.commands
     readonly property var items: sharedIntent.items
     Binding { target:sharedIntent;property:"text";value:win.q }
     function run(i) {
         const it = items[i]
         if (!it) return
-        win.closeIntent()
-        sharedIntent.run(it)
+        if (sharedIntent.run(it)) win.closeIntent()
     }
 
     // ---- tell MARTIN where his orb is, so the immersive stage grows out of it ----
