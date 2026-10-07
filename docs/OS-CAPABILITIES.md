@@ -11,8 +11,8 @@ The existing UI and agent roadmap remain separate.
 | 3 | Pull-out app pockets | Live; 37dc0ff. real pointer/edge/cross-mission checks, seven realm captures and scaled/rotated geometry checks pass. |
 | 4 | Remembered monitor setups | Live; 0fb7648. two-output rotation/placement, floating-window restore, real confirmation, seven realms and shell-independent rollback checks pass. |
 | 5 | Desktop map | Live; 7fa2c25. pointer selection, window moves/drag, outsider preservation, keyboard focus, seven realms and actual second-output mapping verified. |
-| 6 | Drag-and-drop staging shelf | Implemented; native inbound/outbound multi-file drag, clipboard Unicode round trip, edge drop, collections, seven realms, persistence and unchanged originals verified. |
-| 7 | Instant file peek | Queued |
+| 6 | Drag-and-drop staging shelf | Live; 8908996. native inbound/outbound multi-file drag, clipboard Unicode round trip, edge drop, collections, seven realms, persistence and unchanged originals verified. |
+| 7 | Instant file peek | Implemented; text, image, real PDF/page buttons, archive/folder, paused media metadata, typed path, shelf Space/Escape and seven realms verified. |
 | 8 | Bulk file-operation review | Queued |
 | 9 | Mission folder portals | Queued |
 | 10 | Capture studio | Queued |
@@ -187,3 +187,31 @@ checks exercise actual cross-process inbound/outbound multi-file drags, real
 clipboard import/export with Arabic and encoded filenames, pointer collection
 creation, edge drop, seven realms, shell restart persistence, and unchanged
 original file hashes. Captures: `~/diagnostics/martin-staging-shelf`.
+
+## File peek
+
+Search **File peek**, enter a local path or drop one file onto the preview.
+Within the staging shelf, select one file and press Space or choose **Peek
+selected**. Escape returns to the shelf. Text is selectable and read-only;
+images fit the view; PDFs have Previous/Next page controls. Folder and ZIP-based
+archive listings are bounded and do not extract files. Audio/video have explicit
+Play/Pause, seek and mute controls; nothing autoplays. **Open default app** is an
+explicit action.
+
+Text previews read at most 64 KB; folder/archive listings show at most 200
+entries. PDF previews are capped at 50 MB, images at 30 MB and archives at 100 MB.
+PDF page images are cached locally with content-change metadata and a 60-image
+retention bound. No file is indexed, modified, or sent to an agent.
+
+```sh
+PYTHONPATH=. python3 tests/file_peek_check.py
+python3 tests/os_peek_check.py <isolated-runtime>
+```
+
+Five backend checks cover bounded Unicode text, archive listings without
+extraction, real PDF rendering/page validation, folders/binary files and invalid
+sources. Native checks verify image decoding, actual two-page PDF controls,
+paused audio duration, typed paths with spaces/hash characters, shelf Space/Escape,
+seven realm screenshots and unchanged source file hashes. The isolated desktop
+has no audio device; audible playback is not part of this evidence.
+Captures: `~/diagnostics/martin-file-peek`.

@@ -34,6 +34,8 @@ Scope {
         RealmBackdrop {anchors.fill:parent;opacity:.15}
         Item {
             id:content;anchors.fill:parent;anchors.margins:28;focus:true;Keys.onEscapePressed:sheet.open=false
+            Keys.priority:Keys.BeforeItem
+            Keys.onSpacePressed:event=>{if(sheet.chosen.length===1 && !find.activeFocus && !name.activeFocus){sheet.shell.openPeek(sheet.chosen[0].uri);event.accepted=true}}
             Row {id:heading;width:parent.width;spacing:12
                 Column {width:parent.width-searchBox.width-back.width-24;spacing:6
                     Text {text:"Staging shelf";font.family:Theme.display;font.pixelSize:Theme.font(30);color:Theme.ink}
@@ -73,6 +75,7 @@ Scope {
                     Flow {width:parent.width;spacing:8
                         ActionButton {id:paste;text:"Add clipboard files";enabled:!StagingShelf.busy;onClicked:sheet.request("paste")}
                         ActionButton {id:copy;text:"Copy selected files";primary:true;enabled:!StagingShelf.busy && sheet.chosen.length>0 && sheet.chosen.every(i=>i.available);onClicked:sheet.request("copy")}
+                        ActionButton {text:"Peek selected";enabled:sheet.chosen.length===1 && sheet.chosen[0].available;onClicked:sheet.shell.openPeek(sheet.chosen[0].uri)}
                         ActionButton {id:openItem;text:"Open selected";enabled:!StagingShelf.busy && sheet.chosen.length===1 && sheet.chosen[0].available;onClicked:sheet.request("open")}
                         ActionButton {id:remove;text:"Remove selected references";enabled:!StagingShelf.busy && sheet.selected.length>0;onClicked:sheet.request("remove")}
                         ActionButton {text:"Select shown";onClicked:sheet.selected=sheet.shown.map(i=>i.id)}
