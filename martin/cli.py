@@ -222,6 +222,14 @@ async def gate_hook():
         try:
             result = await job_rpc(dict(action="gate",ref=os.environ["MARTIN_JOB"],tool=tool,input=inp,cwd=ev.get("cwd") or os.getcwd()))
             ok,reason=bool(result.get("ok")),result.get("reason","Denied.")
+            if ok:
+                from martin import checkpoints as C
+                paths=C.paths_for_tool(tool,inp)
+                cwd=Path(ev.get("cwd") or os.getcwd())
+                paths=[str(Path(path).expanduser() if Path(path).expanduser().is_absolute() else cwd/Path(path).expanduser()) for path in paths]
+                if paths:
+                    try:C.save(paths,tool,turn="job-"+os.environ["MARTIN_JOB"])
+                    except (OSError,ValueError):ok,reason=False,"The file checkpoint could not be saved; this action is blocked."
         except Exception:ok,reason=False,"MARTIN's job gate is unreachable; this action is blocked."
         print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow" if ok else "deny","permissionDecisionReason":reason}}));return 0
     desc = classify_tool(tool, inp)
@@ -258,7 +266,9 @@ def checkpoint_hook():
         ev = json.loads(sys.stdin.read() or "{}")
         paths = C.paths_for_tool(ev.get("tool_name", ""), ev.get("tool_input") or {})
         if paths:
-            C.save(paths, ev.get("tool_name", ""))
+            cwd=Path(ev.get("cwd") or os.getcwd())
+            paths=[str(Path(path).expanduser() if Path(path).expanduser().is_absolute() else cwd/Path(path).expanduser()) for path in paths]
+            C.save(paths, ev.get("tool_name", ""),turn="job-"+os.environ["MARTIN_JOB"] if os.environ.get("MARTIN_JOB") else None)
     except Exception as e:                       # a broken checkpoint must never stop the work
         print(f"checkpoint: {e!r}", file=sys.stderr)
     return 0

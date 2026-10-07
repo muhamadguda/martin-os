@@ -20,6 +20,9 @@ over 200 MB aren't copied (noted in the manifest).
 """
 
 import glob
+import fcntl
+import secrets
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -64,7 +67,22 @@ def _dir_size(p: Path, limit: int) -> int:
     return total
 
 
+@contextmanager
+def turn_lock(turn):
+    if not turn or Path(turn).name!=turn or turn in (".",".."):raise ValueError("Invalid checkpoint identity.")
+    ROOT.mkdir(parents=True,exist_ok=True);ROOT.chmod(0o700)
+    directory=ROOT/turn;directory.mkdir(parents=True,exist_ok=True);directory.chmod(0o700)
+    with (directory/".lock").open("a") as stream:
+        os.fchmod(stream.fileno(),0o600)
+        fcntl.flock(stream,fcntl.LOCK_EX)
+        try:yield
+        finally:fcntl.flock(stream,fcntl.LOCK_UN)
+
 def save(paths, tool: str, turn: str | None = None) -> int:
+    turn=turn or current_turn()
+    with turn_lock(turn):return _save(paths,tool,turn)
+
+def _save(paths, tool: str, turn: str | None = None) -> int:
     """Checkpoint these paths (as they are now) into the turn. Returns how many were saved."""
     turn = turn or current_turn()
     d = ROOT / turn
@@ -104,6 +122,7 @@ def save(paths, tool: str, turn: str | None = None) -> int:
                 entry["skipped"] = str(e)[:120]
         d.mkdir(parents=True, exist_ok=True)
         with open(man, "a") as f:
+            os.fchmod(f.fileno(),0o600)
             f.write(json.dumps(entry) + "\n")
         n += 1
     return n
@@ -182,51 +201,68 @@ def entries(d: Path) -> list[dict]:
     return [json.loads(l) for l in (d / "manifest.jsonl").read_text().splitlines() if l.strip()]
 
 
-def undo(turn: str | None = None) -> dict:
-    """Restore the newest (or the given) turn that hasn't been undone yet."""
-    cands = [d for d in turns() if not (d / "UNDONE").exists()]
-    if turn:
-        cands = [d for d in cands if d.name == turn]
-    if not cands:
-        return {"ok": False, "why": "There's nothing of mine to undo."}
-    d = cands[-1]
-    restored, removed, skipped = [], [], []
-    for e in reversed(entries(d)):
-        p = Path(e["path"])
-        try:
-            if not e["existed"]:
-                if p.exists() or p.is_symlink():
-                    dest = d / "undone" / p.name
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(p), dest)
-                    removed.append(str(p))
-                continue
-            if e.get("skipped"):
-                skipped.append(f"{p} ({e['skipped']})")
-                continue
-            if p.exists() or p.is_symlink():
-                keep = d / "redo" / hashlib.sha1(str(p).encode()).hexdigest()[:16]
-                keep.parent.mkdir(parents=True, exist_ok=True)
-                if keep.exists():
-                    shutil.rmtree(keep) if keep.is_dir() else keep.unlink()
-                shutil.move(str(p), keep)
-            p.parent.mkdir(parents=True, exist_ok=True)
-            if "link" in e:
-                os.symlink(e["link"], p)
-            elif e.get("dir"):
-                shutil.copytree(d / "files" / e["copy"], p, symlinks=True)
-            else:
-                shutil.copy2(d / "files" / e["copy"], p)
-            restored.append(str(p))
-        except OSError as err:
-            skipped.append(f"{p} ({err})")
-    (d / "UNDONE").write_text(time.strftime("%F %T"))
-    return {"ok": True, "turn": d.name, "restored": restored, "removed": removed, "skipped": skipped}
+def progress(directory):
+    try:return json.loads((directory/"recovery.json").read_text())
+    except FileNotFoundError:return {"applied":[],"copies":{},"errors":[]}
+
+def save_progress(directory,value):
+    staging=directory/(".recovery-"+secrets.token_hex(6))
+    try:
+        with staging.open("w") as stream:
+            os.fchmod(stream.fileno(),0o600);json.dump(value,stream,indent=2);stream.flush();os.fsync(stream.fileno())
+        os.replace(staging,directory/"recovery.json")
+    finally:
+        if staging.exists():staging.unlink()
+
+def undo(turn: str | None = None, guard=None) -> dict:
+    """Restore recorded paths; preserve every displaced version and retry failed paths."""
+    cands=[d for d in turns() if not (d/"UNDONE").exists() and (not turn or d.name==turn)]
+    if not cands:return {"ok":False,"why":"There's nothing of mine to undo."}
+    d=cands[-1]
+    with turn_lock(d.name):
+        if guard:guard()
+        if (d/"UNDONE").exists():return {"ok":False,"why":"That change was already recovered."}
+        state=progress(d);restored=[];removed=[];skipped=[];failed=[]
+        applied=set(state["applied"])
+        for entry in reversed(entries(d)):
+            p=Path(entry["path"]);key=str(p)
+            if key in applied:continue
+            if entry.get("skipped"):
+                skipped.append(f"{p} ({entry['skipped']})");continue
+            keep=None
+            try:
+                if not entry["existed"]:
+                    if p.exists() or p.is_symlink():
+                        dest=d/"undone"/(hashlib.sha256(key.encode()).hexdigest()[:20]+"-"+secrets.token_hex(4))/p.name
+                        dest.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(p),dest)
+                        state["copies"][key]=str(dest);removed.append(key)
+                else:
+                    if entry.get("copy") and not (d/"files"/entry["copy"]).exists():raise OSError("Saved backup is missing")
+                    if p.exists() or p.is_symlink():
+                        keep=d/"redo"/(hashlib.sha256(key.encode()).hexdigest()[:20]+"-"+secrets.token_hex(4))/p.name
+                        keep.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(p),keep)
+                    p.parent.mkdir(parents=True,exist_ok=True)
+                    try:
+                        if "link" in entry:os.symlink(entry["link"],p)
+                        elif entry.get("dir"):shutil.copytree(d/"files"/entry["copy"],p,symlinks=True)
+                        else:shutil.copy2(d/"files"/entry["copy"],p)
+                    except OSError:
+                        if keep is not None:
+                            if p.exists():shutil.rmtree(p) if p.is_dir() else p.unlink()
+                            shutil.move(str(keep),p)
+                        raise
+                    if keep is not None:state["copies"][key]=str(keep)
+                    restored.append(key)
+                applied.add(key);state["applied"]=sorted(applied);state["errors"]=[];save_progress(d,state)
+            except OSError as error:failed.append(f"{p} ({error})")
+        state["errors"]=failed;state["skipped"]=skipped;state["at"]=time.time();save_progress(d,state)
+        if not failed:(d/"UNDONE").write_text(time.strftime("%F %T"))
+        return {"ok":not failed,"partial":bool(failed or skipped),"turn":d.name,"restored":restored,"removed":removed,"skipped":skipped+failed,"retryable":bool(failed),"copies":state["copies"],"why":"Some recorded files could not be recovered. Review the remaining paths before retrying." if failed else ""}
 
 
 def describe(r: dict) -> str:
     """One spoken line about an undo."""
-    if not r.get("ok"):
+    if not r.get("ok") and not r.get("turn"):
         return r.get("why", "I couldn't undo that.")
     name = lambda p: Path(p).name
     parts = []
@@ -235,10 +271,11 @@ def describe(r: dict) -> str:
     if r["removed"]:
         parts.append("removed " + (name(r["removed"][0]) if len(r["removed"]) == 1 else f"{len(r['removed'])} new files"))
     if not parts:
-        return "That change had nothing I could put back."
-    line = "Undone: " + " and ".join(parts) + "."
+        return r.get("why") or "That change had no supported files to restore."
+    line = ("Partly recovered: " if r.get("partial") else "Undone: ") + " and ".join(parts) + "."
     if r["skipped"]:
         line += f" {len(r['skipped'])} couldn't be restored."
+    if r.get("retryable"):line += " Review the remaining paths to retry. Completed files will not be changed again."
     return line
 
 

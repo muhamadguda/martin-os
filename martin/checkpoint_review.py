@@ -35,7 +35,7 @@ def fingerprint(path):
 
 def recent():
     return [dict(id=d.name, at=d.stat().st_mtime, undone=(d / "UNDONE").exists(),
-                 files=len(cp.entries(d))) for d in reversed(cp.turns()[-12:])]
+                 recoveryPath=str(d),files=len(cp.entries(d)),recovered=len(cp.progress(d)["applied"]),errors=cp.progress(d).get("errors",[])) for d in reversed(cp.turns()[-12:])]
 
 
 def preview(turn):
@@ -44,7 +44,8 @@ def preview(turn):
         if directory is None or (directory / "UNDONE").exists():
             raise ValueError("That file change is no longer available to undo.")
         entries = cp.entries(directory)
-        supported = [e for e in entries if not e.get("skipped")]
+        done=set(cp.progress(directory)["applied"])
+        supported = [e for e in entries if not e.get("skipped") and e["path"] not in done]
         if not supported:
             raise ValueError("This change has no supported file backups.")
         for entry in supported:
@@ -52,6 +53,7 @@ def preview(turn):
                 raise ValueError("A file backup is missing; nothing will be restored.")
         state = {e["path"]: fingerprint(e["path"]) for e in supported}
         state[str(directory / "manifest.jsonl")] = fingerprint(directory / "manifest.jsonl")
+        state[str(directory / "recovery.json")] = fingerprint(directory / "recovery.json")
         for entry in supported:
             if entry.get("copy"):
                 backup = directory / "files" / entry["copy"]
@@ -63,34 +65,49 @@ def preview(turn):
                 del _previews[token]
         token = secrets.token_urlsafe(24)
         _previews[token] = (now + 120, turn, state)
-        return dict(turn=turn, token=token, files=[dict(path=e["path"],
-                    action="skipped" if e.get("skipped") else "restore" if e["existed"] else "move to recovery",
+        return dict(turn=turn, token=token,recoveryPath=str(directory), files=[dict(path=e["path"],
+                    action="already recovered" if e["path"] in done else "skipped" if e.get("skipped") else "restore" if e["existed"] else "move to recovery",
                     reason=e.get("skipped", "")) for e in entries],
                     scope="Recorded file changes only. App actions and external changes are not covered.")
 
 
-def apply(token):
+def apply(token,can_recover=None):
     with _lock:
         selected = _previews.pop(str(token), None)
         if not selected or selected[0] < time.monotonic():
             raise ValueError("The preview expired. Review the files again.")
         _, turn, state = selected
-        if any(fingerprint(path) != before for path, before in state.items()):
-            raise ValueError("A file changed after your preview. Nothing was undone; review again.")
-        return cp.undo(turn)
+        def guard():
+            if can_recover:can_recover(turn)
+            if any(fingerprint(path) != before for path, before in state.items()):
+                raise ValueError("A file changed after your preview. Nothing was undone; review again.")
+        return cp.undo(turn,guard=guard)
 
 
-def request(command):
+def _request(command,jobs=None):
+    def can_recover(turn):
+        if jobs and str(turn).startswith("job-"):
+            job=jobs.jobs.get(str(turn)[4:]);process=jobs.procs.get(str(turn)[4:])
+            if job and job.status in ("running","queued") or process and process.poll() is None:
+                raise ValueError("This task is still active. Stop it and wait for the worker to exit before reviewing recovery.")
     try:
         action = command.get("action")
         if action == "list":
             return dict(type="checkpoint_result", ok=True, action=action, turns=recent())
         if action == "preview":
+            can_recover(str(command.get("turn","")))
             return dict(type="checkpoint_result", ok=True, action=action,
                         preview=preview(str(command.get("turn", ""))))
         if action == "undo":
-            result = apply(command.get("token"))
+            result = apply(command.get("token"),can_recover)
             return dict(type="checkpoint_result", action=action, **result, text=cp.describe(result))
         raise ValueError("Unknown file-recovery action.")
     except (ValueError, OSError, KeyError) as error:
         return dict(type="checkpoint_result", ok=False, action=command.get("action"), text=str(error))
+
+
+def request(command,jobs=None):
+    result=_request(command,jobs)
+    if command.get("requestId"):result["requestId"]=str(command["requestId"])
+    if result.get("turn"):result["recoveryPath"]=str(cp.ROOT/result["turn"])
+    return result

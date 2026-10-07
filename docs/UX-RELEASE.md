@@ -28,7 +28,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 19 | Editable agent plans and steering | Complete: private queued revisions, real stream-reported steps and retained-draft steering across all 7 realms at both sizes |
 | 20 | Task delegation boundaries | Complete: scoped worker and all 7 native flows at both sizes |
 | 21 | Mission results shelf | Complete: offline rich results and explicit mission filing |
-| 22 | Change receipts and supported recovery | Pending |
+| 22 | Change receipts and supported recovery | Complete: partial retry, unique copies, gated job checkpoints |
 | 23 | Inspect, correct, forget and pin memory | Pending |
 | 24 | Saved routines | Pending |
 | 25 | Supported styling throughout apps and system surfaces | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–21 are complete. Next: change receipts and recovery (item 22).
+Items 1–22 are complete. Next: memory controls (item 23).
 
 ## Agent activity (item 2)
 
@@ -482,3 +482,29 @@ refreshes monitor dimensions per pointer action after a resolution transition.
 `os_result_blocks_check.py` verifies all 21 actual loaded block delegates across every
 realm; a missing-image URL warning found in that sweep was corrected. Halo and Solace
 rendered results were inspected.
+
+## Change receipts and recovery (item 22)
+
+Recorded changes now keep distinct recovery copies for same-name paths. Failed restores
+put the displaced current file back, persist the actual partial receipt and leave the
+checkpoint retryable. A fresh preview lists already recovered paths and only grants
+a retry over remaining files; later independent edits to completed paths are untouched.
+Copies are retained under the displayed recovery folder, whose path can be copied.
+No completion marker is written while supported paths still fail. Unsupported paths
+remain explicitly listed; app/external actions and arbitrary scripts are not covered.
+
+Allowed job file writes checkpoint into their own job turn using the worker cwd.
+Denied writes do not snapshot. Scoped writes fail closed if checkpoint saving fails.
+Turn locking serializes snapshots/recovery and private folders/receipts protect copies.
+Review fingerprints are checked inside the recovery lock; tokens remain one-use and
+short-lived. Active jobs and workers that have not exited cannot be recovered.
+The activity UI matches request IDs, disables duplicate actions while awaiting a reply
+and reports missing acknowledgement without retries.
+
+`checkpoint_review_check.py` and `checkpoint_partial_check.py` pass collision, partial
+rollback/retry, subsequent-edit preservation, active-worker guards and job hook tests.
+Existing scope and real worker checks pass. The full activity regression again passes
+approvals, answers, cancellation and reviewed undo in every realm.
+`os_recovery_receipts_check.py` passes actual partial receipts, copied clipboard path,
+fresh previews and exact retries in all seven realms at both sizes. Halo rendered
+retry preview inspected.

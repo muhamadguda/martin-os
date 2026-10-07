@@ -29,7 +29,11 @@ env.update(HYPRLAND_INSTANCE_SIGNATURE=instance["instance"], WAYLAND_DISPLAY=ins
 subprocess.run(["cc", str(ROOT / "tests/wayland_pointer.c"), "-o", "/tmp/martin-qa-pointer", "-lwayland-client"], check=True)
 
 def ipc(verb, *arguments):
-    return run(["quickshell", "-p", str(ROOT / "os/shell"), "ipc", "call", "shell", verb, *arguments])
+    for _ in range(40):
+        value=run(["quickshell", "-p", str(ROOT / "os/shell"), "ipc", "call", "shell", verb, *arguments])
+        if "Not ready" not in value and (value or verb!="workForm"):return value
+        time.sleep(.1)
+    raise AssertionError("Shell IPC did not become ready: "+verb)
 
 async def call(verb, *arguments):
     return await asyncio.to_thread(ipc, verb, *arguments)
@@ -159,4 +163,4 @@ async def main():
                 await call("dismiss")
                 await call("previewAgentEndpoint","ws://127.0.0.1:1")
 
-asyncio.run(main())
+if __name__=="__main__":asyncio.run(main())

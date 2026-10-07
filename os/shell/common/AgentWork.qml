@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import ".."
 import "../services"
@@ -11,7 +12,7 @@ Scope {
     property var screenModel:Quickshell.screens[0]
     property var shell
     property bool open: false
-    onOpenChanged:if(!open){planEditor.open=false;delegation.open=false}
+    onOpenChanged:if(!open){planEditor.open=false;delegation.open=false;recoveryRequestId="";recoveryWaiting=false;recoveryDeadline.stop()}
     PlanEditor {id:planEditor;screenModel:work.screenModel}
     DelegationSheet {id:delegation;screenModel:work.screenModel}
     property alias delegationGeometry:delegation.testGeometry
@@ -22,6 +23,13 @@ Scope {
     property var turns: []
     property var review: null
     property string receipt: ""
+    property string recoveryRequestId:""
+    property bool recoveryWaiting:false
+    property string recoveryPath:""
+    property string copyPayload:""
+    function checkpoint(action,extra){if(recoveryWaiting || !Brain.online)return;recoveryRequestId="recovery-"+Date.now()+Math.random();recoveryWaiting=true;recoveryDeadline.restart();Brain.link.send(Object.assign({cmd:"checkpoint",action:action,requestId:recoveryRequestId},extra || {}))}
+    Timer {id:recoveryDeadline;interval:6000;onTriggered:{work.recoveryWaiting=false;work.recoveryRequestId="";work.receipt="No acknowledgement arrived. Refresh file recovery before retrying."}}
+    Process {id:copyRecovery;stdinEnabled:true;command:["wl-copy","--type","text/plain;charset=utf-8"];onStarted:{write(work.copyPayload);stdinEnabled=false} onExited:code=>work.receipt=code===0 ? "Recovery folder path copied." : "The recovery path could not be copied."}
     readonly property var shownJobs: Brain.recentJobs.filter(job => filter === "all" || filter === "active" && ["running", "queued"].includes(job.status) || filter === "decisions" && (job.pending || []).length || filter === "finished" && ["done", "failed", "cancelled"].includes(job.status))
     readonly property var selectedJob: Brain.recentJobs.find(job => job.id === selectedId) || shownJobs[0] || null
     function show(id) { selectedId = id || ""; filesMode = false; receipt = ""; Brain.jobActionMessage = ""; open = true; Brain.link.send({cmd:"jobs"}) }
@@ -43,16 +51,19 @@ Scope {
             const item = railItems.itemAt(i), position = point(item)
             choices.push(position ? Object.assign(position, {id:item.modelData.id}) : null)
         }
-        return {filters:filters, choices:choices, open:open, online:Brain.online, selected:selectedJob ? selectedJob.id : "", decisions:decisions, stop:point(stopJobButton), delegate:point(delegateButton),plan:point(planButton),planEditor:planEditor.testGeometry,result:point(resultButton), recovery:point(recoveryButton), undo:point(undoButton), review:review, receipt:receipt}
+        return {filters:filters, choices:choices,filesMode:filesMode, open:open, online:Brain.online, selected:selectedJob ? selectedJob.id : "", decisions:decisions, stop:point(stopJobButton), delegate:point(delegateButton),plan:point(planButton),planEditor:planEditor.testGeometry,result:point(resultButton), recovery:point(recoveryButton), undo:point(undoButton), review:review,waiting:recoveryWaiting,recoveryPath:recoveryPath,copyRecovery:point(copyRecoveryButton), receipt:receipt}
     }
-    function recovery() { filesMode = true; review = null; receipt = ""; Brain.link.send({cmd:"checkpoint", action:"list"}) }
+    function recovery() { filesMode = true; review = null; receipt = "";recoveryPath=""; work.checkpoint("list") }
     Connections {
         target: Brain.link
         function onJobResult(result) { if (result.action === "result" && result.ok) work.open = false }
         function onCheckpointResult(result) {
+            if(!work.open || !result.requestId || result.requestId!==work.recoveryRequestId)return
+            work.recoveryWaiting=false;recoveryDeadline.stop();work.recoveryRequestId=""
+            if(result.recoveryPath)work.recoveryPath=result.recoveryPath
             if (result.turns) work.turns = result.turns
-            if (result.preview) work.review = result.preview
-            if (result.action === "undo") { work.review = null; Brain.link.send({cmd:"checkpoint", action:"list"}) }
+            if (result.preview) {work.review = result.preview;work.recoveryPath=result.preview.recoveryPath || ""}
+            if (result.action === "undo") { work.review = null; work.checkpoint("list") }
             if (result.text || !result.ok) work.receipt = result.text || "Recovery unavailable"
         }
     }
@@ -100,7 +111,7 @@ Scope {
                     ActionButton {id:delegateButton;text:"Delegate task";enabled:Brain.online;onClicked:delegation.show()}
                     ActionButton { id:recoveryButton; text:"File recovery"; primary:work.filesMode; enabled:Brain.online; onClicked:work.recovery() }
                 }
-                Text { visible:!!work.receipt || !!Brain.jobActionMessage; width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? work.receipt : Brain.jobActionMessage; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.soft }
+                Text { visible:!!work.receipt || !!Brain.jobActionMessage || work.recoveryWaiting; width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? work.recoveryWaiting ? "Checking recorded file recovery…" : work.receipt : Brain.jobActionMessage; font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.soft }
             }
             Rectangle { x:26; width:parent.width-52; height:1; y:header.y+header.implicitHeight+18; color:Theme.a(Theme.ink,.1) }
             Row {
@@ -128,9 +139,9 @@ Scope {
                                 Column {
                                     id:labels; x:12; y:12; width:parent.width-24; spacing:6
                                     Text { width:parent.width; wrapMode:Text.WordWrap; maximumLineCount:2; elide:Text.ElideRight; text:work.filesMode ? Qt.formatDateTime(new Date(modelData.at*1000),"d MMM · HH:mm") : modelData.title || "Background job"; font.family:Theme.ui; font.pixelSize:Theme.font(13); font.weight:Font.Medium; color:Theme.ink }
-                                    Text { width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? modelData.files+" recorded files"+(modelData.undone ? " · undone" : "") : (modelData.pending||[]).length ? "Needs your decision" : modelData.status; font.family:Theme.mono; font.pixelSize:Theme.font(10); color:(modelData.pending||[]).length ? Theme.neu : Theme.dim }
+                                    Text { width:parent.width; wrapMode:Text.WordWrap; text:work.filesMode ? modelData.files+" recorded files"+(modelData.recovered ? " · "+modelData.recovered+" recovered" : "")+(modelData.errors && modelData.errors.length ? " · retry available" : modelData.undone ? " · finished" : "") : (modelData.pending||[]).length ? "Needs your decision" : modelData.status; font.family:Theme.mono; font.pixelSize:Theme.font(10); color:(modelData.pending||[]).length ? Theme.neu : Theme.dim }
                                 }
-                                MouseArea { id:select; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor; enabled:!work.filesMode || !modelData.undone && Brain.online; onClicked:{if(work.filesMode){work.review=null;work.receipt="";Brain.link.send({cmd:"checkpoint",action:"preview",turn:modelData.id})}else work.selectedId=modelData.id} }
+                                MouseArea { id:select; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor; enabled:!work.filesMode || !modelData.undone && Brain.online && !work.recoveryWaiting; onClicked:{if(work.filesMode){work.review=null;work.receipt="";work.checkpoint("preview",{turn:modelData.id})}else work.selectedId=modelData.id} }
                                 activeFocusOnTab:true
                                 Accessible.role:Accessible.Button; Accessible.name:labels.children[0].text
                                 Keys.onReturnPressed:select.clicked(null)
@@ -200,7 +211,9 @@ Scope {
                             Text { width:parent.width; text:work.review ? "Before you undo" : "Choose a file change"; font.family:Theme.display; font.pixelSize:Theme.font(25); color:Theme.ink }
                             Text { width:parent.width; wrapMode:Text.WordWrap; text:work.review ? work.review.scope+" Later edits to these files will also be replaced by the saved versions." : "Undo covers files saved by Martin’s checkpoint hooks. Review every affected path first."; font.family:Theme.ui; font.pixelSize:Theme.font(14); color:Theme.soft }
                             Repeater { model:work.review ? work.review.files : []; Column { required property var modelData; width:details.width; spacing:4; Text { width:parent.width; wrapMode:Text.WrapAnywhere; text:modelData.path; font.family:Theme.mono; font.pixelSize:Theme.font(11); color:Theme.ink } Text { width:parent.width; wrapMode:Text.WordWrap; text:modelData.action+(modelData.reason ? " · "+modelData.reason : ""); font.family:Theme.ui; font.pixelSize:Theme.font(12); color:Theme.dim } } }
-                            ActionButton { id:undoButton; visible:!!work.review; text:"Undo these recorded file changes"; enabled:Brain.online && !!work.review; onClicked:Brain.link.send({cmd:"checkpoint",action:"undo",token:work.review.token}) }
+                            TextEdit {width:parent.width;visible:!!work.recoveryPath;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;textFormat:TextEdit.PlainText;text:work.recoveryPath;font.family:Theme.mono;font.pixelSize:Theme.font(11);color:Theme.dim;Accessible.name:"Recovery copies folder"}
+                            ActionButton {id:copyRecoveryButton;text:"Copy recovery folder path";visible:!!work.recoveryPath;enabled:!copyRecovery.running;onClicked:{work.copyPayload=work.recoveryPath;copyRecovery.stdinEnabled=true;copyRecovery.running=true}}
+                            ActionButton { id:undoButton; visible:!!work.review; text:"Undo these recorded file changes"; enabled:Brain.online && !!work.review && !work.recoveryWaiting; onClicked:work.checkpoint("undo",{token:work.review.token}) }
                         }
                     }
                 }

@@ -3334,7 +3334,7 @@ class Martin:
                     await ws.send(json.dumps(dict(type="parameter_command_result", requestId=str(cmd.get("requestId", "")), **result)))
                 elif c == "checkpoint":
                     from martin import checkpoint_review
-                    result = await asyncio.to_thread(checkpoint_review.request, cmd)
+                    result = await asyncio.to_thread(checkpoint_review.request, cmd, self.jobs)
                     await ws.send(json.dumps(result))
                 elif c == "job" and cmd.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "result", "waiting", "plan", "plan_update"):
                     result = await asyncio.to_thread(self.jobs.request, cmd)
