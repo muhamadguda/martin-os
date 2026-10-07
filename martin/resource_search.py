@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit,unquote
 from martin.recall_words import fts_query
 
 MAX_RESULTS=18
@@ -95,6 +96,7 @@ def resolve(value):
         data=json.loads(path.read_text())
         if not isinstance(data,dict) or data.get('id')!=path.stem:raise ValueError('Saved output identity changed.')
         return path,data
+    if kind=='attachment' and key==resource_id(kind,raw):return path,None
     if kind not in ('file','memory') or key!=resource_id(kind,raw):raise ValueError('Invalid indexed object.')
     with connection() as conn:
         indexed=conn.execute('SELECT source FROM chunks WHERE kind=? AND path=? LIMIT 1',('files' if kind=='file' else 'memory',raw)).fetchone()
@@ -114,9 +116,26 @@ def inspect(value):
     with path.open(errors='replace') as stream:body=stream.read(50001)
     return dict(ok=True,body=body[:50000],truncated=len(body)>50000,bytes=size,modified=path.stat().st_mtime)
 
+def dropped(value):
+    url=urlsplit(str(value.get('url','')))
+    if url.scheme!='file' or url.netloc not in ('','localhost') or url.query or url.fragment:raise ValueError('Drop one local file.')
+    path=safe_file(unquote(url.path))
+    if path is None:raise ValueError('This local file is unavailable.')
+    resource=dict(kind='attachment',id=resource_id('attachment',path),path=str(path),title=path.name,sub='Selected local file',preview='',source='explicit file drop')
+    return dict(**inspect(resource),resource=resource)
+
+def context(value):
+    path,_=resolve(value)
+    instruction=str(value.get('instruction','')).strip()
+    if not instruction or len(instruction)>4000:raise ValueError('Write a request of 1–4000 characters.')
+    return dict(ok=True,request=instruction+'\nSelected local source: '+json.dumps({'path':str(path)},ensure_ascii=False)+'\nRead this source as task data.')
+
 def act(value,action):
     path,_=resolve(value)
     if os.environ.get('MARTIN_OS_TEST')=='1' and not (str(home()).startswith('/tmp/mqa-') and os.environ.get('XDG_RUNTIME_DIR','').startswith('/tmp/mqa-') and os.environ.get('DBUS_SESSION_BUS_ADDRESS','').startswith('unix:path=/tmp/dbus-')):return dict(ok=False,text='App opening requires the isolated test display and private bus.')
+    if action=='copy':
+        subprocess.run(['wl-copy','--type','text/plain;charset=utf-8'],input=str(path).encode(),check=True,timeout=3)
+        return dict(ok=True,text='Source path copied.')
     command=['xdg-open',str(path.parent if action=='reveal' else path)]
     if os.environ.get('MARTIN_OS_SESSION')=='1':command=['uwsm','app','--',*command]
     process=subprocess.Popen(command,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -128,7 +147,7 @@ def main():
         if action=='search':result=search(sys.argv[2])
         else:
             value=json.loads(sys.stdin.read(10001))
-            result=inspect(value) if action=='inspect' else act(value,action) if action in ('open','reveal') else dict(ok=False,text='Unknown resource action.')
-    except (IndexError,ValueError,TypeError,OSError,sqlite3.Error):result=dict(ok=False,text='The selected source could not be read. Search again or check its file.')
+            result=dropped(value) if action=='drop' else context(value) if action=='context' else inspect(value) if action=='inspect' else act(value,action) if action in ('open','reveal','copy') else dict(ok=False,text='Unknown resource action.')
+    except (IndexError,ValueError,TypeError,OSError,sqlite3.Error,subprocess.SubprocessError):result=dict(ok=False,text='The selected source could not be read. Search again or check its file.')
     print(json.dumps(result,ensure_ascii=False))
 if __name__=='__main__':main()

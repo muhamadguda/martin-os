@@ -76,6 +76,7 @@ ShellRoot {
     // one view at a time
     function openMissions() { useScreen(); if (realmSheet) return realmRoute("missions"); const was=missions.open; dismiss(); if (!was) missions.toggle() }
     function createMission() { useScreen(); if (realmSheet) return realmRoute("missions", { create: true }); dismiss(); missions.create() }
+    Connections {target:Brain;function onFileDropped(url){sh.useScreen();sh.dismiss();resourcePreview.showDrop(url)}}
     function inspectResource(item){useScreen();dismiss();resourcePreview.show(item)}
     function openReading(){useScreen();dismiss();reading.open=true}
     function openVoice() { useScreen(); dismiss();voicePanel.show() }

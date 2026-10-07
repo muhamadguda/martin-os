@@ -19,5 +19,3 @@ def fts_query(text):
     tokens = list(dict.fromkeys(lexical(text).split()))
     content = [t for t in tokens if t not in STOP_WORDS]
     return ' OR '.join('"' + t + '"' for t in (content or tokens)[:64])
-
-

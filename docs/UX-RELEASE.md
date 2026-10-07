@@ -23,7 +23,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 14 | Responsive layouts, scaling and multiple monitors | Complete: all 7 realms on two outputs, 150% scaling, negative origins, removal and guarded undo |
 | 15 | Accessibility, reduced motion and text size | Complete: persisted preferences, keyboard/selected states, actual motion stop and large-type flows across all 7 realms |
 | 16 | Unified files, recent outputs and indexed memory search | Complete: actual search/preview in all 7 realms at both sizes; exact source/folder app opening |
-| 17 | Object actions and dropping files onto the orb | Pending |
+| 17 | Object actions and dropping files onto the orb | Complete: real external Wayland drops, clipboard and reviewed requests across all 7 realms at both sizes |
 | 18 | Inline command parameters | Pending |
 | 19 | Editable agent plans and steering | Pending |
 | 20 | Task delegation boundaries | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–16 are complete. Next: object actions and dropping files onto the orb (item 17).
+Items 1–17 are complete. Next: inline command parameters (item 18).
 
 ## Agent activity (item 2)
 
@@ -360,3 +360,28 @@ symlink, forged-ID and malformed-output checks. Existing `recall_check.py` passe
 flows in all seven realms at 1280×720 and 1536×864. Screenshots were inspected.
 `os_resource_open_check.py` verifies Open source and Reveal folder actually map an app
 on the private QA display with the exact selected path. No host app defaults are changed.
+
+## Selected-source actions and file drops (item 17)
+
+The native source preview adds Copy path and Use with Martin. A request is typed,
+reviewed and explicitly sent with the selected local path as data. The source is
+revalidated at send time. Offline requests remain editable and never replay on
+reconnect. Closing/reopening the same source retains its request draft (20-object bound).
+Rapid source changes have distinct pending identities and cannot replace a newer file
+with an older reader's reply. No file-drop or clipboard action sends to an agent.
+
+Every orb's visible panel accepts one external local file and opens that preview.
+The panel-wide drop receiver handles an installed Hyprland behavior: initial data-device
+enter coordinates use the surface centre, so a small orb-only DropArea is never entered
+on some drags. The orb lights when subsequent motion reaches it; review still requires
+an explicit request. Remote URLs, outside-home sources and substituted symlinks fail.
+[Installed Hyprland source](https://github.com/hyprwm/Hyprland/blob/efb50993780079460b0cbed1363e2166a2de1d9f/src/protocols/core/DataDevice.cpp#L712),
+[Qt external drag/drop](https://doc.qt.io/qt-6.5/qtquick-externaldraganddrop-example.html).
+
+The object-action approach was informed by [Raycast's selected Quicklink actions](https://www.raycast.com/core-features/quicklinks),
+adapted to explicit agent requests and local source identities.
+`resource_actions_check.py` passes URI validation, hostile filenames as data and removed
+source checks. `os_object_actions_check.py` uses an actual external Qt application and
+Wayland drag, not injected QML events: all seven realms pass at both sizes, including
+exact clipboard path, offline editing, no reconnect autosend and exactly one explicit
+request. Halo additionally verifies Escape/re-drop draft retention and rendered review.

@@ -40,7 +40,7 @@ Scope {
                 spacing: 9
                 Text { text: Theme.label("Martin, within reach"); font.family: Theme.ui; font.pixelSize: Theme.font(13); font.weight: Font.DemiBold; color: Theme.ink }
                 Repeater {
-                    model: [{gesture:"Click", action:"Search & ask"}, {gesture:"Right / double-click", action:"Speak"}, {gesture:"Middle-click", action:"Stop"}]
+                    model: [{gesture:"Click", action:"Search & ask"}, {gesture:"Right / double-click", action:"Speak"}, {gesture:"Middle-click", action:"Stop"}, {gesture:"Drop a file", action:"Preview & choose an action"}]
                     Row {
                         required property var modelData
                         width: parent.width

@@ -41,6 +41,7 @@ Singleton {
     property int stopRequests:0
     property int voiceRequests:0
     signal voiceUnavailable()
+    signal fileDropped(string url)
     function listen() { voiceRequests++; if (!online) { voiceUnavailable(); return } ml.listen() }
     function cancel() { stopRequests++; ml.send({ cmd: "cancel" }) }
     function setMode(m) { ml.send({ cmd: "attention", mode: m }) }
