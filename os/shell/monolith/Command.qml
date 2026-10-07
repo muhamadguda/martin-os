@@ -19,7 +19,7 @@ Item {
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     IntentModel { id: im; shell: cmd.shell; presenting:cmd.open;selectionView:suggestions }
 
-    Connections { target:im; function onDismissRequested(){cmd.open=false} function onCategoryChanged(){cmd.sel=0} }
+    Connections { target:im; function onDismissRequested(){cmd.open=false} function onCategoryChanged(){cmd.sel=0} function onRestoreSelection(index){cmd.sel=index} }
     Rectangle { x: cmd.rail; width: parent.width - cmd.rail; height: parent.height; color: Theme.bg }
     Column {
         x: cmd.rail + 18; y: 24

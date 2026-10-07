@@ -14,23 +14,31 @@ Item {
     property bool presenting: false
     onPresentingChanged: {
         if (!presenting) category="all"
+        if(presenting)ResourceSearch.query=text
         if (presenting && shell && Quickshell.env("MARTIN_OS_TEST")==="1") shell.intentTestModel=im
     }
     property string category:"all"
     property var categoryGeometry:({})
     property var selectionView:null
+    property string selectedIdentity:""
+    signal restoreSelection(int index)
+    Connections {
+        target:ResourceSearch
+        function onResultsUpdating(){im.selectedIdentity=im.presenting && im.selectionView && im.items[im.selectionView.currentIndex] ? Rank.identity(im.items[im.selectionView.currentIndex]) : ""}
+        function onResultsUpdated(){if(!im.selectedIdentity)return;const index=im.items.findIndex(item=>Rank.identity(item)===im.selectedIdentity);if(index>=0)im.restoreSelection(index);im.selectedIdentity=""}
+    }
     function selectionSnapshot(){
         if(!selectionView)return {selected:-1,rows:[]}
         const rows=[]
         for(let i=0;i<selectionView.count;i++){const row=selectionView.itemAtIndex(i);if(row){const p=row.mapToItem(null,row.width/2,row.height/2);rows.push({index:i,x:p.x,y:p.y})}}
         return {selected:selectionView.currentIndex,rows:rows}
     }
-    readonly property string emptyMessage:q && !items.length ? "No matches here. Choose All or edit your search." : ""
+    readonly property string emptyMessage:q && !items.length ? ["files","memory","results"].includes(category) && ResourceSearch.busy ? "Searching local sources…" : ["files","memory","results"].includes(category) && ResourceSearch.status ? ResourceSearch.status : "No matches here. Choose All or edit your search." : ""
     onCategoryChanged: if (!busy) {message="";failed=false;closeAfter.stop()}
-    function bucket(item) { return item.kind==="ask" ? "ask" : item.kind==="mission" || item.kind==="begin" ? "missions" : item.kind==="app" || (item.catalogRow && item.catalogRow.type==="app") ? "apps" : "commands" }
+    function bucket(item) { if(["file","memory","output"].includes(item.kind))return ({file:"files",memory:"memory",output:"results"})[item.kind];return item.kind==="ask" ? "ask" : item.kind==="mission" || item.kind==="begin" ? "missions" : item.kind==="app" || (item.catalogRow && item.catalogRow.type==="app") ? "apps" : "commands" }
     function handleCategoryKey(event) {
-        if (!(event.modifiers & Qt.AltModifier) || event.key<Qt.Key_1 || event.key>Qt.Key_5 || !q) return false
-        category=["all","apps","missions","commands","ask"][event.key-Qt.Key_1];event.accepted=true;return true
+        if (!(event.modifiers & Qt.AltModifier) || event.key<Qt.Key_1 || event.key>Qt.Key_8 || !q) return false
+        category=["all","apps","missions","commands","ask","files","memory","results"][event.key-Qt.Key_1];event.accepted=true;return true
     }
     function navigationIndex(event,current,count,reverse) {
         let next=current
@@ -44,7 +52,7 @@ Item {
         event.accepted=true
         return Math.max(0,Math.min(Math.max(0,count-1),next))
     }
-    function snapshot() { return {selection:selectionSnapshot(),open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,source:item.contextSource || "",request:item.request || "",jobId:item.jobId || "",effect:effect(item)}))} }
+    function snapshot() { return {resourceBusy:ResourceSearch.busy,resourceStatus:ResourceSearch.status,selection:selectionSnapshot(),open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,source:item.contextSource || "",request:item.request || "",jobId:item.jobId || "",effect:effect(item),path:item.resource ? item.resource.path : "",preview:item.resource ? item.resource.preview : ""}))} }
     property var shell
     property string text: ""
     property string message: ""
@@ -58,7 +66,7 @@ Item {
     property string pendingMode: ""
     readonly property bool busy: !!pendingRequest || !!pendingMode
     onTextChanged: {
-        if (presenting) IntentDraft.text = text
+        if (presenting) {IntentDraft.text = text;ResourceSearch.query=text}
         if (!text.trim()) category="all"
         if (!busy) { message = ""; failed = false; offlineRequest=false; closeAfter.stop() }
     }
@@ -94,6 +102,7 @@ Item {
     }
     function effect(item) {
         if (!item) return ""
+        if(item.resource)return "Preview "+item.resource.sub+". "+(item.resource.stale ? "Indexed excerpt may be older than the current file." : "Read the source before choosing an action.")
         if (item.contextSource) return item.sub
         if (item.kind === "app") return "Launch app"
         if (item.kind === "ask") return "Ask " + Brain.name + " · " + (Brain.online ? "agent request" : "reconnecting")
@@ -150,6 +159,7 @@ Item {
         apps.forEach(e => matches.push({ kind: "app", title: e.name, sub: e.genericName || e.comment || "Open", matchScore:Apps.matchScore(e,q), icon: Quickshell.iconPath(e.icon, "application-x-executable"), entry: e }))
         ms.forEach(w => matches.push({ kind: "mission", title: Missions.label(w), sub: "Go to mission · " + Missions.windowsOf(w).length + " windows", glyph: "\u{F0570}", ws: w }))
         cmds.forEach(c => matches.push(c))
+        if(presenting && ResourceSearch.query===text)ResourceSearch.items.forEach(resource=>matches.push({kind:resource.kind,resource:resource,resourceId:resource.id,title:resource.title,sub:resource.sub,matchScore:Math.min(90,Rank.score(q,[resource.title],resource.sub+" "+resource.preview) || 20),glyph:resource.kind==="file" ? "\u{F0214}" : resource.kind==="memory" ? "\u{F09D1}" : "\u{F0224}"}))
         Rank.order(matches,q).forEach(item=>out.push(item))
         out.push({ kind: "begin", title: "Start mission “" + q + "”", sub: "A fresh space; " + Brain.name + " can set it up", glyph: "\u{F0415}" })
         if (!lead) out.push(ask)
@@ -162,6 +172,7 @@ Item {
         if (it.requiresOnline && !Brain.online) { failed=true;message="Martin is reconnecting. Your saved result remains available when he returns.";return false }
         pendingText = text
         pendingCategory = category
+        if(it.resource){text="";shell.inspectResource(it.resource);return true}
         if (it.kind === "app") {
             shell.sound("launch")
             if (Quickshell.env("MARTIN_OS_TEST") === "1") { Apps.launch(it.entry); text = ""; return true }

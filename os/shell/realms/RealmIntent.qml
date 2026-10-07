@@ -28,7 +28,7 @@ Scope {
             readonly property bool atlas:Theme.id==="atlas"
             readonly property bool tide:Theme.id==="tide"
             property int selected:0
-            Connections {target:intent;function onCategoryChanged(){window.selected=0}}
+            Connections {target:intent;function onCategoryChanged(){window.selected=0} function onRestoreSelection(index){window.selected=index}}
             property real reveal:0
             Component.onCompleted: { intent.selectionView=search;reveal=1;input.text=IntentDraft.text;intent.text=input.text;input.forceActiveFocus();input.cursorPosition=input.text.length }
             Behavior on reveal { NumberAnimation { duration:Theme.slow; easing.type:Easing.OutCubic } }
@@ -181,8 +181,8 @@ Scope {
                 Text { x:8;anchors.verticalCenter:parent.verticalCenter;text:direction.number;color:Theme.accent;font.family:Theme.mono;font.pixelSize:Theme.font(14) }
                 Column {
                     x:42;anchors.verticalCenter:parent.verticalCenter;spacing:5;width:parent.width-50
-                    Text { width:parent.width;text:direction.item ? direction.item.title : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(16);color:Theme.ink }
-                    Text { width:parent.width;text:direction.item ? direction.item.sub : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim }
+                    Text { textFormat:Text.PlainText; width:parent.width;text:direction.item ? direction.item.title : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(16);color:Theme.ink }
+                    Text { textFormat:Text.PlainText; width:parent.width;text:direction.item ? direction.item.sub : "";elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:Theme.font(10);color:Theme.dim }
                 }
             }
         }

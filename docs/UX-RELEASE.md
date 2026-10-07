@@ -22,7 +22,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 13 | Consistent interaction states | Complete: stationary-pointer and keyboard navigation verified across all 7 realms at both sizes |
 | 14 | Responsive layouts, scaling and multiple monitors | Complete: all 7 realms on two outputs, 150% scaling, negative origins, removal and guarded undo |
 | 15 | Accessibility, reduced motion and text size | Complete: persisted preferences, keyboard/selected states, actual motion stop and large-type flows across all 7 realms |
-| 16 | Unified files, recent outputs and indexed memory search | Pending |
+| 16 | Unified files, recent outputs and indexed memory search | Complete: actual search/preview in all 7 realms at both sizes; exact source/folder app opening |
 | 17 | Object actions and dropping files onto the orb | Pending |
 | 18 | Inline command parameters | Pending |
 | 19 | Editable agent plans and steering | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–15 are complete. Next: unified files, recent outputs and indexed memory search (item 16).
+Items 1–16 are complete. Next: object actions and dropping files onto the orb (item 17).
 
 ## Agent activity (item 2)
 
@@ -337,3 +337,26 @@ cover actual preference validation, timing fallback/zero values and focus-scroll
 Rendered settings, controls and compact native layouts were inspected. These checks
 exercise QML accessibility metadata and keyboard behavior; external screen-reader speech
 is outside this verification run.
+
+## Local source search (item 16)
+
+Files, Memory and Results join the existing five search categories (Alt+6/7/8).
+Search runs a debounced, read-only FTS query against the existing Recall database and
+checks the newest 100 saved artifacts. It loads no embedding model, starts no indexing
+and sends no agent/network request. Recall and search share the canonical Arabic/Latin
+lexical normalization. Missing or unavailable indexes have explicit feedback.
+
+Selected sources open a native, selectable plain-text preview that reads the current
+file, labels stale indexed excerpts, bounds large previews and exposes source/folder
+actions. Source identity and index membership are rechecked before actions; missing
+files, forged IDs and substituted symlinks are rejected. Saved structured results can
+use the existing agent artifact viewer when online; full offline result viewing belongs
+to item 21. A rapidly replaced query cannot receive an older process's results; async
+result insertion preserves the selected object's identity.
+
+`resource_search_check.py` passes real FTS, Arabic/prefix, source-change, hostile-query,
+symlink, forged-ID and malformed-output checks. Existing `recall_check.py` passes.
+`os_resource_search_check.py` passes actual keyboard/category/preview/Escape/rapid-query
+flows in all seven realms at 1280×720 and 1536×864. Screenshots were inspected.
+`os_resource_open_check.py` verifies Open source and Reveal folder actually map an app
+on the private QA display with the exact selected path. No host app defaults are changed.

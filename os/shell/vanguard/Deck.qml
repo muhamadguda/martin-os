@@ -142,7 +142,7 @@ Scope {
         property bool active: false
         function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = IntentDraft.text; im.text=prompt.text; prompt.forceActiveFocus(); prompt.cursorPosition=prompt.text.length; sel = 0 } }
         property int sel: 0
-        Connections { target:im; function onDismissRequested(){cmdBar.active=false} function onCategoryChanged(){cmdBar.sel=0} }
+        Connections { target:im; function onDismissRequested(){cmdBar.active=false} function onCategoryChanged(){cmdBar.sel=0} function onRestoreSelection(index){cmdBar.sel=index} }
         IntentModel { id: im; shell: deck.shell; presenting:cmdBar.active;selectionView:results }
         Item {
             id: bar

@@ -22,6 +22,7 @@ function score(value,names,description) {
 }
 function appId(value) {return String(value || "").replace(/\.desktop$/,"")}
 function identity(item) {
+    if(item.resourceId)return "resource:"+item.resourceId
     if (item.kind==="app") return "app:"+appId(item.entry.id)
     if (item.catalogRow && item.catalogRow.id.startsWith("app:")) return "app:"+appId(item.catalogRow.id.slice(4))
     if (item.commandId || item.catalogRow) return "cmd:"+(item.commandId || item.catalogRow.id)
@@ -29,9 +30,9 @@ function identity(item) {
     return item.kind+":"+normalize(item.title)
 }
 function order(items,value) {
-    const priority={app:0,cmd:1,mission:2}
+    const priority={app:0,cmd:1,mission:2,file:3,memory:4,output:5}
     const ranked=items.map((item,index)=>({item:item,index:index,score:item.matchScore || score(value,[item.title].concat(item.aliases || [],item.catalogRow ? item.catalogRow.names : []),item.sub)}))
-        .sort((a,b)=>b.score-a.score || (priority[a.item.kind] || 0)-(priority[b.item.kind] || 0) || a.index-b.index)
+        .sort((a,b)=>b.score-a.score || (priority[a.item.kind] ?? 6)-(priority[b.item.kind] ?? 6) || a.index-b.index)
     const seen={}
     return ranked.filter(row=>{const key=identity(row.item);if(seen[key])return false;seen[key]=true;return true}).map(row=>row.item)
 }

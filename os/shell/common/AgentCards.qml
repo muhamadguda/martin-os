@@ -13,7 +13,7 @@ Column {
     property real screenH: 864
     property real originX: 0
     property real originY: 0
-    visible: !shell || (!shell.agentWorkOpen && !shell.notificationsOpen && !shell.readingOpen)
+    visible: !shell || (!shell.agentWorkOpen && !shell.notificationsOpen && !shell.readingOpen && !shell.resourceOpen)
     spacing: 10
 
     // transient events

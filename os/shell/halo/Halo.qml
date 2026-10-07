@@ -277,7 +277,7 @@ PanelWindow {
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
     IntentModel { id:sharedIntent; shell:win.shell; presenting:win.intent;selectionView:results }
-    Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} function onCategoryChanged(){results.currentIndex=0} }
+    Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} function onCategoryChanged(){results.currentIndex=0} function onRestoreSelection(index){results.currentIndex=index} }
     readonly property var commands:sharedIntent.commands
     readonly property var items: sharedIntent.items
     function run(i) {

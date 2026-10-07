@@ -41,8 +41,8 @@ SelectionHover {
         anchors.right: kindTag.left; anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         spacing: 1
-        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.title : ""; font.family: Theme.ui; font.pixelSize: Theme.font(14); font.weight: Font.Medium; color: Theme.ink }
-        Text { width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.sub || "" : ""; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.dim }
+        Text { textFormat:Text.PlainText; width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.title : ""; font.family: Theme.ui; font.pixelSize: Theme.font(14); font.weight: Font.Medium; color: Theme.ink }
+        Text { textFormat:Text.PlainText; width: parent.width; elide: Text.ElideRight; text: row.item ? row.item.sub || "" : ""; font.family: Theme.ui; font.pixelSize: Theme.font(11); color: Theme.dim }
     }
     Text {
         id: kindTag

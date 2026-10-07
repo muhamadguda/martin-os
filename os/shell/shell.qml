@@ -66,22 +66,24 @@ ShellRoot {
     function unregisterRealmSheet(sheet){realmSheets=realmSheets.filter(item=>item!==sheet)}
     function useScreen(name){activeScreen=Quickshell.screens.find(screen=>name && screen.name===name) || focusedScreen}
 
+    readonly property bool resourceOpen:resourcePreview.open
     readonly property bool readingOpen:reading.open
     readonly property bool notificationsOpen:noticeCenter.open
     readonly property bool agentWorkOpen: agentWork.open
     readonly property bool realmSheetOpen:realmSheets.some(sheet=>sheet.mode!=="")
     function realmRoute(mode, opts) { const was=realmSheet.mode===mode; dismiss(); if (!was || (opts && opts.create)) realmSheet.show(mode, opts) }
-    function openIntent(origin) { useScreen(origin && origin.screenName);orbOrigin=origin || null; realmSheets.forEach(sheet=>sheet.hide()); missions.open = false; now.open = false; agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentDismissed();intentRequested() }
+    function openIntent(origin) { useScreen(origin && origin.screenName);orbOrigin=origin || null; realmSheets.forEach(sheet=>sheet.hide()); missions.open = false; now.open = false; agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false;resourcePreview.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentDismissed();intentRequested() }
     // one view at a time
     function openMissions() { useScreen(); if (realmSheet) return realmRoute("missions"); const was=missions.open; dismiss(); if (!was) missions.toggle() }
     function createMission() { useScreen(); if (realmSheet) return realmRoute("missions", { create: true }); dismiss(); missions.create() }
+    function inspectResource(item){useScreen();dismiss();resourcePreview.show(item)}
     function openReading(){useScreen();dismiss();reading.open=true}
     function openVoice() { useScreen(); dismiss();voicePanel.show() }
     function openNotifications(){ useScreen();dismiss();noticeCenter.show()}
     function openWork(id) { useScreen(); dismiss(); agentWork.show(id || "") }
     function openNow() { useScreen(); const was=now.open; dismiss(); if (!was) now.toggle() }
     function openPicker() { useScreen(); const was=picker.open; dismiss(); if (!was) picker.toggle() }
-    function dismiss() { realmSheets.forEach(sheet=>sheet.hide()); intentDismissed(); agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false; missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
+    function dismiss() { realmSheets.forEach(sheet=>sheet.hide()); intentDismissed(); agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false;resourcePreview.open=false; missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
     function openExplore() { useScreen(); if (realmSheet) return realmRoute("controls"); const was=explore.open; dismiss(); if (!was) explore.toggle() }
     function confirmPower(action) { useScreen(); dismiss(); if (realmSheet) { realmSheet.show("controls"); realmSheet.confirm=action } else { explore.open=true;explore.page="home";explore.confirm=action } }
     function executeCatalog(id) { if(Quickshell.env("MARTIN_OS_TEST")!=="1")Quickshell.execDetached(["env","PYTHONPATH="+Commands.root,"python3","-m","martin.command_catalog","run",id]) }
@@ -108,10 +110,11 @@ ShellRoot {
     Guide { screenModel:sh.surfaceScreen; id: guide }
     Explore { screenModel:sh.surfaceScreen; id: explore; shell: sh }
     WindowSheet { screenModel:sh.surfaceScreen; id: windows }
-    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open }
+    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open && !resourcePreview.open }
     SystemControls { screenModel:sh.surfaceScreen; id:controls; shell:sh }
     NotificationCenter { screenModel:sh.surfaceScreen;id:noticeCenter;shell:sh}
     AgentWork { screenModel:sh.surfaceScreen; id:agentWork; shell:sh }
+    ResourcePreview {id:resourcePreview;shell:sh;screenModel:sh.surfaceScreen}
     ReadingSettings {id:reading;shell:sh;screenModel:sh.surfaceScreen}
     Connections {target:UiPreferences;function onShowRequested(){sh.openReading()}}
     VoiceReview { screenModel:sh.surfaceScreen; id:voicePanel; shell:sh }
@@ -126,7 +129,7 @@ ShellRoot {
                 required property var modelData
                 Wallpaper { id:wallpaper; modelData: perScreen.modelData }
                 Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:{sh.wallpaperTestGeometry=wallpaper.geometry;const next=Object.assign({},sh.wallpaperScreens);next[perScreen.modelData.name]=wallpaper.geometry;sh.wallpaperScreens=next} }
-                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open }
+                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open && !resourcePreview.open }
                 LazyLoader {
                     active: Theme.id === "halo"
                     Scope {
@@ -195,6 +198,7 @@ ShellRoot {
         function now(): void { sh.openNow() }
         function notifications():void {sh.openNotifications()}
         function reading():void {sh.openReading()}
+        function resourceForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},resourcePreview.testGeometry,{open:resourcePreview.open})) : "{}"}
         function readingForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},reading.testGeometry,{open:reading.open})) : "{}"}
         function notificationForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},noticeCenter.testGeometry,{open:noticeCenter.open,loaded:Notifs.loaded})) : "{}"}
         function notificationReload():void {if(Quickshell.env("MARTIN_OS_TEST")==="1" && Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")==="1")Quickshell.reload(false)}

@@ -30,7 +30,7 @@ async def main():
         for name in ['halo','monolith','solace','vanguard','atlas','tide','observatory']:
             await realm(name);run(['hyprctl','dispatch','focusmonitor',added]);await asyncio.sleep(.2)
             await ipc('intent');await asyncio.sleep(.4);await key('-M','ctrl','-k','a','-m','ctrl','-k','BackSpace','Notifications')
-            state=await wait(lambda s:s.get('text')=='Notifications' and len(s.get('categoryGeometry',{}).get('buttons',[]))==5)
+            state=await wait(lambda s:s.get('text')=='Notifications' and len(s.get('categoryGeometry',{}).get('buttons',[]))>=5)
             await asyncio.sleep(.3);state=await form()
             panel=surface(state['categoryGeometry']['namespace']);point=next(p for p in state['categoryGeometry']['buttons'] if p['id']=='ask')
             await click(panel['x']+point['x'],panel['y']+point['y']);await wait(lambda s:s['category']=='ask')

@@ -6,7 +6,7 @@ Flow {
     id:categories
     required property var intentModel
     property string windowNamespace:""
-    readonly property var choices:[{id:"all",label:"All"},{id:"apps",label:"Apps"},{id:"missions",label:"Missions"},{id:"commands",label:"Commands"},{id:"ask",label:"Ask"}]
+    readonly property var choices:[{id:"all",label:"All"},{id:"apps",label:"Apps"},{id:"missions",label:"Missions"},{id:"commands",label:"Commands"},{id:"ask",label:"Ask"},{id:"files",label:"Files"},{id:"memory",label:"Memory"},{id:"results",label:"Results"}]
     spacing:5
     Repeater {
         id:options
