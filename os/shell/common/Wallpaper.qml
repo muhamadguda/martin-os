@@ -21,7 +21,7 @@ PanelWindow {
 
     readonly property int missionIndex: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1
     property real drift: 0
-    readonly property var geometry: ({x:img.x,imageWidth:img.width,screenWidth:wp.width,workspace:missionIndex})
+    readonly property var geometry: ({x:img.x,y:img.y,imageWidth:img.width,imageHeight:img.height,screenWidth:wp.width,screenHeight:wp.height,ready:img.status===Image.Ready,workspace:missionIndex})
     onMissionIndexChanged: driftAnim.restart()
     function offsetForMission(id) { return -14 * (((id - 1) % 5 + 5) % 5) }
     NumberAnimation { id: driftAnim; target: wp; property: "drift"; to: wp.offsetForMission(wp.missionIndex); duration: 900; easing.type: Easing.OutQuint }

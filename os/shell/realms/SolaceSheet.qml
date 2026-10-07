@@ -26,8 +26,8 @@ Scope {
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
     function travel(place) {Missions.resume(place);hide()}
     WindowState {id:state;onOpenChanged:if(!open && solace.mode==="windows")solace.hide()}
-    Component.onCompleted:shell.realmSheet=solace
-    Component.onDestruction:if(shell.realmSheet===solace)shell.realmSheet=null
+    Component.onCompleted:shell.registerRealmSheet(solace)
+    Component.onDestruction:if(shell)shell.unregisterRealmSheet(solace)
     LazyLoader {
         active:solace.mode!==""
         PanelWindow {

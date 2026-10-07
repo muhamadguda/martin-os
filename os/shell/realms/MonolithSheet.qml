@@ -26,8 +26,8 @@ Scope {
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
     function travel(place) {Missions.resume(place);hide()}
     WindowState {id:state;onOpenChanged:if(!open && monolith.mode==="windows")monolith.hide()}
-    Component.onCompleted:shell.realmSheet=monolith
-    Component.onDestruction:if(shell.realmSheet===monolith)shell.realmSheet=null
+    Component.onCompleted:shell.registerRealmSheet(monolith)
+    Component.onDestruction:if(shell)shell.unregisterRealmSheet(monolith)
     LazyLoader {
         active:monolith.mode!==""
         PanelWindow {

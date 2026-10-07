@@ -8,7 +8,7 @@ for(const screen of [{x:-1280,y:0,width:1280,height:720},{x:1536,y:-864,width:15
 assert.equal(c.grid(100,{x:0,y:0,width:1280,height:720}).length,0);
 const recorded={pid:10,workspace:{id:3},floating:true,fullscreen:0,at:[100,50],size:[400,300]};
 assert.ok(c.unchanged(recorded,recorded));
-for(const update of [{pid:11},{workspace:{id:4}},{floating:false},{fullscreen:1},{at:[109,50]},{size:[400,310]}])assert.ok(!c.unchanged({...recorded,...update},recorded));
+for(const update of [{monitor:2},{pid:11},{workspace:{id:4}},{floating:false},{fullscreen:1},{at:[109,50]},{size:[400,310]}])assert.ok(!c.unchanged({...recorded,...update},recorded));
 assert.ok(!c.unchanged(null,recorded));console.log('PASS bounded non-overlapping multi-monitor layouts and stale/closed/moved/reused/fullscreen undo guards');
 // Exercise actual mission rename/close helpers with their persisted state boundary.
 const source=fs.readFileSync('os/shell/services/WindowMode.qml','utf8');

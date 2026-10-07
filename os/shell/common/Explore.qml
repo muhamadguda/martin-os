@@ -8,6 +8,7 @@ import "../services"
 
 Scope {
     id: ex
+    property var screenModel:Quickshell.screens[0]
     required property var shell
     property bool open: false
     property string page: "home"
@@ -18,6 +19,7 @@ Scope {
     LazyLoader {
         active: ex.open
         PanelWindow {
+            screen:ex.screenModel
             id: win
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore

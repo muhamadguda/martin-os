@@ -36,6 +36,7 @@ Singleton {
         const w=Hyprland.toplevels.values.find(window=>Missions.address(window)==="address:"+saved.address && window.workspace && Missions.current && window.workspace.id===Missions.current.id)
         if(c && w)Hyprland.dispatch("focuswindow address:"+saved.address)
     }}
+    function displaySignature(){return JSON.stringify(Quickshell.screens.map(screen=>({name:screen.name,x:screen.x,y:screen.y,width:screen.width,height:screen.height,scale:screen.devicePixelRatio})).sort((a,b)=>a.name.localeCompare(b.name)))}
     function arrange() {
         if(dragging || settleArrangement.running || undoPending)return false
         const windows=Missions.windowsOf(Missions.current)
@@ -51,7 +52,7 @@ Singleton {
         }
         if(!planned.length)return false
         const oldStyle=style,next=Object.assign({},styles);next[Missions.currentName]="free";styles=next
-        arrangementUndo={mission:Missions.currentName,style:oldStyle,windows:planned.map(entry=>JSON.parse(JSON.stringify(entry.before))),after:[]}
+        arrangementUndo={layout:displaySignature(),mission:Missions.currentName,style:oldStyle,windows:planned.map(entry=>JSON.parse(JSON.stringify(entry.before))),after:[]}
         planned.forEach(entry=> {
             const address="address:"+entry.before.address;placed[address]=Missions.currentName
             Hyprland.dispatch("setfloating "+address)
@@ -79,6 +80,7 @@ Singleton {
     function finishUndo(fresh) {
         const receipt=arrangementUndo
         if(!receipt || receipt.mission!==Missions.currentName)return false
+        if(receipt.layout!==displaySignature()){arrangementMessage="Displays changed since arranging. Arrange again for this layout.";return false}
         if(receipt.after.some(after=>!Arrangement.unchanged(fresh.find(c=>c.address===after.address),after))) {arrangementMessage="Windows changed since arranging. Keep this layout or arrange again.";return false}
         receipt.windows.forEach(before=> {
             const address="address:"+before.address

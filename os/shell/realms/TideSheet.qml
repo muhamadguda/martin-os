@@ -26,8 +26,8 @@ Scope {
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
     function travel(place) {Missions.resume(place);hide()}
     WindowState {id:state;onOpenChanged:if(!open && tide.mode==="windows")tide.hide()}
-    Component.onCompleted:shell.realmSheet=tide
-    Component.onDestruction:if(shell.realmSheet===tide)shell.realmSheet=null
+    Component.onCompleted:shell.registerRealmSheet(tide)
+    Component.onDestruction:if(shell)shell.unregisterRealmSheet(tide)
     LazyLoader {
         active:tide.mode!==""
         PanelWindow {

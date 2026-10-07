@@ -19,8 +19,15 @@ import sys; sys.path.insert(0,'.')
 from forge.themes import get
 t=get('$T'); print('KNAME=%s UI=\"%s\" MONO=\"%s\" SIZE=%s' % (t['kname'], t['type']['ui'], t['type']['mono'], t['type']['size']))")"
 # engine + shell
-mkdir -p "$C/martin/os"; cp "$TD/hypr/theme.conf" "$C/martin/os/hypr-theme.conf"
-cp "$TD/shell/theme.json" "$C/martin/os/theme.json"
+mkdir -p "$C/martin/os"
+atomic_copy() {
+    local realm_stage
+    realm_stage=$(mktemp "$C/martin/os/.realm-XXXXXX")
+    if ! cp -- "$1" "$realm_stage"; then rm -f -- "$realm_stage"; return 1; fi
+    mv -f -- "$realm_stage" "$2"
+}
+atomic_copy "$TD/hypr/theme.conf" "$C/martin/os/hypr-theme.conf"
+atomic_copy "$TD/shell/theme.json" "$C/martin/os/theme.json"
 [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && hyprctl reload >/dev/null 2>&1 || true
 # apps (Qt/KDE): colours, widget style, icons, fonts, terminal. Only inside the real
 # MARTIN OS session (a nested test must never restyle the host desktop's apps).

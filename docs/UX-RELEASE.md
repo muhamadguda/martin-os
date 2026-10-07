@@ -20,7 +20,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 11 | Window switching previews and keyboard behavior | Complete: actual previews, cycling/release, close-safe selection and restore verified across all 7 realms |
 | 12 | Notifications, grouping, actions and history | Complete: real app lifecycle/history across all 7 realms at both sizes |
 | 13 | Consistent interaction states | Complete: stationary-pointer and keyboard navigation verified across all 7 realms at both sizes |
-| 14 | Responsive layouts, scaling and multiple monitors | Pending |
+| 14 | Responsive layouts, scaling and multiple monitors | Complete: all 7 realms on two outputs, 150% scaling, negative origins, removal and guarded undo |
 | 15 | Accessibility, reduced motion and text size | Pending |
 | 16 | Unified files, recent outputs and indexed memory search | Pending |
 | 17 | Object actions and dropping files onto the orb | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–13 are complete. Next: responsive layouts, scaling and multiple monitors (item 14).
+Items 1–14 are complete. Next: accessibility, reduced motion and text size (item 15).
 
 ## Agent activity (item 2)
 
@@ -285,3 +285,26 @@ covering query and category reconstruction, stationary-pointer keyboard choices,
 Tab/Shift+Tab/Home/End, and deliberate movement restoring pointer selection.
 Observatory and Halo real-window regressions also pass after the hover change,
 including previews, MRU identity, Alt release, Escape and minimized restore.
+
+## Displays and scaling (item 14)
+
+Realm sheets register per display instead of overwriting one global reference. Native
+routes select the focused display; common overlays pin to it while open. Search broadcasts
+open to that display once, with dismissal clearing previous views globally. Removing the
+selected display falls back to a surviving screen. The resident picker retains its bounded
+resource behavior. Theme/config publication now uses atomic file replacement to avoid
+partial JSON reads during realm changes. Window-frame visibility tolerates a disappearing
+toplevel or monitor. Arrangement undo also checks monitor identity and the recorded display
+geometry/scale before restoring windows.
+
+Actual two-output tests pass in every realm: native mission/app/window/control routes,
+one search, search-selected notification action, voice, activity, notifications, picker and
+horizontal/vertical wallpaper coverage. One output has a negative origin and 150% scaling
+(1920×1080 pixels, 1280×720 logical units); removal of the selected output preserves routing.
+Actual pointer category clicks pass on that scaled output in all seven realms. Real windows
+arrange within its negative-origin bounds, and display reconfiguration makes Undo refuse
+without changing the current arrangement. Native creation/rename/app-launch/window-
+preservation regression also passes across all seven realms at 1536×864. Rendered scaled
+picker and native surfaces were inspected. These checks use disposable compositor outputs,
+following [Hyprland’s documented output controls](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/)
+and [Quickshell’s monitor mapping](https://quickshell.org/docs/v0.3.1/types/Quickshell.Hyprland/Hyprland/).

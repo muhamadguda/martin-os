@@ -6,6 +6,7 @@ import ".."
 
 Scope {
     id: guide
+    property var screenModel:Quickshell.screens[0]
     property bool open: false
     property bool firstRun: false
     FileView {
@@ -18,6 +19,7 @@ Scope {
     LazyLoader {
         active: guide.open
         PanelWindow {
+            screen:guide.screenModel
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay; WlrLayershell.namespace: "martin-guide"

@@ -6,9 +6,11 @@ import ".."
 
 WindowState {
     id:world
+    property var screenModel:Quickshell.screens[0]
     LazyLoader {
         active:world.open
         PanelWindow {
+            screen:world.screenModel
             id:scene
             anchors { top:true;bottom:true;left:true;right:true }
             exclusionMode:ExclusionMode.Ignore

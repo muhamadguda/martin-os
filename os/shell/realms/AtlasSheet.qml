@@ -28,8 +28,8 @@ Scope {
     function hide() { mode="";state.open=false;SystemState.watching=false;confirm="";shell.sound("close") }
     function travel(place) { Missions.resume(place);hide() }
     WindowState { id:state;onOpenChanged:if(!open && atlas.mode==="windows")atlas.hide() }
-    Component.onCompleted:shell.realmSheet=atlas
-    Component.onDestruction:if(shell.realmSheet===atlas)shell.realmSheet=null
+    Component.onCompleted:shell.registerRealmSheet(atlas)
+    Component.onDestruction:if(shell)shell.unregisterRealmSheet(atlas)
     LazyLoader {
         active:atlas.mode!==""
         PanelWindow {

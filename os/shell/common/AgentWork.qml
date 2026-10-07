@@ -7,6 +7,7 @@ import "../services"
 
 Scope {
     id: work
+    property var screenModel:Quickshell.screens[0]
     property var shell
     property bool open: false
     property string selectedId: ""
@@ -50,6 +51,7 @@ Scope {
         }
     }
     PanelWindow {
+            screen:work.screenModel
         id: window
         visible: work.open
         anchors { top:true; bottom:true; left:true; right:true }

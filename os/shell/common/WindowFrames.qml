@@ -24,8 +24,8 @@ Scope {
             id:frame
             required property var modelData
             readonly property var client:WindowMode.clients.find(c=>c.address===Missions.address(modelData).slice(8)) || null
-            readonly property var targetScreen:Quickshell.screens.find(s=>modelData.monitor && s.name===modelData.monitor.name) || Quickshell.screens[0]
-            readonly property bool shown:frames.enabled && client!==null && client.floating && !client.fullscreen && modelData.activated && modelData.workspace && modelData.monitor && modelData.monitor.activeWorkspace && modelData.workspace.id===modelData.monitor.activeWorkspace.id
+            readonly property var targetScreen:Quickshell.screens.find(s=>modelData && modelData.monitor && s.name===modelData.monitor.name) || Quickshell.screens[0]
+            readonly property bool shown:!!(frames.enabled && client!==null && modelData && client.floating && !client.fullscreen && modelData.activated && modelData.workspace && modelData.monitor && modelData.monitor.activeWorkspace && modelData.workspace.id===modelData.monitor.activeWorkspace.id)
             property real offsetX:0
             property real offsetY:0
             property bool moving:false

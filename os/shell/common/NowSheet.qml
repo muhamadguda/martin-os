@@ -9,6 +9,7 @@ import "../services"
 
 Scope {
     id: ns
+    property var screenModel:Quickshell.screens[0]
     property var shell
     property bool open: false
     function toggle() { open = !open; shell.sound(open ? "open" : "close") }
@@ -16,6 +17,7 @@ Scope {
     LazyLoader {
         active: ns.open
         PanelWindow {
+            screen:ns.screenModel
             id: win
             anchors { top: true; bottom: true; right: true; left: true }
             exclusionMode: ExclusionMode.Ignore

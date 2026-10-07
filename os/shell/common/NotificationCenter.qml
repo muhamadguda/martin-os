@@ -7,6 +7,7 @@ import "../services/NoticeGroups.js" as Groups
 
 Scope {
     id:center
+    property var screenModel:Quickshell.screens[0]
     required property var shell
     property bool open:false
     property string query:""
@@ -18,6 +19,7 @@ Scope {
     onRowsChanged:selected=Math.max(0,Math.min(selected,rows.length-1))
     function show(){query="";selected=0;Notifs.receipt="";open=true}
     PanelWindow {
+            screen:center.screenModel
         id:window;visible:center.open
         anchors {top:true;bottom:true;left:true;right:true}
         exclusionMode:ExclusionMode.Ignore;color:"transparent"

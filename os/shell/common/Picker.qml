@@ -12,6 +12,7 @@ import "../services"
 
 Scope {
     id: pk
+    property var screenModel:Quickshell.screens[0]
     property var shell
     property bool open: false
     function previewState() { return {open: open, selected: win.sel, backdropPending: backdrop.pending, imageCount: 2} }
@@ -32,6 +33,7 @@ Scope {
 
     // Resident previews avoid asynchronous FileView/Loader teardown on every open.
     PanelWindow {
+            screen:pk.screenModel
         id: win
         visible: pk.open || t > 0
         anchors { top: true; bottom: true; left: true; right: true }

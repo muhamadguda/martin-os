@@ -66,8 +66,8 @@ Scope {
     Timer { id: returnTo; interval: 100; onTriggered: { WindowMode.focus(sky.pending); sky.pending = null } }
     function travel(s) { Missions.resume(s); hide() }
 
-    Component.onCompleted: shell.realmSheet = sky
-    Component.onDestruction: if (shell.realmSheet === sky) shell.realmSheet = null
+    Component.onCompleted:shell.registerRealmSheet(sky)
+    Component.onDestruction:if(shell)shell.unregisterRealmSheet(sky)
 
     LazyLoader {
         active: sky.mode !== ""

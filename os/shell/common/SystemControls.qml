@@ -7,6 +7,7 @@ import "../services"
 
 Scope {
     id:controls
+    property var screenModel:Quickshell.screens[0]
     property bool open:false
     property var shell
     onOpenChanged:SystemState.watching=open
@@ -14,6 +15,7 @@ Scope {
     LazyLoader {
         active:controls.open
         PanelWindow {
+            screen:controls.screenModel
             id:window
             anchors { top:true; bottom:true; left:true; right:true }
             exclusionMode:ExclusionMode.Ignore

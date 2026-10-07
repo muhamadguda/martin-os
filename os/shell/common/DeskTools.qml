@@ -7,6 +7,7 @@ import ".."
 
 Scope {
     id: tools
+    property var screenModel:Quickshell.screens[0]
     required property var shell
     property bool open: false
     property bool locked: false
@@ -60,6 +61,7 @@ Scope {
     LazyLoader {
         active: tools.open && !tools.locked
         PanelWindow {
+            screen:tools.screenModel
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay

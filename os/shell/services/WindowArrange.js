@@ -10,5 +10,5 @@ function grid(count, screen) {
     return Array.from({length:count},(_,i)=>({at:[area.x+(i%columns)*(w+12),area.y+Math.floor(i/columns)*(h+12)],size:[w,h]}))
 }
 function unchanged(current, recorded) {
-    return !!current && current.pid===recorded.pid && current.workspace.id===recorded.workspace.id && current.floating===recorded.floating && current.fullscreen===recorded.fullscreen && current.at.every((v,i)=>Math.abs(v-recorded.at[i])<=4) && current.size.every((v,i)=>Math.abs(v-recorded.size[i])<=4)
+    return !!current && current.monitor===recorded.monitor && current.pid===recorded.pid && current.workspace.id===recorded.workspace.id && current.floating===recorded.floating && current.fullscreen===recorded.fullscreen && current.at.every((v,i)=>Math.abs(v-recorded.at[i])<=4) && current.size.every((v,i)=>Math.abs(v-recorded.size[i])<=4)
 }

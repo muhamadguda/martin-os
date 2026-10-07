@@ -9,6 +9,8 @@ import "../services/IntentContext.js" as Context
 Item {
     visible: false
     id: im
+    Component.onCompleted:if(shell)shell.registerIntentModel(im)
+    Component.onDestruction:if(shell)shell.unregisterIntentModel(im)
     property bool presenting: false
     onPresentingChanged: {
         if (!presenting) category="all"

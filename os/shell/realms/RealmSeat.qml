@@ -14,7 +14,7 @@ PanelWindow {
     function orbPoint() {
         const p=orb.mapToItem(null,orb.width/2,orb.height/2)
         const left=Theme.id==="atlas" ? 24 : Theme.id==="observatory" ? screen.width-width-24 : (screen.width-width)/2
-        return {x:left+p.x,y:screen.height-height-18+p.y,size:44}
+        return {screenName:seat.screen.name,x:left+p.x,y:screen.height-height-18+p.y,size:44}
     }
     function activate() { activated(orbPoint()) }
     screen: screenModel

@@ -26,8 +26,8 @@ Scope {
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
     function travel(place) {Missions.resume(place);hide()}
     WindowState {id:state;onOpenChanged:if(!open && vanguard.mode==="windows")vanguard.hide()}
-    Component.onCompleted:shell.realmSheet=vanguard
-    Component.onDestruction:if(shell.realmSheet===vanguard)shell.realmSheet=null
+    Component.onCompleted:shell.registerRealmSheet(vanguard)
+    Component.onDestruction:if(shell)shell.unregisterRealmSheet(vanguard)
     LazyLoader {
         active:vanguard.mode!==""
         PanelWindow {

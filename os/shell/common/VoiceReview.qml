@@ -6,6 +6,7 @@ import "../services"
 
 Scope {
     id: review
+    property var screenModel:Quickshell.screens[0]
     required property var shell
     property bool open: false
     property bool editing: false
@@ -34,6 +35,7 @@ Scope {
     LazyLoader {
         active: review.open
         PanelWindow {
+            screen:review.screenModel
             id: win
             anchors {top:true;bottom:true;left:true;right:true}
             exclusionMode: ExclusionMode.Ignore
