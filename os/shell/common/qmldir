@@ -57,3 +57,5 @@ MemoryLibrary 1.0 MemoryLibrary.qml
 RoutineLibrary 1.0 RoutineLibrary.qml
 BundleSheet 1.0 BundleSheet.qml
 ClearDeskBar 1.0 ClearDeskBar.qml
+PocketSheet 1.0 PocketSheet.qml
+PocketRail 1.0 PocketRail.qml

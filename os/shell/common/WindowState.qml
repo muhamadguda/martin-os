@@ -64,6 +64,7 @@ Scope {
         const ai=world.frozenOrder.indexOf(Missions.address(a)),bi=world.frozenOrder.indexOf(Missions.address(b))
         return (ai<0 ? 999 : ai)-(bi<0 ? 999 : bi)
     }).filter(window=> {
+        if(window.workspace && window.workspace.name.startsWith("special:martin-pocket-"))return false
         if(search && !(window.title+" "+appId(window)).toLowerCase().includes(search.toLowerCase()))return false
         if(filter==="minimized")return hidden(window)
         if(filter==="all")return true

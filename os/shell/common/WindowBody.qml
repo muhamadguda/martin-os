@@ -65,6 +65,7 @@ Item {
                     ActionButton { text:"This mission";primary:world.filter==="mission";onClicked:world.filter="mission" }
                     ActionButton { text:"All missions";primary:world.filter==="all";onClicked:world.filter="all" }
                     ActionButton { text:"Bundles";onClicked:world.shell.openBundles() }
+                    ActionButton {text:"Pockets";onClicked:world.shell.openPockets()}
                     ActionButton {text:ClearDesk.active ? "Return to desk" : "Clear desk";enabled:ClearDesk.active || world.windows.length>0;onClicked:world.shell.clearDesk(world.windows[world.selected])}
                     ActionButton { id:minimizedFilter;text:"Minimized · "+Hyprland.toplevels.values.filter(w=>world.hidden(w)).length;primary:world.filter==="minimized";onClicked:world.filter="minimized" }
                 }

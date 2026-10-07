@@ -7,8 +7,8 @@ The existing UI and agent roadmap remain separate.
 | # | Capability | State |
 |---|---|---|
 | 1 | Window bundles | Live; bc462a5. Nine backend checks and isolated real-window checks pass. |
-| 2 | Clear desk with exact return | Implemented; isolated tiled, floating, bundle cycle, real Return click, receipt reload and closed-window checks pass. |
-| 3 | Pull-out app pockets | Queued |
+| 2 | Clear desk with exact return | Live; b2942a7. Isolated tiled/floating return, bundle cycle, real Return click, receipt reload and closed-window checks pass. |
+| 3 | Pull-out app pockets | Implemented; real pointer/edge/cross-mission checks, seven realm captures and scaled/rotated geometry checks pass. |
 | 4 | Remembered monitor setups | Queued |
 | 5 | Desktop map | Queued |
 | 6 | Drag-and-drop staging shelf | Queued |
@@ -83,3 +83,29 @@ python3 tests/os_clear_desk_check.py <isolated-runtime>
 Captures: `~/diagnostics/martin-clear-desk`. The test uses real terminal windows,
 actual compositor states, and the real Return button. Other app-specific
 fullscreen behavior requires separate runtime evidence.
+
+## App pockets
+
+Search **App pockets** or choose **Pockets** in the window view. Select an open
+window and name its pocket. The screen-edge rail pulls it into the current
+mission or parks it without closing it. Resize the app, put it away, and its next
+appearance uses the learned size. Pockets remain floating when the mission uses
+tiles. Parked pockets are excluded from the ordinary window switcher.
+
+The manager can edit names, release an app into the current mission, remove an
+empty pocket, or reconnect a named pocket to a new window after its old app
+closes. Names/layout persist across compositor sessions; live window identities
+do not. There are up to ten pockets. A window cannot simultaneously belong to
+a pocket and a bundle. Exit clear desk before moving pockets.
+
+```sh
+PYTHONPATH=. python3 tests/app_pockets_check.py
+python3 tests/os_pockets_check.py <isolated-runtime>
+```
+
+Real checks cover pointer creation, actual edge buttons, untouched outsider,
+cross-mission movement, learned size, exclusion from tiling/switcher, release
+without app closure, closed-member expiry, empty-pocket removal and seven realm
+sheets. Unit checks cover bounds on scaled/rotated displays, offscreen-window
+normalization, and invalid saved layouts. Captures:
+`~/diagnostics/martin-app-pockets`.

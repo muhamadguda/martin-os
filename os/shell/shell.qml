@@ -68,6 +68,9 @@ ShellRoot {
 
     readonly property bool routinesOpen:routineLibrary.open
     readonly property bool bundlesOpen:bundleSheet.open
+    readonly property bool pocketsOpen:pocketSheet.open
+    readonly property bool desktopSheetOpen:realmSheetOpen || pocketsOpen || bundlesOpen || routinesOpen || memoryOpen || resultsOpen || parametersOpen || resourceOpen || readingOpen || notificationsOpen || agentWorkOpen || windows.open || missions.open || picker.open || controls.open || explore.open || guide.open || now.open || deskTools.open || voicePanel.open
+    function openPockets(){useScreen();dismiss();pocketSheet.show()}
     readonly property bool screenLocked:locker.locked
     function clearDesk(window){dismiss();if(ClearDesk.active)ClearDesk.request({action:"return"});else ClearDesk.start(window)}
     function openBundles(){useScreen();dismiss();bundleSheet.show()}
@@ -80,7 +83,7 @@ ShellRoot {
     readonly property bool agentWorkOpen: agentWork.open
     readonly property bool realmSheetOpen:realmSheets.some(sheet=>sheet.mode!=="")
     function realmRoute(mode, opts) { const was=realmSheet.mode===mode; dismiss(); if (!was || (opts && opts.create)) realmSheet.show(mode, opts) }
-    function openIntent(origin) { useScreen(origin && origin.screenName);orbOrigin=origin || null; realmSheets.forEach(sheet=>sheet.hide()); missions.open = false; now.open = false; agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false;resourcePreview.open=false;commandParameters.open=false;resultsShelf.open=false;memoryLibrary.open=false;routineLibrary.open=false;bundleSheet.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentDismissed();intentRequested() }
+    function openIntent(origin) { useScreen(origin && origin.screenName);orbOrigin=origin || null; realmSheets.forEach(sheet=>sheet.hide()); missions.open = false; now.open = false; agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false;resourcePreview.open=false;commandParameters.open=false;resultsShelf.open=false;memoryLibrary.open=false;routineLibrary.open=false;bundleSheet.open=false;pocketSheet.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentDismissed();intentRequested() }
     // one view at a time
     function openMissions() { useScreen(); if (realmSheet) return realmRoute("missions"); const was=missions.open; dismiss(); if (!was) missions.toggle() }
     function createMission() { useScreen(); if (realmSheet) return realmRoute("missions", { create: true }); dismiss(); missions.create() }
@@ -95,7 +98,7 @@ ShellRoot {
     function openWork(id) { useScreen(); dismiss(); agentWork.show(id || "") }
     function openNow() { useScreen(); const was=now.open; dismiss(); if (!was) now.toggle() }
     function openPicker() { useScreen(); const was=picker.open; dismiss(); if (!was) picker.toggle() }
-    function dismiss() { realmSheets.forEach(sheet=>sheet.hide()); intentDismissed(); agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false;resourcePreview.open=false;commandParameters.open=false;resultsShelf.open=false;memoryLibrary.open=false;routineLibrary.open=false;bundleSheet.open=false; missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
+    function dismiss() { realmSheets.forEach(sheet=>sheet.hide()); intentDismissed(); agentWork.open=false; noticeCenter.open=false; voicePanel.open=false;reading.open=false;resourcePreview.open=false;commandParameters.open=false;resultsShelf.open=false;memoryLibrary.open=false;routineLibrary.open=false;bundleSheet.open=false;pocketSheet.open=false; missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
     function openExplore() { useScreen(); if (realmSheet) return realmRoute("controls"); const was=explore.open; dismiss(); if (!was) explore.toggle() }
     function confirmPower(action) { useScreen(); dismiss(); if (realmSheet) { realmSheet.show("controls"); realmSheet.confirm=action } else { explore.open=true;explore.page="home";explore.confirm=action } }
     function executeCatalog(id) { if(Quickshell.env("MARTIN_OS_TEST")!=="1")Quickshell.execDetached(["env","PYTHONPATH="+Commands.root,"python3","-m","martin.command_catalog","run",id]) }
@@ -124,7 +127,7 @@ ShellRoot {
     Guide { screenModel:sh.surfaceScreen; id: guide }
     Explore { screenModel:sh.surfaceScreen; id: explore; shell: sh }
     WindowSheet { screenModel:sh.surfaceScreen; id: windows }
-    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open && !resourcePreview.open && !commandParameters.open && !resultsShelf.open && !memoryLibrary.open && !routineLibrary.open && !bundleSheet.open }
+    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open && !resourcePreview.open && !commandParameters.open && !resultsShelf.open && !memoryLibrary.open && !routineLibrary.open && !bundleSheet.open && !pocketSheet.open }
     SystemControls { screenModel:sh.surfaceScreen; id:controls; shell:sh }
     NotificationCenter { screenModel:sh.surfaceScreen;id:noticeCenter;shell:sh}
     AgentWork { screenModel:sh.surfaceScreen; id:agentWork; shell:sh }
@@ -136,6 +139,8 @@ ShellRoot {
     ReadingSettings {id:reading;shell:sh;screenModel:sh.surfaceScreen}
     BundleSheet {id:bundleSheet;shell:sh;screenModel:sh.surfaceScreen}
     ClearDeskBar {shell:sh}
+    PocketSheet {id:pocketSheet;shell:sh;screenModel:sh.surfaceScreen}
+    PocketRail {shell:sh}
     Connections {target:UiPreferences;function onShowRequested(){sh.openReading()}}
     VoiceReview { screenModel:sh.surfaceScreen; id:voicePanel; shell:sh }
     Connections {target:Brain;function onVoiceUnavailable(){sh.openVoice()}}
@@ -149,7 +154,7 @@ ShellRoot {
                 required property var modelData
                 Wallpaper { id:wallpaper; modelData: perScreen.modelData }
                 Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:{sh.wallpaperTestGeometry=wallpaper.geometry;const next=Object.assign({},sh.wallpaperScreens);next[perScreen.modelData.name]=wallpaper.geometry;sh.wallpaperScreens=next} }
-                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open && !resourcePreview.open && !commandParameters.open && !resultsShelf.open && !memoryLibrary.open && !routineLibrary.open && !bundleSheet.open }
+                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open && !reading.open && !resourcePreview.open && !commandParameters.open && !resultsShelf.open && !memoryLibrary.open && !routineLibrary.open && !bundleSheet.open && !pocketSheet.open }
                 LazyLoader {
                     active: Theme.id === "halo"
                     Scope {
@@ -246,6 +251,9 @@ ShellRoot {
         function dismiss():void { sh.dismiss() }
         function windows(): void { sh.openWindows() }
         function bundles():void {sh.openBundles()}
+        function pockets():void {sh.openPockets()}
+        function pocketRequest(value:string):void {if(Quickshell.env("MARTIN_OS_TEST")==="1")Pockets.request(JSON.parse(value))}
+        function pocketForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},pocketSheet.testGeometry,{open:pocketSheet.open,busy:Pockets.busy,loading:Pockets.loading,items:Pockets.items,clients:Pockets.clients,version:Pockets.version,message:Pockets.message})) : "{}"}
         function clearDesk():void {sh.clearDesk()}
         function clearDeskForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},ClearDesk.testPoints,{active:ClearDesk.active,busy:ClearDesk.busy,members:ClearDesk.members,current:ClearDesk.current,message:ClearDesk.message})) : "{}"}
         function clearDeskRequest(value:string):void {if(Quickshell.env("MARTIN_OS_TEST")==="1")ClearDesk.request(JSON.parse(value))}

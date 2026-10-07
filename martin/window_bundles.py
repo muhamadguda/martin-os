@@ -191,6 +191,11 @@ def locked(request, folder):
             occupied = [m for b in state['items'] if b is not bundle for m in b['members']]
             if any(identity(c) in occupied for c in members):
                 raise ValueError('A window can belong to one bundle. Remove it from its current bundle first.')
+            pockets = read(folder / 'pockets.json', {})
+            if not isinstance(pockets, dict) or not isinstance(pockets.get('items', []), list):
+                raise ValueError('Pocket settings could not be read.')
+            if pockets.get('session') == session and any(identity(c) == p.get('member') for p in pockets.get('items', []) for c in members):
+                raise ValueError('Release this app from its pocket before adding it to a bundle.')
             if not bundle:
                 if len(state['items']) >= 30:
                     raise ValueError('The bundle library supports 30 bundles.')

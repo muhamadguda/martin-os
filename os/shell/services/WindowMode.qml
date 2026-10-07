@@ -223,6 +223,7 @@ Singleton {
         if(bundleBusy || ClearDesk.active || ClearDesk.busy)return
         Missions.windowsOf(Missions.current).forEach(window=> {
             const address=Missions.address(window)
+            if(Pockets.isPocket(address))return
             const client=clients.find(c=>c.address===address.slice(8))
             if(style==="free") {
                 if(client && !client.floating && (force || placed[address]!==Missions.currentName)) {
