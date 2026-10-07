@@ -10,8 +10,8 @@ The existing UI and agent roadmap remain separate.
 | 2 | Clear desk with exact return | Live; b2942a7. Isolated tiled/floating return, bundle cycle, real Return click, receipt reload and closed-window checks pass. |
 | 3 | Pull-out app pockets | Live; 37dc0ff. real pointer/edge/cross-mission checks, seven realm captures and scaled/rotated geometry checks pass. |
 | 4 | Remembered monitor setups | Live; 0fb7648. two-output rotation/placement, floating-window restore, real confirmation, seven realms and shell-independent rollback checks pass. |
-| 5 | Desktop map | Implemented; pointer selection, window moves/drag, outsider preservation, keyboard focus, seven realms and actual second-output mapping verified. |
-| 6 | Drag-and-drop staging shelf | Queued |
+| 5 | Desktop map | Live; 7fa2c25. pointer selection, window moves/drag, outsider preservation, keyboard focus, seven realms and actual second-output mapping verified. |
+| 6 | Drag-and-drop staging shelf | Implemented; native inbound/outbound multi-file drag, clipboard Unicode round trip, edge drop, collections, seven realms, persistence and unchanged originals verified. |
 | 7 | Instant file peek | Queued |
 | 8 | Bulk file-operation review | Queued |
 | 9 | Mission folder portals | Queued |
@@ -155,3 +155,35 @@ Real checks cover selection, selected-window movement, actual cross-mission
 pointer drag, an untouched outsider, keyboard Return to the selected app,
 second-output positioning, Escape, seven realm captures, and shell health after
 app closure. Captures: `~/diagnostics/martin-desktop-map`.
+
+## Staging shelf
+
+Search **Staging shelf** or drop local files/folders onto the **Shelf** edge
+control. Files become persistent references in Inbox or a named collection.
+Create/rename collections, select files, move references between collections,
+search by filename/path, open an item, or remove references. Removing a collection
+returns its references to Inbox; originals remain where they are.
+
+**Drag to app** exports selected available files as native copy-only file URLs.
+The compact side panel leaves other apps visible. **Copy selected files** puts
+file URLs on the clipboard for pasting into other apps; **Add clipboard files**
+imports copied local files. Missing references remain visible for removable
+storage recovery. The edge control can be disabled within the shelf.
+
+Implementation follows Qt's [native Drag API](https://doc.qt.io/qt-6/qml-qtquick-drag.html)
+and [DropArea](https://doc.qt.io/qt-6/qml-qtquick-droparea.html). No model or daemon
+connection is used. Limits: 500 references, 20 collections, 100 files per drop.
+
+```sh
+PYTHONPATH=. python3 tests/staging_shelf_check.py
+c++ tests/wayland_file_drag.cpp -o /tmp/martin-file-drag $(pkg-config --cflags --libs Qt6Widgets)
+c++ tests/wayland_file_drop.cpp -o /tmp/martin-file-drop $(pkg-config --cflags --libs Qt6Widgets)
+python3 tests/os_shelf_check.py <isolated-runtime>
+```
+
+Six backend checks cover persistence, atomic validation, duplicate handling,
+collection moves/deletion, missing references and original preservation. Native
+checks exercise actual cross-process inbound/outbound multi-file drags, real
+clipboard import/export with Arabic and encoded filenames, pointer collection
+creation, edge drop, seven realms, shell restart persistence, and unchanged
+original file hashes. Captures: `~/diagnostics/martin-staging-shelf`.

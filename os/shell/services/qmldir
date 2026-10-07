@@ -16,3 +16,4 @@ singleton IntentDraft 1.0 IntentDraft.qml
 singleton UiPreferences 1.0 UiPreferences.qml
 singleton ResourceSearch 1.0 ResourceSearch.qml
 singleton Routines 1.0 Routines.qml
+singleton StagingShelf 1.0 StagingShelf.qml

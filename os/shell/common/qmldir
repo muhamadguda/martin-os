@@ -62,3 +62,5 @@ PocketRail 1.0 PocketRail.qml
 DisplaySetupSheet 1.0 DisplaySetupSheet.qml
 DisplayTrialBar 1.0 DisplayTrialBar.qml
 DesktopMap 1.0 DesktopMap.qml
+StagingShelfSheet 1.0 StagingShelfSheet.qml
+StagingShelfEdge 1.0 StagingShelfEdge.qml
