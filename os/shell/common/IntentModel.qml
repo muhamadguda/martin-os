@@ -141,6 +141,7 @@ Item {
         {kind:"cmd",title:"Window bundles",aliases:["bundles","window groups","group windows"],sub:"Move, hide and restore related windows together",run:()=>im.shell.openBundles()},
         {kind:"cmd",title:ClearDesk.active ? "Return to desk" : "Clear desk",aliases:["clear desk","return to desk","focus window"],sub:"Temporarily enlarge your window and preserve the desktop layout",run:()=>im.shell.clearDesk()},
         {kind:"cmd",title:"App pockets",aliases:["pockets","pull out apps","scratchpad"],sub:"Keep a terminal, notes or other apps within reach across missions",run:()=>im.shell.openPockets()},
+        {kind:"cmd",title:"Desktop map",aliases:["mission map","overview","spatial desktop"],sub:"See displays, missions and live window positions",run:()=>im.shell.openMap()},
         {kind:"cmd",title:"Display setups",aliases:["monitor setups","monitor profiles","docking","display profiles"],sub:"Save and restore display layouts with automatic rollback",run:()=>im.shell.openDisplays()},
         {kind:"cmd",title:"Your memory",aliases:["memory library","correct memory","forget memory","pinned memories"],sub:"Inspect, correct, pin and exclude saved context",run:()=>im.shell.openMemory()},
         {kind:"cmd",title:"Mission results",aliases:["results shelf","saved outputs","saved results"],sub:"Read saved outcomes offline and file them in a mission",run:()=>im.shell.openResults()},

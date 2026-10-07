@@ -9,8 +9,8 @@ The existing UI and agent roadmap remain separate.
 | 1 | Window bundles | Live; bc462a5. Nine backend checks and isolated real-window checks pass. |
 | 2 | Clear desk with exact return | Live; b2942a7. Isolated tiled/floating return, bundle cycle, real Return click, receipt reload and closed-window checks pass. |
 | 3 | Pull-out app pockets | Live; 37dc0ff. real pointer/edge/cross-mission checks, seven realm captures and scaled/rotated geometry checks pass. |
-| 4 | Remembered monitor setups | Implemented; two-output rotation/placement, floating-window restore, real confirmation, seven realms and shell-independent rollback checks pass. |
-| 5 | Desktop map | Queued |
+| 4 | Remembered monitor setups | Live; 0fb7648. two-output rotation/placement, floating-window restore, real confirmation, seven realms and shell-independent rollback checks pass. |
+| 5 | Desktop map | Implemented; pointer selection, window moves/drag, outsider preservation, keyboard focus, seven realms and actual second-output mapping verified. |
 | 6 | Drag-and-drop staging shelf | Queued |
 | 7 | Instant file peek | Queued |
 | 8 | Bulk file-operation review | Queued |
@@ -133,3 +133,25 @@ Checks cover hardware identity, invalid modes, real two-output save/restore,
 rotation, a surviving floating window, the actual Keep control, confirmed-layout
 matching with actual output disconnect/reconnect, seven themed sheets, and rollback while the UI process is stopped.
 Captures: `~/diagnostics/martin-display-setups`.
+
+## Desktop map
+
+Search **Desktop map** for the physical display arrangement and a spatial view
+of every mission. Window previews retain their positions and proportions.
+Search by mission, intention, app, or window title. Empty saved missions remain
+reachable. Select a preview and choose **Move selected here**, or drag it onto
+another mission map. Other windows stay in their missions.
+
+Double-click a window, or focus its preview and press Return, to enter the app.
+**Enter mission** continues that mission. Tab reaches preview and action controls;
+Space selects a focused preview. Pocket apps must be released before moving,
+and clear desk must end before map moves. Previews stop capturing when closed.
+
+```sh
+python3 tests/os_map_check.py <isolated-runtime>
+```
+
+Real checks cover selection, selected-window movement, actual cross-mission
+pointer drag, an untouched outsider, keyboard Return to the selected app,
+second-output positioning, Escape, seven realm captures, and shell health after
+app closure. Captures: `~/diagnostics/martin-desktop-map`.
