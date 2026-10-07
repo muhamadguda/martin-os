@@ -53,3 +53,4 @@ PlanEditor 1.0 PlanEditor.qml
 DelegationSheet 1.0 DelegationSheet.qml
 ArtifactView 1.0 ArtifactView.qml
 ResultsShelf 1.0 ResultsShelf.qml
+MemoryLibrary 1.0 MemoryLibrary.qml

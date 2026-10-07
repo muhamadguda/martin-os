@@ -3072,8 +3072,10 @@ class Martin:
         ~10 ms, local), or "". Cached so both lanes share one lookup."""
         if not self.cfg.get("recall", True):
             return ""
+        from martin.memory_control import cache_stamp
+        stamp=cache_stamp()
         hit = getattr(self, "_recall_cache", None)
-        if hit and hit[0] == text:
+        if hit and hit[0] == text and len(hit)>2 and hit[2]==stamp:
             return hit[1]
         try:
             from martin import recall
@@ -3082,7 +3084,7 @@ class Martin:
             print("recall:", repr(e), flush=True)
             block = ""
         block = block + "\n" if block else ""
-        self._recall_cache = (text, block)
+        self._recall_cache = (text, block,stamp)
         return block
 
     def _with_history(self, text: str) -> str:

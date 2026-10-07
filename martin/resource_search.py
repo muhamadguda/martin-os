@@ -13,6 +13,7 @@ import sys
 import time
 from urllib.parse import urlsplit,unquote
 from martin.recall_words import fts_query
+from martin import memory_policy
 
 MAX_RESULTS=18
 MAX_FILE_BYTES=2_000_000
@@ -38,10 +39,11 @@ def connection():
 def indexed(query):
     expression=' OR '.join(term+'*' for term in fts_query(query).split(' OR ') if term)
     if not expression or not database().exists():return [],'The local index is not ready yet.'
-    out=[];seen=set()
+    out=[];seen=set();policy=memory_policy.load()
     with connection() as conn:
-        rows=conn.execute('SELECT c.kind,c.path,c.source,c.time,c.preview,r.mtime FROM chunks_fts f JOIN chunks c ON c.rowid=f.rowid LEFT JOIN files r ON r.path=c.path WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts),f.rowid LIMIT 100',(expression,)).fetchall()
-    for kind,raw,source,stamp,preview,index_mtime in rows:
+        rows=conn.execute('SELECT c.kind,c.path,c.source,c.time,c.preview,r.mtime,c.hash FROM chunks_fts f JOIN chunks c ON c.rowid=f.rowid LEFT JOIN files r ON r.path=c.path WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts),f.rowid LIMIT 100',(expression,)).fetchall()
+    for kind,raw,source,stamp,preview,index_mtime,chunk_hash in rows:
+        if kind=='memory' and memory_policy.hidden(policy,raw,chunk_hash):continue
         if kind not in ('files','memory') or (kind,raw) in seen:continue
         path=safe_file(raw)
         if path is None:continue

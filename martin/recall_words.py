@@ -19,3 +19,22 @@ def fts_query(text):
     tokens = list(dict.fromkeys(lexical(text).split()))
     content = [t for t in tokens if t not in STOP_WORDS]
     return ' OR '.join('"' + t + '"' for t in (content or tokens)[:64])
+
+
+def pieces(text, size=800):
+    """Bounded overlapping windows, preserving Markdown section boundaries."""
+    for section in re.split(r'\n(?=#{1,6} )', text):
+        section = section.strip()
+        start = 0
+        while start < len(section):
+            end = min(start + size, len(section))
+            if end < len(section):
+                boundary = section.rfind(' ', start + size // 2, end)
+                if boundary > start:
+                    end = boundary
+            yield section[start:end]
+            if end == len(section):
+                break
+            overlap = max(start + 1, end - 100)
+            boundary = section.find(' ', overlap, end)
+            start = boundary + 1 if boundary >= 0 else end

@@ -29,7 +29,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 20 | Task delegation boundaries | Complete: scoped worker and all 7 native flows at both sizes |
 | 21 | Mission results shelf | Complete: offline rich results and explicit mission filing |
 | 22 | Change receipts and supported recovery | Complete: partial retry, unique copies, gated job checkpoints |
-| 23 | Inspect, correct, forget and pin memory | Pending |
+| 23 | Inspect, correct, forget and pin memory | Complete: real sources, guarded corrections, durable recall policy |
 | 24 | Saved routines | Pending |
 | 25 | Supported styling throughout apps and system surfaces | Pending |
 
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–22 are complete. Next: memory controls (item 23).
+Items 1–23 are complete. Next: saved routines (item 24).
 
 ## Agent activity (item 2)
 
@@ -508,3 +508,34 @@ approvals, answers, cancellation and reviewed undo in every realm.
 `os_recovery_receipts_check.py` passes actual partial receipts, copied clipboard path,
 fresh previews and exact retries in all seven realms at both sizes. Halo rendered
 retry preview inspected.
+
+## Inspect, correct, exclude and pin memory (item 23)
+
+A native offline library in every realm shows up to 100 notes and 100 recorded
+exchanges from the latest 14 log files, with source paths and Remembered/Pinned/Excluded
+views. Notes edit their actual source; correcting an exchange saves a new note and
+excludes its old chunks from recall, preserving conversation history. Saving is explicit
+and version guarded. Escape retains drafts with their original version; Refresh cannot
+grant permission to overwrite a newer source. Reload source explicitly replaces the draft.
+Search suppresses obsolete query replies and cannot select old results under a new query.
+
+Forget from recall has an inline review: original sources stay on disk and existing
+conversation context remains. A private persistent policy excludes notes/chunks from
+future search and reindexing; Restore reverses that policy. Immediate lexical index
+updates do not load or download a model. Semantic indexing resumes on normal refresh.
+Pinning prioritizes the library and contributes up to three relevant, source-checked
+pins to future requests when Recall is enabled. Recall caching now includes policy,
+index and pinned-source signatures, so repeating an identical request cannot reuse
+a newly excluded memory. Note edits have recorded file checkpoints.
+
+`memory_control_check.py` passes real notes/logs, lexical search, stale guards,
+correction files, untouched history, exclusion across extraction/search, restoration,
+pin context and the actual daemon cache method. Existing Recall regression checks
+pass, including incremental indexing, FTS/Arabic, migration, model switching and
+concurrent updates; resource search checks also pass.
+`os_memory_library_check.py` and `os_memory_correction_check.py` pass real pointer/
+keyboard editing, retained offline drafts, pins, reviewed exclusion/restoration and
+correction notes in all seven realms at both sizes. The exchange fixtures use distinct
+record identities between runs because the exclusion policy correctly survives them.
+The native stale-draft test verifies refusal, retained text, and explicit reload of the
+independent newer source. Halo rendered library inspected.
