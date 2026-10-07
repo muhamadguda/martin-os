@@ -23,6 +23,10 @@ https://github.com/quickshell-mirror/quickshell/issues/1183
 - Reduce poster decodes to 512 px; center the four/three rows, align typography,
   add restrained selection motion and a clear entry action. Click previews;
   double-click, Enter or the entry button travels. Existing apps stay open.
+- Fade the entire gallery over a transparent surface on entrance and exit.
+  Closing releases exclusive keyboard focus immediately; the 160 ms exit keeps
+  the resident window visible only until the fade finishes. Reopening interrupts
+  the exit and animates from its current opacity.
 - Supervise the shell: encountering the exact invalid-socket warning terminates
   the broken child and returns failure so systemd restarts the realm shell.
 - Bound shell memory and journal rate. Do not use LimitFSIZE: it also limits
@@ -35,6 +39,10 @@ and prompt invalid-socket recovery with a disposable child.
 `python3 tests/os_picker_check.py /tmp/mqa-<id>/run 20` verifies actual opening,
 keyboard preview wrapping, Escape, response time and bounded memory in a disposable
 Hyprland instance. Live opening and dismissing also succeeded after restoration.
+The final transition pass completed another 20 cycles at 1280×720: opening checks
+took 0.148–0.317 seconds, with RSS falling from 245.7 to 240.1 MiB. These are IPC
+responsiveness measurements, not frame-time measurements. The final 1280×720
+gallery screenshot was visually inspected.
 
 The underlying upstream descriptor/thread failure has not been reproduced in a
 fresh shell. The lifecycle change reduces its suspected trigger; supervision

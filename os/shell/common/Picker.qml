@@ -33,23 +33,33 @@ Scope {
     // Resident previews avoid asynchronous FileView/Loader teardown on every open.
     PanelWindow {
         id: win
-        visible: pk.open
+        visible: pk.open || t > 0
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "martin-picker"
         WlrLayershell.keyboardFocus: pk.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        color: "#08090d"
+        color: "transparent"
         property int sel: Math.max(0, pk.realms.findIndex(r => r.id === Theme.id))
         property real t: 0
         readonly property real cardWidth: Math.min(264, (width - 128 - 60) / 4)
         readonly property real cardHeight: Math.min(264, (height - 274) / 2)
-        onVisibleChanged: if (visible) {
-            sel = Math.max(0, pk.realms.findIndex(r => r.id === Theme.id))
-            tIn.restart()
-            keys.forceActiveFocus()
+        Connections {
+            target: pk
+            function onOpenChanged() {
+                if (pk.open) {
+                    tOut.stop()
+                    win.sel = Math.max(0, pk.realms.findIndex(r => r.id === Theme.id))
+                    tIn.restart()
+                    keys.forceActiveFocus()
+                } else {
+                    tIn.stop()
+                    tOut.restart()
+                }
+            }
         }
-        NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
+        NumberAnimation { id: tIn; target: win; property: "t"; to: 1; duration: 360; easing.type: Easing.OutCubic }
+        NumberAnimation { id: tOut; target: win; property: "t"; to: 0; duration: 160; easing.type: Easing.InCubic }
         function select(index) {
             if (sel === index) return
             sel = index
@@ -63,11 +73,13 @@ Scope {
             }
             pk.open = false
         }
+        Rectangle { anchors.fill: parent; color: "#08090d"; opacity: win.t }
         // Two bounded textures crossfade only after the next wallpaper is decoded.
         // Brief hover intent prevents rapid pointer travel queuing seven decodes.
         Item {
             id: backdrop
             anchors.fill: parent
+            opacity: win.t
             property int front: 0
             property bool pending: false
             property bool transitioning: false
@@ -121,6 +133,7 @@ Scope {
         }
         Rectangle {
             anchors.fill: parent
+            opacity: win.t
             gradient: Gradient {
                 GradientStop { position: 0; color: "#cc08090d" }
                 GradientStop { position: .5; color: "#8508090d" }
@@ -206,7 +219,7 @@ Scope {
                 }
             }
         }
-        ActionButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 18; text: "Close  ×"; onClicked: pk.open = false }
+        ActionButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 18; opacity: win.t; enabled: pk.open; text: "Close  ×"; onClicked: pk.open = false }
         Item {
             id: keys
             focus: true
