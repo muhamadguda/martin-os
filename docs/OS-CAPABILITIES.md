@@ -8,8 +8,8 @@ The existing UI and agent roadmap remain separate.
 |---|---|---|
 | 1 | Window bundles | Live; bc462a5. Nine backend checks and isolated real-window checks pass. |
 | 2 | Clear desk with exact return | Live; b2942a7. Isolated tiled/floating return, bundle cycle, real Return click, receipt reload and closed-window checks pass. |
-| 3 | Pull-out app pockets | Implemented; real pointer/edge/cross-mission checks, seven realm captures and scaled/rotated geometry checks pass. |
-| 4 | Remembered monitor setups | Queued |
+| 3 | Pull-out app pockets | Live; 37dc0ff. real pointer/edge/cross-mission checks, seven realm captures and scaled/rotated geometry checks pass. |
+| 4 | Remembered monitor setups | Implemented; two-output rotation/placement, floating-window restore, real confirmation, seven realms and shell-independent rollback checks pass. |
 | 5 | Desktop map | Queued |
 | 6 | Drag-and-drop staging shelf | Queued |
 | 7 | Instant file peek | Queued |
@@ -109,3 +109,27 @@ without app closure, closed-member expiry, empty-pocket removal and seven realm
 sheets. Unit checks cover bounds on scaled/rotated displays, offscreen-window
 normalization, and invalid saved layouts. Captures:
 `~/diagnostics/martin-app-pockets`.
+
+## Display setups
+
+Search **Display setups**, name the current connected layout, and save it.
+**Try setup** restores output position, resolution, refresh, scale, rotation,
+mission placement, and surviving floating windows in the same session.
+**Keep setup** confirms the change. Otherwise an independent watchdog restores
+the previous layout after 20 seconds, even if the UI shell stops.
+
+Automatic restoration is off initially. When enabled, reconnecting a matching
+set of displays tries the most recently saved confirmed setup with the same
+rollback protection. Replacing a setup clears its confirmation. Runtime rules
+do not rewrite Hyprland config files. Closed applications are not reopened,
+and saved live window positions expire with the compositor session.
+
+```sh
+PYTHONPATH=. python3 tests/display_setups_check.py
+python3 tests/os_displays_check.py <isolated-runtime>
+```
+
+Checks cover hardware identity, invalid modes, real two-output save/restore,
+rotation, a surviving floating window, the actual Keep control, confirmed-layout
+matching with actual output disconnect/reconnect, seven themed sheets, and rollback while the UI process is stopped.
+Captures: `~/diagnostics/martin-display-setups`.

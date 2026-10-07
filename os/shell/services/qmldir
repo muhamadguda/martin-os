@@ -9,6 +9,7 @@ singleton WindowMode 1.0 WindowMode.qml
 singleton WindowBundles 1.0 WindowBundles.qml
 singleton ClearDesk 1.0 ClearDesk.qml
 singleton Pockets 1.0 Pockets.qml
+singleton DisplaySetups 1.0 DisplaySetups.qml
 
 singleton Commands 1.0 Commands.qml
 singleton IntentDraft 1.0 IntentDraft.qml
