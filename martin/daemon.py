@@ -2377,6 +2377,9 @@ class Martin:
         row = catalog.match(text, classify=self.cfg.get("decision", True))
         if not row:
             return None
+        if row.get("parameters"):
+            from martin.command_params import execute
+            return execute(row["id"],row.get("values",{}),self).get("text")
         if not catalog.available(row):
             return f"{row['title']} isn't available on this computer right now."
         from martin.gate import classify_shell
@@ -3316,6 +3319,10 @@ class Martin:
                         await ws.send(json.dumps({"type": "ok", "id": art["id"] if art else None}))
                     except Exception as e:
                         await ws.send(json.dumps({"type": "error", "error": str(e)}))
+                elif c == "parameter_command":
+                    from martin.command_params import execute
+                    result = await asyncio.to_thread(execute, str(cmd.get("id", "")), cmd.get("parameters"), self)
+                    await ws.send(json.dumps(dict(type="parameter_command_result", requestId=str(cmd.get("requestId", "")), **result)))
                 elif c == "checkpoint":
                     from martin import checkpoint_review
                     result = await asyncio.to_thread(checkpoint_review.request, cmd)

@@ -109,6 +109,7 @@ Item {
         if (item.kind === "mission") return "Go to mission · keep your apps open"
         if (item.kind === "begin") return "Create a new mission"
         if (item.confirmation) return "Review and confirm before running"
+        if(item.catalogRow && item.catalogRow.parameters)return "Edit parameters · review before running"
         if (item.catalogRow) return "Run installed command · local action"
         if (["Quiet mode", "Listening mode", "Auto mode"].includes(item.title)) return "Change Martin’s listening mode"
         if (["Lock", "Sleep", "Logout"].includes(item.title)) return item.title === "Logout" ? "Review before leaving your session" : item.title === "Sleep" ? "Lock the screen, then sleep" : "Lock the screen"
@@ -151,6 +152,11 @@ Item {
         const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)
         const cmds = commands.filter(c => Rank.score(q,[c.title].concat(c.aliases || []),c.sub)>0).map(c=>Object.assign({},c,{commandId:({Lock:"system.lock",Sleep:"system.suspend",Logout:"system.logout"})[c.title] || "native:"+Rank.normalize(c.title)}))
         paths.filter(item=>item.contextSource && Rank.score(q,[item.title],item.sub)>0).forEach(item=>cmds.push(item))
+        const parameterHit=/^(?:set )?(volume|brightness)(?: to)? (\d{1,4})%?$/i.exec(q)
+        const timerHit=/^(?:set )?timer (\d{1,4})(?:m|min| minutes?)?(?: (.+))?$/i.exec(q)
+        const parameterId=parameterHit ? "os."+parameterHit[1].toLowerCase() : timerHit ? "os.timer" : ""
+        const parameterRow=Commands.rows.find(row=>row.id===parameterId)
+        if(parameterRow){const values=parameterHit ? {percent:parameterHit[2]} : {minutes:timerHit[1],label:timerHit[2] || "Timer done"};const row=Object.assign({},parameterRow,{values:values});cmds.push({kind:"cmd",title:row.title,sub:"Review "+(parameterHit ? values.percent+" percent" : values.minutes+" minutes · "+values.label),matchScore:100,catalogRow:row,run:()=>im.shell.runCatalog(row)})}
         Commands.search(q).forEach(row=> { cmds.push({kind:"cmd",title:row.title,sub:row.sub,confirmation:row.confirmation,catalogRow:row,glyph:"\u{F0493}",run:()=>im.shell.runCatalog(row)}) })
         const ask = { kind: "ask", title: q, sub: "Ask " + Brain.name + (Brain.online ? "" : " (resting)"), glyph: "\u{F0B79}" }
         const lead = !apps.length && !ms.length && !cmds.length

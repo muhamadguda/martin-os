@@ -101,6 +101,8 @@ def _catalog(default=DEFAULT, user=USER):
                      'action': value['action'], 'when': value.get('when', '')})
     if Path(default) == DEFAULT:
         rows.extend(applications())
+        from martin.command_params import rows as parameter_rows
+        rows.extend(parameter_rows())
     return rows
 
 
@@ -140,6 +142,11 @@ def exact(text, rows):
 
 def match(text, rows=None, classify=True):
     rows = catalog() if rows is None else rows
+    from martin.command_params import parse as parse_parameters
+    parameters=parse_parameters(text)
+    if parameters:
+        row=next((r for r in rows if r['id']==parameters[0]),None)
+        if row:return dict(row,values=parameters[1])
     q = simple(text)
     if not q: return None
     hit = exact(text, rows)
@@ -169,6 +176,9 @@ def available(row):
 
 
 def run(row):
+    if row.get("parameters"):
+        from martin.command_params import execute
+        return execute(row["id"],row.get("values",{}))["ok"]
     if not available(row): return False
     subprocess.Popen(['bash', '-lc', row['action']], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -182,6 +192,7 @@ def run_report(identifier, rows=None):
     if not row:
         return dict(ok=False, state='failed', text='This action is no longer available.')
     title = row['title']
+    if row.get('parameters'):return dict(ok=False,state='failed',title=title,text='Review the command parameters before running.')
     if not available(row):
         return dict(ok=False, state='unavailable', title=title, text=title + ' is unavailable in this session.')
     if os.environ.get('MARTIN_OS_TEST') == '1' and not identifier.startswith('qa.'):

@@ -24,7 +24,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 15 | Accessibility, reduced motion and text size | Complete: persisted preferences, keyboard/selected states, actual motion stop and large-type flows across all 7 realms |
 | 16 | Unified files, recent outputs and indexed memory search | Complete: actual search/preview in all 7 realms at both sizes; exact source/folder app opening |
 | 17 | Object actions and dropping files onto the orb | Complete: real external Wayland drops, clipboard and reviewed requests across all 7 realms at both sizes |
-| 18 | Inline command parameters | Pending |
+| 18 | Inline command parameters | Complete: typed volume/brightness/timer review, validation, retained edits and acknowledgements in all 7 realms at both sizes |
 | 19 | Editable agent plans and steering | Pending |
 | 20 | Task delegation boundaries | Pending |
 | 21 | Mission results shelf | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–17 are complete. Next: inline command parameters (item 18).
+Items 1–18 are complete. Next: editable agent plans and steering (item 19).
 
 ## Agent activity (item 2)
 
@@ -385,3 +385,27 @@ source checks. `os_object_actions_check.py` uses an actual external Qt applicati
 Wayland drag, not injected QML events: all seven realms pass at both sizes, including
 exact clipboard path, offline editing, no reconnect autosend and exactly one explicit
 request. Halo additionally verifies Escape/re-drop draft retention and rendered review.
+
+## Command parameters (item 18)
+
+The catalog declares native parameter schemas for volume, brightness and timers.
+Searching a name opens editable fields; `volume 35`, `brightness 40`, or
+`timer 7 Tea time` prefill them. Fields validate whole numbers and ranges, keep edits
+on Escape/failure, and require explicit Run. Device commands execute fixed argv, never
+interpolated shell code. Unknown IDs and missing/extra parameters fail. Existing catalog
+actions and power confirmations keep their behavior. Anchored simple spoken forms use
+the same local parser; compound requests still fall through.
+
+Timers require an online daemon and a matching request acknowledgement. The backend
+checks the actual saved reminder before reporting success. A missing acknowledgement
+says to check reminders before retrying; nothing retries automatically. Hardware commands
+report command completion, not a fabricated observed device value. Preview hardware
+changes are explicitly refused.
+
+`command_params_check.py` passes bounded inputs, literal argv, anchored matching and
+the actual daemon reminder writer against a disposable file. Existing six catalog tests
+pass. `os_command_parameters_check.py` passes actual typing, invalid-range rejection,
+hardware-failure receipts, retained edits, offline timers and exact acknowledgements
+across all seven realms at both sizes; rendered Halo form inspected. The idle live daemon
+was reloaded with no active jobs; its new endpoint acknowledges/rejects an unknown ID
+without acting.

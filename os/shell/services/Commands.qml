@@ -10,18 +10,35 @@ Singleton {
     property string requestId: ""
     property var result: null
     property bool finishing: false
-    readonly property bool executing: runner.running || finishing
+    property bool pendingParameters:false
+    property string parameterPayload:""
+    readonly property bool executing: runner.running || finishing || pendingParameters
     signal completed(string request, var result)
     function execute(row) {
         if (!row || executing) return ""
         requestId = Date.now().toString() + "-" + Math.random().toString(36).slice(2)
         result = null
+        runner.stdinEnabled=false
         runner.command = ["env", "PYTHONPATH=" + root, "python3", "-m", "martin.command_catalog", "run-report", row.id]
         runner.running = true
         return requestId
     }
+    function executeParameters(id,parameters){
+        if(executing)return ""
+        requestId=Date.now().toString()+"-"+Math.random().toString(36).slice(2);result=null
+        if(id==="os.timer"){
+            if(!Brain.online)return ""
+            pendingParameters=true;Brain.link.send({cmd:"parameter_command",id:id,parameters:parameters,requestId:requestId});parameterDeadline.restart()
+        }else{
+            parameterPayload=JSON.stringify({id:id,parameters:parameters});runner.command=["env","PYTHONPATH="+root,"python3","-m","martin.command_params"];runner.stdinEnabled=true;runner.running=true
+        }
+        return requestId
+    }
+    Timer {id:parameterDeadline;interval:5000;onTriggered:if(catalog.pendingParameters){catalog.pendingParameters=false;catalog.completed(catalog.requestId,{ok:false,text:"No confirmation received. Check saved reminders before trying again."})}}
+    Connections {target:Brain.link;function onParameterCommandResult(result){if(catalog.pendingParameters && result.requestId===catalog.requestId){catalog.pendingParameters=false;parameterDeadline.stop();catalog.completed(catalog.requestId,result)}}}
     Process {
         id: runner
+        onStarted:if(stdinEnabled){write(catalog.parameterPayload);stdinEnabled=false}
         workingDirectory:catalog.root
         stdout:StdioCollector { onStreamFinished: { try { catalog.result=JSON.parse(text) } catch(error) { catalog.result={ok:false,state:"failed",text:"No action result was received."} } } }
         onExited: {

@@ -48,3 +48,4 @@ SelectionHover 1.0 SelectionHover.qml
 ReadingSettings 1.0 ReadingSettings.qml
 SurfaceScrollBar 1.0 SurfaceScrollBar.qml
 ResourcePreview 1.0 ResourcePreview.qml
+CommandParameters 1.0 CommandParameters.qml
