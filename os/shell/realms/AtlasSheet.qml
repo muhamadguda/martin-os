@@ -28,7 +28,7 @@ Scope {
     function show(page,opts) { mode=page;creating=!!(opts && opts.create);error="";confirm="";query="";selectedName=Missions.currentName;state.open=page==="windows";if(page==="windows")state.filter=opts && opts.filter || "all";SystemState.watching=page==="controls";shell.sound("open") }
     function hide() { mode="";state.open=false;SystemState.watching=false;confirm="";shell.sound("close") }
     function travel(place) { Missions.resume(place);hide() }
-    WindowState { id:state;onOpenChanged:if(!open && atlas.mode==="windows")atlas.hide() }
+    WindowState { id:state;shell:atlas.shell;onOpenChanged:if(!open && atlas.mode==="windows")atlas.hide() }
     Component.onCompleted:shell.registerRealmSheet(atlas)
     Component.onDestruction:if(shell)shell.unregisterRealmSheet(atlas)
     LazyLoader {

@@ -8,6 +8,7 @@ import "../services"
 
 Scope {
     id:world
+    property var shell
     property bool open:false
     property string filter:"mission"
     property string search:""

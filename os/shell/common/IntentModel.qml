@@ -138,6 +138,7 @@ Item {
         { kind: "cmd", title: "Voice & transcript", aliases:["edit transcript","voice","spoken request"], sub:"Listen, interrupt, or edit your spoken request", run:()=>im.shell.openVoice() },
         {kind:"cmd",title:"Notifications",aliases:["alerts","notification history"],sub:"Grouped app messages and live actions",run:()=>im.shell.openNotifications()},
         {kind:"cmd",title:"Saved routines",aliases:["routines","saved actions","automation"],sub:"Review and reuse stored action sequences",run:()=>im.shell.openRoutines("")},
+        {kind:"cmd",title:"Window bundles",aliases:["bundles","window groups","group windows"],sub:"Move, hide and restore related windows together",run:()=>im.shell.openBundles()},
         {kind:"cmd",title:"Your memory",aliases:["memory library","correct memory","forget memory","pinned memories"],sub:"Inspect, correct, pin and exclude saved context",run:()=>im.shell.openMemory()},
         {kind:"cmd",title:"Mission results",aliases:["results shelf","saved outputs","saved results"],sub:"Read saved outcomes offline and file them in a mission",run:()=>im.shell.openResults()},
         {kind:"cmd",title:"Reading & motion",aliases:["accessibility","text size","reduced motion"],sub:"Text size, comfortable motion and keyboard guidance",run:()=>im.shell.openReading()}].concat(Routines.items.map(item=>({kind:"cmd",commandId:"routine:"+item.id,title:"Run "+item.name,aliases:[item.name,"routine "+item.name],sub:item.steps.length+" saved actions · review before running",run:()=>im.shell.openRoutines(item.id)})))

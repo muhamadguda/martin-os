@@ -26,7 +26,7 @@ Scope {
     function hide() {mode="";state.open=false;SystemState.watching=false;confirm="";shell.sound("close")}
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
     function travel(place) {Missions.resume(place);hide()}
-    WindowState {id:state;onOpenChanged:if(!open && monolith.mode==="windows")monolith.hide()}
+    WindowState {id:state;shell:monolith.shell;onOpenChanged:if(!open && monolith.mode==="windows")monolith.hide()}
     Component.onCompleted:shell.registerRealmSheet(monolith)
     Component.onDestruction:if(shell)shell.unregisterRealmSheet(monolith)
     LazyLoader {

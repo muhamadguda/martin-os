@@ -6,6 +6,7 @@ singleton Stream 1.0 Stream.qml
 singleton Notifs 1.0 Notifs.qml
 singleton SystemState 1.0 SystemState.qml
 singleton WindowMode 1.0 WindowMode.qml
+singleton WindowBundles 1.0 WindowBundles.qml
 
 singleton Commands 1.0 Commands.qml
 singleton IntentDraft 1.0 IntentDraft.qml

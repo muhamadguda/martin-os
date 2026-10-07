@@ -26,7 +26,7 @@ Scope {
     function hide() {mode="";state.open=false;SystemState.watching=false;confirm="";shell.sound("close")}
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
     function travel(place) {Missions.resume(place);hide()}
-    WindowState {id:state;onOpenChanged:if(!open && halo.mode==="windows")halo.hide()}
+    WindowState {id:state;shell:halo.shell;onOpenChanged:if(!open && halo.mode==="windows")halo.hide()}
     Component.onCompleted:shell.registerRealmSheet(halo)
     Component.onDestruction:if(shell)shell.unregisterRealmSheet(halo)
     LazyLoader {

@@ -63,6 +63,7 @@ Item {
                     id:filters;x:0;y:space.embedded ? 124 : 160;spacing:10
                     ActionButton { text:"This mission";primary:world.filter==="mission";onClicked:world.filter="mission" }
                     ActionButton { text:"All missions";primary:world.filter==="all";onClicked:world.filter="all" }
+                    ActionButton { text:"Bundles";onClicked:world.shell.openBundles() }
                     ActionButton { id:minimizedFilter;text:"Minimized · "+Hyprland.toplevels.values.filter(w=>world.hidden(w)).length;primary:world.filter==="minimized";onClicked:world.filter="minimized" }
                 }
                 Row {

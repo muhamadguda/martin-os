@@ -408,6 +408,7 @@ Scope {
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1.5; color: Theme.accent2; opacity: lens.on ? 1 : 0; Behavior on opacity { NumberAnimation { duration: Theme.fast } } }
                     }
                 }
+                ActionButton { text:"Bundles";visible:sky.mode==="windows";onClicked:sky.shell.openBundles() }
                 ActionButton { text: "Return"; onClicked: sky.hide() }
             }
 
