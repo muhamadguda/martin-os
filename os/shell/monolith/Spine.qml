@@ -200,9 +200,14 @@ PanelWindow {
             anchors.left: seat.right; anchors.leftMargin: 14
             anchors.verticalCenter: seat.verticalCenter
             opacity: body.width > 200 ? 1 : 0
-            text: Brain.waiting.length ? Brain.waiting.length + " WAITING ON YOU" : Brain.jobs.length ? Brain.jobs.length + " JOB" + (Brain.jobs.length > 1 ? "S" : "") + " RUNNING" : "CLICK THE ORB / CHOOSE A DIRECTION"
+            text: Brain.decisions.length ? Brain.decisions.length + " WAITING ON YOU" : Brain.jobs.length ? Brain.jobs.length + " JOB" + (Brain.jobs.length > 1 ? "S" : "") + " RUNNING" : "CLICK THE ORB / CHOOSE A DIRECTION"
             font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 1.6
             color: Brain.waiting.length ? sp.red : Theme.dim
+            Accessible.role:Accessible.Button; Accessible.name:"Open agent activity"
+            Accessible.onPressAction:sp.shell.openWork()
+            activeFocusOnTab:true
+            Keys.onReturnPressed:sp.shell.openWork()
+            MouseArea { anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor; onClicked:sp.shell.openWork() }
         }
 
         // ---------------- command column ----------------

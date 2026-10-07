@@ -20,7 +20,7 @@ Singleton {
         message=""; change.command=["nmcli","radio","wifi",wifiEnabled ? "off" : "on"]; change.running=true
     }
     function toggleBluetooth() { if(!testing && adapter)adapter.enabled=!adapter.enabled }
-    function settings(module) { if(!testing)Quickshell.execDetached(["kcmshell6",module]) }
+    function settings(module) { if(!testing)Quickshell.execDetached(["uwsm","app","--","kcmshell6",module]) }
     Timer { interval:10000; repeat:true; running:system.watching; triggeredOnStart:true; onTriggered:system.refresh() }
     Timer { id:afterChange; interval:700; onTriggered:system.refresh() }
     Process {

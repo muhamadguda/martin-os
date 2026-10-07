@@ -120,8 +120,8 @@ PanelWindow {
                     width: jobT.implicitWidth + 22; height: 24; radius: 12
                     color: Theme.a(Brain.waiting.length ? Theme.neu : Theme.accent, 0.16)
                     Accessible.role:Accessible.Button;Accessible.name:"Open working agents"
-                    Accessible.onPressAction:win.shell.openNow()
-                    MouseArea { anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:win.shell.openNow() }
+                    Accessible.onPressAction:win.shell.openWork()
+                    MouseArea { anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:win.shell.openWork() }
                     Row {
                         anchors.centerIn: parent; spacing: 6
                         Rectangle {

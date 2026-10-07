@@ -314,6 +314,10 @@ class JobTalk:
             elif action == 'gate':
                 return dict(type='job_result', **self.gate(ref, str(req.get('tool', '')),
                             req.get('input') or {}, str(req.get('cwd', ''))))
+            elif action == 'result':
+                if not self.show_result(ref):
+                    raise ValueError('No completed result is available for this job.')
+                text = 'Here is the completed result.'
             elif action == 'show':
                 if not self.show(ref):
                     raise ValueError('No unambiguous matching job.')

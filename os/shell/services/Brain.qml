@@ -21,6 +21,10 @@ Singleton {
     readonly property bool live: ["listening", "thinking", "speaking"].indexOf(state) >= 0
     readonly property string name: ml.name || "Martin"
     readonly property var jobs: (ml.jobs || []).filter(j => j.status === "running" || j.status === "queued" || (j.pending || []).length)
+    readonly property var recentJobs: ml.jobs || []
+    readonly property var decisions: waiting.reduce((all, job) => all.concat((job.pending || []).map(item => ({job:job, item:item}))), [])
+    property string jobActionMessage: ""
+    Connections { target: ml; function onJobResult(result) { b.jobActionMessage = result.text || result.reason || "" } }
     readonly property var waiting: (ml.jobs || []).filter(j => (j.pending || []).length > 0)
     readonly property string mode: ml.attention ? (ml.attention.mode || "auto") : "auto"
     // what he is saying / doing right now, as one line
@@ -39,6 +43,14 @@ Singleton {
     function listen() { voiceRequests++; ml.listen() }
     function cancel() { stopRequests++; ml.send({ cmd: "cancel" }) }
     function setMode(m) { ml.send({ cmd: "attention", mode: m }) }
-    function approve(job, yes) { ml.send({ cmd: "job", action: yes ? "approve" : "deny", ref: job.id }) }
+    function approve(job, yes, item) {
+        const options = (job.pending || []).filter(p => p.kind === "approval" && (!item || p.id === item.id))
+        if (options.length !== 1 || !online) { jobActionMessage = "Select one pending approval while Martin is online."; return false }
+        ml.send({ cmd: "job", action: yes ? "approve" : "deny", ref: job.id, item: options[0].id })
+        return true
+    }
+    function stopJob(job) { if (online) ml.send({ cmd: "job", action: "cancel", ref: job.id }) }
+    function answerJob(job, item, text) { if (online && text.trim()) ml.send({ cmd:"job", action:"tell", ref:job.id, item:item.id, text:text.trim() }) }
+
     function showArtifact(id) { ml.send({ cmd: "artifact", id: id }) }
 }

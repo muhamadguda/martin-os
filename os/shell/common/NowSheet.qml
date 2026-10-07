@@ -87,6 +87,7 @@ Scope {
                             Text { text: Qt.formatDate(Now.now, "dddd, d MMMM"); font.family: Theme.ui; font.pixelSize: 15; color: Theme.soft }
                         }
                         ActionButton { text: "Close"; onClicked: ns.open=false }
+                        ActionButton { text:"Agent activity & decisions"; onClicked:ns.shell.openWork() }
                         ActionButton { text:"Connections & controls"; onClicked:ns.shell.openControls() }
                         // MARTIN, and how much he may speak up (the autonomy dial)
                         Column {

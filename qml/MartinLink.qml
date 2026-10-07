@@ -16,6 +16,8 @@ Item {
     property var jobs: []
     property var tasks: []               // heartbeat alerts, one Island each (heartbeat.py)
     property var attention: ({ mode: "auto" })   // listening mode: auto | engaged | quiet (attention.py)
+    signal jobResult(var result)
+    signal checkpointResult(var result)
     signal stateReceived()               // emitted after the whole snapshot is applied
     state: "offline"
     property real level: 0
@@ -80,7 +82,9 @@ Item {
         onTextMessageReceived: message => {
             var m
             try { m = JSON.parse(message) } catch (e) { return }
+            if (m.type === "checkpoint_result") { link.checkpointResult(m); return }
             if (m.type === "job_result") {
+                link.jobResult(m)
                 if (!m.ok) link.noticed({ kind: "job-ask", title: "Job action", body: "Not applied", sub: m.text || m.reason || "Please try again.", ttl: 10 })
                 return
             }

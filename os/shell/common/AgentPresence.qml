@@ -11,18 +11,18 @@ MouseArea {
     readonly property bool waiting: Brain.waiting.length>0
     readonly property bool working: Brain.jobs.length>0 || Brain.live
     readonly property color tone: waiting ? Theme.neu : working ? Theme.accent : Theme.dim
-    readonly property string status: waiting ? Brain.waiting.length + (Brain.waiting.length===1 ? " decision needs you" : " decisions need you")
+    readonly property string status: waiting ? Brain.decisions.length + (Brain.decisions.length===1 ? " decision needs you" : " decisions need you")
         : !Brain.online ? "Martin is reconnecting"
         : Brain.jobs.length ? Brain.jobs.length + (Brain.jobs.length===1 ? " agent working" : " agents working")
         : Brain.live ? Brain.state=== "listening" ? "Listening to you" : Brain.state=== "speaking" ? "Martin is speaking" : "Martin is working"
         : quiet ? "Nothing needs your attention" : "Martin is ready"
     width: Math.min(maximumWidth,content.implicitWidth+24); height: 34
     hoverEnabled:true; cursorShape:Qt.PointingHandCursor; activeFocusOnTab:true
-    onClicked:shell.openNow()
+    onClicked:shell.openWork()
     Accessible.role:Accessible.Button; Accessible.name:status + ". Open agent activity"
-    Accessible.onPressAction:shell.openNow()
-    Keys.onReturnPressed:shell.openNow()
-    Keys.onSpacePressed:shell.openNow()
+    Accessible.onPressAction:shell.openWork()
+    Keys.onReturnPressed:shell.openWork()
+    Keys.onSpacePressed:shell.openWork()
     Rectangle {
         anchors.fill:parent; radius:Theme.upper ? 2 : 17
         color:Theme.a(presence.tone,presence.containsMouse ? 0.10 : 0.035)

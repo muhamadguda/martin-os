@@ -123,7 +123,7 @@ Scope {
                 font.family: Theme.mono; font.pixelSize: 8; font.letterSpacing: 1.8; color: Theme.dim
             }
         }
-        MouseArea { anchors.fill: parent; z: -1; onClicked: deck.shell.openNow() }
+        MouseArea { anchors.fill: parent; z: -1; onClicked: deck.shell.openWork() }
     }
 
     // ---------------- command bar ----------------

@@ -3316,7 +3316,11 @@ class Martin:
                         await ws.send(json.dumps({"type": "ok", "id": art["id"] if art else None}))
                     except Exception as e:
                         await ws.send(json.dumps({"type": "error", "error": str(e)}))
-                elif c == "job" and cmd.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "waiting"):
+                elif c == "checkpoint":
+                    from martin import checkpoint_review
+                    result = await asyncio.to_thread(checkpoint_review.request, cmd)
+                    await ws.send(json.dumps(result))
+                elif c == "job" and cmd.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "result", "waiting"):
                     result = await asyncio.to_thread(self.jobs.request, cmd)
                     await ws.send(json.dumps(result))
                 elif c == "chip" and cmd.get("kind") == "job-ask":
@@ -3432,7 +3436,7 @@ class Martin:
             self.add_reminder(req.get("at", ""), req.get("text", ""))
         elif c == "job" and req.get("action") == "start" and str(req.get("instructions", "")).strip():
             self.jobs.start(str(req.get("title", "")), str(req["instructions"]))
-        elif c == "job" and req.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "waiting"):
+        elif c == "job" and req.get("action") in ("tell", "ask", "approve", "deny", "answer", "gate", "show", "result", "waiting"):
             return self.jobs.request(req)
         elif c == "job" and req.get("action") == "cancel":
             self.jobs.cancel(str(req.get("ref", "")))

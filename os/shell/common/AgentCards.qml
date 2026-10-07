@@ -40,13 +40,13 @@ Column {
     Timer { id: expire; interval: 7000; onTriggered: { ac.shown = ac.shown.slice(1); if (ac.shown.length) restart() } }
 
     Repeater {
-        model: Brain.waiting
+        model: Brain.decisions
         delegate: Card {
-            title: modelData.title || "A job"
-            body: (modelData.pending && modelData.pending[0] && modelData.pending[0].text) || "Needs your OK to continue"
+            title: modelData.job.title || "A job"
+            body: modelData.item.text || "Needs your decision"
             tone: Theme.neu
             glyph: "\u{F0026}"
-            actions: [["Approve", () => Brain.approve(modelData, true)], ["Deny", () => Brain.approve(modelData, false)]]
+            actions: modelData.item.kind === "approval" ? [["Approve", () => Brain.approve(modelData.job, true, modelData.item)], ["Deny", () => Brain.approve(modelData.job, false, modelData.item)]] : [["Answer", () => ac.shell.openWork(modelData.job.id)]]
         }
     }
     Repeater {

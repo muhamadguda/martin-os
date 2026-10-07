@@ -8,8 +8,8 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | # | Scope | Status |
 |---|---|---|
 | 1 | Native realm sheets: Atlas, Tide, Vanguard, Monolith, Solace, Halo; Observatory completeness | Complete: all 7 flows at 1536×864 and 1280×720 |
-| 2 | Visible agent work, decision, completion, stop and supported undo | In progress |
-| 3 | Search action semantics and inline outcomes | Pending |
+| 2 | Visible agent work, decision, completion, stop and supported undo | Complete: controls and file recovery verified in all 7 realms |
+| 3 | Search action semantics and inline outcomes | In progress |
 | 4 | Orb gesture discovery | Pending |
 | 5 | Transitions, navigation, input retention and offline recovery | Pending |
 | 6 | Voice states and editable transcript | Pending |
@@ -58,3 +58,24 @@ Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/
 
 Next: finish 1280×720 checks, then visible agent work (item 2). Item 1
 remains in progress; items 2–25 have not been implemented in this release.
+
+## Agent activity (item 2)
+
+Shared activity surface adopts each realm’s material, typography and geometry. Agent
+presence opens it directly in all seven realms; Now also links to it. Active/decision/
+recent-result views show actual job state. Each approval uses its exact job and item ID;
+questions accept typed answers. Stop calls actual cancellation. Completed results use a
+separate result endpoint, preserving existing job-detail behavior.
+
+Recorded file recovery lists recent checkpoint turns and every affected path before Undo.
+Preview tokens expire after two minutes and are one-use. File contents, folder structure,
+manifest and backups must still match the preview; changed or missing data fails closed.
+New files move into recovery and overwritten versions retain existing redo copies. This
+covers recorded file changes, not external actions or all agent engines. Live availability
+can be empty: no fabricated checkpoints or Undo promise.
+
+`tests/checkpoint_review_check.py`, existing `tests/job_talk_check.py`, and actual GUI
+`tests/os_agent_work_check.py` pass. The GUI check uses disposable Jobs/checkpoint APIs over
+WebSocket and actual clicks/typing in all seven realms at 1280×720 and 1536×864. It verifies
+exact approval/denial, selected answers, cancellation, opening the actual completed artifact,
+file previews and retained Undo receipts. The live read-only checkpoint endpoint also passes.
