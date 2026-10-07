@@ -18,6 +18,7 @@ Scope {
     property string confirm:""
     property string query:""
     property var testGeometry:({})
+    property var navigationGeometry:({})
     property alias windowState:state
     readonly property var places:Missions.list.filter(w=>Missions.label(w).toLowerCase().includes(query.toLowerCase()))
     readonly property var selected:places.find(w=>Missions.label(w)===selectedName) || places[0] || null
@@ -177,9 +178,9 @@ Scope {
                                     }
                                 }
                                 Row { anchors.bottom:parent.bottom;anchors.horizontalCenter:parent.horizontalCenter;spacing:12
-                                    ActionButton { text:"Previous";enabled:chart.page>0;onClicked:map.choose((chart.page-1)*6) }
+                                    ActionButton { id:previousMap;text:"Previous";enabled:chart.page>0;onClicked:map.choose((chart.page-1)*6) }
                                     Text { anchors.verticalCenter:parent.verticalCenter;text:"MAP "+(chart.page+1)+" / "+Math.max(1,Math.ceil(atlas.places.length/6));font.family:Theme.mono;font.pixelSize:10;color:Theme.dim }
-                                    ActionButton { text:"Next";enabled:(chart.page+1)*6<atlas.places.length;onClicked:map.choose((chart.page+1)*6) }
+                                    ActionButton { id:nextMap;text:"Next";enabled:(chart.page+1)*6<atlas.places.length;onClicked:map.choose((chart.page+1)*6) }
                                 }
                             }
                             ActionButton { id:newPlace;text:"+ Create a place";primary:atlas.creating;onClicked: {atlas.creating=true;atlas.error="";nameField.forceActiveFocus()} }
@@ -189,9 +190,9 @@ Scope {
                         id:inspection
                         x:territory.width+24;width:parent.width-x;height:parent.height;contentHeight:details.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
                         Column {
-                            id:details;width:parent.width;spacing:18
+                            id:details;width:parent.width;spacing:map.height<520 ? 12 : 18
                             Text { text:atlas.creating ? "A new destination." : atlas.selected ? Missions.label(atlas.selected) : "Your map awaits.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.display;font.pixelSize:30;color:Theme.ink }
-                            Text { text:atlas.creating ? "Name the place and the intention behind it." : "Set a direction. Your windows stay with their mission.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.soft }
+                            Text { visible:map.height>=500;text:atlas.creating ? "Name the place and the intention behind it." : "Set a direction. Your windows stay with their mission.";width:parent.width;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.soft }
                             Text { text:"PLACE NAME";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
                             Rectangle {
                                 width:parent.width;height:46;radius:8;color:Theme.view;border.width:1;border.color:nameField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
@@ -204,7 +205,7 @@ Scope {
                             }
                             Text { text:"INTENTION";font.family:Theme.mono;font.pixelSize:10;color:Theme.accent }
                             Rectangle {
-                                width:parent.width;height:100;radius:8;color:Theme.view;border.width:1;border.color:goalField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
+                                width:parent.width;height:map.height<520 ? 72 : 100;radius:8;color:Theme.view;border.width:1;border.color:goalField.activeFocus ? Theme.accent : Theme.a(Theme.line,.2)
                                 TextEdit { id:goalField;anchors.fill:parent;anchors.margins:12;wrapMode:TextEdit.Wrap;clip:true;color:Theme.ink;font.family:Theme.ui;font.pixelSize:14;text:atlas.creating ? "" : Missions.goalOf(atlas.selected);Accessible.name:"Mission intention" }
                             }
                             Text { width:parent.width;text:atlas.error;visible:!!text;wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:13;color:Theme.neg;Accessible.role:Accessible.AlertMessage }
@@ -252,6 +253,7 @@ Scope {
                         interval:150;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1"
                         onTriggered: {
                             const point=item=> {const p=item.mapToItem(null,item.width/2,item.height/2);return {x:p.x,y:p.y}}
+                            atlas.navigationGeometry={page:chart.page,pages:Math.max(1,Math.ceil(atlas.places.length/6)),next:point(nextMap),previous:point(previousMap),names:atlas.places.slice(chart.page*6,chart.page*6+6).map(w=>Missions.label(w))}
                             atlas.testGeometry={name:point(nameField),goal:point(goalField),create:point(savePlace),close:point(closePlace),closeConfirm:point(closeConfirm),error:atlas.error,creating:atlas.creating,mode:atlas.mode,selectedName:atlas.selectedName,confirm:atlas.confirm,places:atlas.places.length}
                         }
                     }

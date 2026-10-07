@@ -15,6 +15,7 @@ from pathlib import Path
 import signal
 import subprocess
 import tempfile
+import time
 
 
 def prepare(size):
@@ -37,6 +38,12 @@ def prepare(size):
         'Reading room': {'goal':'Collect ideas worth returning to.','created':2},
         'Building Martin': {'goal':'A computer that feels like a place.','created':3}}))
     (home/'.config/martin/app-uses.json').write_text('{}')
+    applications=home/'.local/share/applications'
+    applications.mkdir(parents=True,exist_ok=True)
+    (applications/'martin-native-launcher-qa.desktop').write_text(
+        '[Desktop Entry]\nType=Application\nName=MARTIN Native Launcher QA\n'
+        'Exec=foot --app-id=martin-launcher-qa --title=Launcher-QA -e sleep 180\n'
+        'Icon=utilities-terminal\nTerminal=false\n')
     (config / 'theme.json').write_text((root / 'identity/themes/halo/shell/theme.json').read_text())
     (config / 'hypr-theme.conf').write_text((root / 'identity/themes/halo/hypr/theme.conf').read_text())
     (config / 'welcome.json').write_text('{"seen":true}')
@@ -49,7 +56,7 @@ def prepare(size):
         parent_display = str(Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/1000')) / parent_display)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=parent_display,
-               MARTIN_OS_SESSION='0', MARTIN_OS_TEST='1', MARTIN_ROOT=str(root), AQ_BACKEND='wayland', MARTIN_WS='ws://127.0.0.1:1',
+               MARTIN_OS_SESSION='0', MARTIN_OS_TEST='1', MARTIN_ROOT=str(root), MARTIN_WS='ws://127.0.0.1:1',
                QT_QPA_PLATFORM='wayland')
     env.pop('HYPRLAND_INSTANCE_SIGNATURE', None)
     env.pop('XDG_SESSION_ID', None)
@@ -75,6 +82,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--size', choices=['1280x720', '1536x864'], default='1280x720')
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--headless',action='store_true',help='Create a virtual test output without a visible preview window')
     args = parser.parse_args()
     dest, conf, env = prepare(args.size)
     print(f'QA directory: {dest}', flush=True)
@@ -85,6 +93,20 @@ def main():
         proc = subprocess.Popen(['Hyprland', '-c', str(conf)], env=env,
                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
+            if args.headless:
+                for _ in range(100):
+                    sockets=list((dest/'run/hypr').glob('*/.socket.sock'))
+                    if sockets:break
+                    if proc.poll() is not None:raise RuntimeError('Test compositor exited before its socket appeared')
+                    time.sleep(.1)
+                if not sockets:raise RuntimeError('No isolated compositor socket')
+                signature=sockets[0].parent.name
+                subprocess.run(['hyprctl','-i',signature,'output','create','headless','MARTIN-QA'],env=env,check=True,stdout=subprocess.DEVNULL)
+                subprocess.run(['hyprctl','-i',signature,'keyword','monitor',f'MARTIN-QA,{args.size}@60,0x0,1'],env=env,check=True,stdout=subprocess.DEVNULL)
+                outputs=json.loads(subprocess.check_output(['hyprctl','-i',signature,'monitors','-j'],env=env,text=True))
+                for output in outputs:
+                    if output['name']!='MARTIN-QA':
+                        subprocess.run(['hyprctl','-i',signature,'output','remove',output['name']],env=env,check=True,stdout=subprocess.DEVNULL)
             code = proc.wait()
         except KeyboardInterrupt:
             code = 130

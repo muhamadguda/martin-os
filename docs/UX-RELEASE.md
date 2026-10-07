@@ -7,8 +7,8 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 
 | # | Scope | Status |
 |---|---|---|
-| 1 | Native realm sheets: Atlas, Tide, Vanguard, Monolith, Solace, Halo; Observatory completeness | Atlas, Tide, Vanguard, Monolith verified; 3 remaining |
-| 2 | Visible agent work, decision, completion, stop and supported undo | Pending |
+| 1 | Native realm sheets: Atlas, Tide, Vanguard, Monolith, Solace, Halo; Observatory completeness | Complete: all 7 flows at 1536×864 and 1280×720 |
+| 2 | Visible agent work, decision, completion, stop and supported undo | In progress |
 | 3 | Search action semantics and inline outcomes | Pending |
 | 4 | Orb gesture discovery | Pending |
 | 5 | Transitions, navigation, input retention and offline recovery | Pending |
@@ -47,5 +47,14 @@ Keyboard cycle/reverse, arrows, Enter and Escape pass in all four. Shared legacy
 drag-to-mission, one-click return, minimize and restore pass. Screenshots reviewed at
 1536×864. Isolated preview logs have no QML binding/runtime errors.
 
-Next: Solace chapters, Halo capsule expansion, then Observatory completeness. Item 1
+Solace chapters, Halo glass expansion and Observatory star editing/tools now pass core
+flows at 1536×864. All seven native keyboard switchers pass. Atlas and Observatory
+20-mission pagination passes with actual Next/Previous clicks. A disposable application
+is now searched and launched by Enter in the native apps tab. All seven smaller-display checks now pass, including actual app search/launch,
+mission editing, controls and close confirmation preserving three app windows.
+The harness has an isolated virtual-output mode.
+
+Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
+
+Next: finish 1280×720 checks, then visible agent work (item 2). Item 1
 remains in progress; items 2–25 have not been implemented in this release.

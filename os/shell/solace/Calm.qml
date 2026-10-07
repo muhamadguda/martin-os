@@ -14,11 +14,13 @@ import Quickshell.Wayland
 import ".."
 import "../common"
 import "../services"
+import "../realms"
 
 Scope {
     id: calm
     required property var screen
     required property var shell
+    SolaceSheet {screenModel:calm.screen;shell:calm.shell}
     readonly property int interruptions: Stream.events.filter(e => e.kind === "alert" || e.kind === "ask").length
     readonly property int budget: 5
     readonly property string sentence: {

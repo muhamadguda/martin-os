@@ -25,24 +25,41 @@ Scope {
     property string confirm: ""
     property bool creating: false
     property var testGeometry: ({})
-    readonly property var stars: Missions.list.slice(0, 11)
+    property var navigationGeometry:({})
+    property int chartPage:0
+    readonly property int pageCount:Math.max(1,Math.ceil(Missions.list.length/8))
+    readonly property var stars:Missions.list.slice(chartPage*8,chartPage*8+8)
+    readonly property var places:Missions.list
+    readonly property var selected:sel<stars.length ? stars[sel] : null
+    property string selectedName:Missions.currentName
+    property alias windowState:state
+    onSelChanged: {if(mode==="missions"){creating=sel>=stars.length;selectedName=selected ? Missions.label(selected) : ""}}
+    WindowState {id:state;onOpenChanged:if(!open && sky.mode==="windows")sky.hide()}
+    function showApps() {show("apps")}
+    function pageTo(p) {chartPage=Math.max(0,Math.min(pageCount-1,p));sel=0;creating=false;selectedName=selected ? Missions.label(selected) : "";confirm=""}
+    function reveal(t) {if(!t)return;const i=Missions.list.findIndex(w=>Missions.windowsOf(w).includes(t) || sky.hidden(t) && WindowMode.minimized[Missions.address(t)]===Missions.selector(w));if(i>=0)chartPage=Math.floor(i/8)}
+    function cycle(back) {state.cycle(back);mode="windows";SystemState.watching=false;focusWin=state.windows[state.selected] || null;reveal(focusWin)}
 
     function show(m, opts) {
         const was = mode
         mode = m; confirm = ""; error = ""; focusWin = null
+        chartPage=Math.floor(Math.max(0,Missions.list.findIndex(w=>Missions.label(w)===Missions.currentName))/8)
         creating = !!(opts && opts.create)
         sel = creating ? stars.length : Math.max(0, stars.indexOf(Missions.current))
+        selectedName=selected ? Missions.label(selected) : ""
+        state.open=m==="windows";state.filter=opts && opts.filter || "all";state.selected=0;state.cycling=false
+        if(m==="windows")focusWin=state.windows[0] || null
         SystemState.watching = m === "controls"
         if (!was) shell.sound("open")
     }
-    function hide() { if (!mode) return; mode = ""; creating = false; SystemState.watching = false; shell.sound("close") }
+    function hide() { if (!mode) return; mode = ""; state.open=false; creating = false; SystemState.watching = false; shell.sound("close") }
     function hidden(t) { return !!t.workspace && t.workspace.name === "special:martin-hidden" }
     function appId(t) { return t.wayland ? t.wayland.appId : (t.lastIpcObject.class || "") }
     function satellites(s) {
         const home = Missions.selector(s)
-        return Missions.windowsOf(s).concat(Hyprland.toplevels.values.filter(t => hidden(t) && WindowMode.minimized[Missions.address(t)] === home))
+        return Missions.windowsOf(s).concat(Hyprland.toplevels.values.filter(t => hidden(t) && WindowMode.minimized[Missions.address(t)] === home)).filter(t=>mode!=="windows" || state.windows.includes(t))
     }
-    readonly property var orbiting: stars.reduce((all, s) => all.concat(satellites(s)), [])
+    readonly property var orbiting: Missions.list.reduce((all, s) => all.concat(satellites(s)), [])
     property var pending: null
     function enter(t) { pending = t; hide(); returnTo.restart() }
     Timer { id: returnTo; interval: 100; onTriggered: { WindowMode.focus(sky.pending); sky.pending = null } }
@@ -65,7 +82,7 @@ Scope {
 
             property real t: 0
             NumberAnimation on t { from: 0; to: 1; duration: Theme.slow * 1.4; easing.type: Easing.OutQuint }
-            Component.onCompleted: { keys.forceActiveFocus(); if (sky.creating) Qt.callLater(() => nameField.focusIt()) }
+            Component.onCompleted: { if(sky.mode!=="apps")keys.forceActiveFocus(); if (sky.creating) Qt.callLater(() => nameField.focusIt()) }
 
             // the sky's geometry; the atmosphere lens brings the light to the centre
             // narrow screens: the sky centres, the lens switch drops under the title, details go below
@@ -156,12 +173,14 @@ Scope {
 
             // ---- stars (chart and orbits) -------------------------------------------------------
             Repeater {
-                model: sky.mode === "controls" ? [] : sky.stars
+                id:starRepeater
+                model: ["controls","apps"].includes(sky.mode) ? [] : sky.stars
                 delegate: Item {
                     id: star
                     required property var modelData
                     required property int index
                     readonly property point p: win.at(index)
+                    function rows() {let rows=[];for(let i=0;i<moonRepeater.count;i++){const moon=moonRepeater.itemAt(i);const p=moon.mapToItem(null,moon.width/2,moon.height/2);rows.push({address:Missions.address(moon.modelData),point:{x:p.x,y:p.y}})}return rows}
                     readonly property var moons: sky.satellites(modelData)
                     readonly property bool here: modelData === Missions.current
                     readonly property bool lit: (sky.mode === "missions" && sky.sel === index) || hover.containsMouse || drop.containsDrag
@@ -182,15 +201,16 @@ Scope {
                     MouseArea {
                         id: hover
                         anchors.centerIn: parent; width: 56; height: 56; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onContainsMouseChanged: if (containsMouse && sky.mode === "missions" && sky.sel !== star.index) { sky.sel = star.index; sky.confirm = ""; sky.shell.sound("hover") }
-                        onClicked: sky.travel(star.modelData)
+                        onContainsMouseChanged:if(containsMouse)sky.shell.sound("hover")
+                        onClicked: {sky.sel=star.index;sky.creating=false;sky.selectedName=Missions.label(star.modelData);sky.confirm="";keys.forceActiveFocus()}
+                        onDoubleClicked:sky.travel(star.modelData)
                         Accessible.role: Accessible.Button; Accessible.name: "Travel to " + Missions.label(star.modelData)
                     }
                     DropArea { id: drop; anchors.centerIn: parent; width: 120; height: 120; keys: ["martin-window"]; onDropped: e => { WindowMode.moveTo(sky.dragged, star.modelData); e.acceptProposedAction() } }
                     Column {
                         anchors.horizontalCenter: parent.horizontalCenter; y: sky.mode === "windows" ? 64 : 30; spacing: 3
                         Behavior on y { NumberAnimation { duration: Theme.base } }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Missions.label(star.modelData); font.family: Theme.display; font.pixelSize: 16; color: Theme.ink }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Missions.label(star.modelData);width:170;elide:Text.ElideRight;horizontalAlignment:Text.AlignHCenter; font.family: Theme.display; font.pixelSize: 16; color: Theme.ink }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: drop.containsDrag ? "RELEASE TO MOVE HERE" : star.here ? "YOU ARE HERE" : star.moons.length ? star.moons.length + " IN ORBIT" : "QUIET"
@@ -199,6 +219,7 @@ Scope {
                     }
                     // moons: every app this mission holds
                     Repeater {
+                        id:moonRepeater
                         model: sky.mode === "windows" ? star.moons : []
                         delegate: Item {
                             id: moon
@@ -220,7 +241,7 @@ Scope {
                             MouseArea {
                                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 drag.target: ghost; drag.threshold: 8
-                                onContainsMouseChanged: if (containsMouse) { sky.focusWin = moon.modelData; sky.shell.sound("hover") }
+                                onContainsMouseChanged: if (containsMouse && !state.cycling) { sky.focusWin = moon.modelData; sky.shell.sound("hover") }
                                 onPressed: m => { sky.dragged = moon.modelData; const q = mapToItem(win.contentItem, m.x, m.y); ghost.x = q.x - 22; ghost.y = q.y - 22 }
                                 onPositionChanged: if (drag.active) sky.dragging = true
                                 onReleased: { if (sky.dragging) ghost.Drag.drop(); sky.dragging = false }
@@ -245,7 +266,7 @@ Scope {
                     onPaint: { const g = getContext("2d"); g.reset(); g.strokeStyle = Theme.accent; g.globalAlpha = lit ? 0.9 : 0.45; g.setLineDash([3, 4]); g.beginPath(); g.arc(24, 24, lit ? 21 : 14, 0, Math.PI * 2); g.stroke() }
                 }
                 Text { anchors.centerIn: parent; text: "+"; font.family: Theme.ui; font.pixelSize: 18; color: Theme.accent }
-                MouseArea { id: pick; anchors.centerIn: parent; width: 56; height: 56; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { sky.sel = sky.stars.length; nameField.focusIt() } }
+                MouseArea { id: pick; anchors.centerIn: parent; width: 56; height: 56; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { sky.sel = sky.stars.length; sky.creating=true; nameField.focusIt() } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 30; text: "A NEW STAR"; font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.5; color: Theme.accent }
             }
 
@@ -361,20 +382,20 @@ Scope {
             // ---- header and lens switch ---------------------------------------------------------
             Column {
                 x: 48; y: 40; spacing: 10; opacity: win.t
-                Text { text: sky.mode === "missions" ? "T H E   C H A R T" : sky.mode === "windows" ? "I N   O R B I T" : "A T M O S P H E R E"; font.family: Theme.mono; font.pixelSize: 11; color: Theme.accent }
-                Text { text: sky.mode === "missions" ? "Your sky, up close." : sky.mode === "windows" ? "What's in orbit." : "Signals & atmosphere."; font.family: Theme.display; font.pixelSize: 38; color: Theme.ink }
+                Text { text: sky.mode === "missions" ? "T H E   C H A R T" : sky.mode === "windows" ? "I N   O R B I T" : sky.mode==="apps" ? "T O O L S" : "A T M O S P H E R E"; font.family: Theme.mono; font.pixelSize: 11; color: Theme.accent }
+                Text { text: sky.mode === "missions" ? "Your sky, up close." : sky.mode === "windows" ? "What's in orbit." : sky.mode==="apps" ? "Tools for exploration." : "Signals & atmosphere."; font.family: Theme.display; font.pixelSize: 38; color: Theme.ink }
                 Text {
                     width: win.width - 96; wrapMode: Text.WordWrap
-                    text: sky.mode === "missions" ? "Each star is a mission. Click one to travel there, or name the empty one to begin."
+                    text: sky.mode === "missions" ? "Each star is a mission. Click to inspect, double-click to travel, or name the empty one to begin."
                         : sky.mode === "windows" ? "Every open app circles its mission. Click one to return; drag it to another star to move it."
-                        : "What connects you to the world, gathered around the light."
+                        : sky.mode==="apps" ? "Find an application by name or capability." : "What connects you to the world, gathered around the light."
                     font.family: Theme.ui; font.pixelSize: 13; color: Theme.dim
                 }
             }
             Row {
                 x: win.compact ? 48 : win.width - width - 40; y: win.compact ? 150 : 40; spacing: 26; opacity: win.t
                 Repeater {
-                    model: [["missions", "Chart"], ["windows", "Orbits"], ["controls", "Atmosphere"]]
+                    model: [["missions", "Chart"], ["windows", "Orbits"], ["apps","Tools"], ["controls", "Atmosphere"]]
                     delegate: MouseArea {
                         id: lens
                         required property var modelData
@@ -392,47 +413,21 @@ Scope {
             // ---- the reading on the right (chart and orbits) ------------------------------------
             Item {
                 id: reading
+                Keys.onEscapePressed:sky.confirm ? sky.confirm="" : sky.hide()
                 // on a narrow screen the reading floats up as a card only when it is needed
-                readonly property bool needed: (sky.mode === "missions" && !star) || (sky.mode === "windows" && !!sky.focusWin) || sky.confirm === "fade"
-                visible: sky.mode !== "controls" && (!win.compact || needed)
+                readonly property bool needed: (sky.mode === "missions") || (sky.mode === "windows" && !!sky.focusWin) || sky.confirm === "fade"
+                visible: !["controls","apps"].includes(sky.mode) && (!win.compact || needed)
                 readonly property real need: starCol.visible ? starCol.implicitHeight : newCol.visible ? newCol.implicitHeight : orbitCol.implicitHeight
                 x: win.compact ? 44 : win.width * 0.70; y: win.compact ? win.height - need - 44 : win.height * 0.25
                 width: win.compact ? win.width - 88 : win.width * 0.25; height: win.compact ? need : win.height * 0.62
                 Rectangle { visible: win.compact; z: -1; anchors.fill: parent; anchors.margins: -22; radius: 20; color: Theme.surface; border.width: 1; border.color: Theme.a(Theme.accent, 0.3) }
                 opacity: win.t
                 readonly property var star: sky.sel < sky.stars.length ? sky.stars[sky.sel] : null
-                Column {     // a star in the light
-                    id: starCol
-                    width: parent.width; spacing: 16
-                    visible: sky.mode === "missions" && !!reading.star
-                    Text { text: reading.star === Missions.current ? "YOU ARE HERE" : "IN THE LIGHT"; color: Theme.accent2; font.family: Theme.mono; font.pixelSize: 10; font.letterSpacing: 2 }
-                    Text { width: parent.width; text: Missions.label(reading.star); color: Theme.ink; font.family: Theme.display; font.pixelSize: win.compact ? 26 : 38; wrapMode: Text.WordWrap }
-                    Text { width: parent.width; text: Missions.goalOf(reading.star) || "An open possibility. Give it a purpose."; color: Theme.soft; font.family: Theme.ui; font.pixelSize: 14; wrapMode: Text.WordWrap }
-                    Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.line, 0.22) }
-                    Repeater {
-                        model: reading.star ? sky.satellites(reading.star).slice(0, 5) : []
-                        Row {
-                            required property var modelData
-                            spacing: 10
-                            IconImage { implicitSize: 18; source: Apps.iconFor(sky.appId(parent.modelData)) }
-                            Text { width: reading.width - 30; text: parent.modelData.title || "Untitled app"; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
-                        }
-                    }
-                    Text { visible: !!reading.star && !sky.satellites(reading.star).length; text: "Nothing in orbit yet."; font.family: Theme.ui; font.pixelSize: 12; color: Theme.dim }
-                    Row {
-                        spacing: 10; visible: !sky.confirm
-                        ActionButton { text: reading.star === Missions.current ? "Stay here" : "Travel here"; primary: true; onClicked: sky.travel(reading.star) }
-                        ActionButton { text: "See its orbit"; onClicked: sky.show("windows") }
-                    }
-                    Link { visible: !!reading.star && reading.star.id !== 1 && !sky.confirm; text: "Let this star fade"; onClicked: sky.confirm = "fade" }
-                    Column {
-                        visible: sky.confirm === "fade"; spacing: 10; width: parent.width
-                        Text { width: parent.width; wrapMode: Text.WordWrap; text: "Its apps move Home and its goal is forgotten."; font.family: Theme.ui; font.pixelSize: 13; color: Theme.neu }
-                        Row { spacing: 10
-                            ActionButton { text: "Keep it"; onClicked: sky.confirm = "" }
-                            ActionButton { text: "Let it fade"; primary: true; onClicked: { Missions.end(reading.star); sky.confirm = ""; sky.sel = 0; sky.shell.sound("close") } }
-                        }
-                    }
+                MissionEditor {
+                    id:starCol;width:parent.width;height:win.compact ? Math.min(450,win.height-230) : win.height*.62
+                    implicitHeight:height
+                    visible:sky.mode==="missions" && !!reading.star
+                    host:sky;noun:"star"
                 }
                 Column {     // the unborn star
                     id: newCol
@@ -539,6 +534,7 @@ Scope {
                 const name = nameField.text.trim()
                 if (!name) { sky.error = "Give your star a name first."; nameField.focusIt(); return }
                 if (!Missions.validName(name)) { sky.error = "Use a name with words. Avoid commas and semicolons."; nameField.focusIt(); return }
+                if(Missions.list.some(w=>Missions.label(w)===name)){sky.error="That star already exists. Choose another name.";return}
                 if (Missions.begin(name, goalField.text.trim())) { sky.shell.sound("launch"); sky.hide() }
             }
 
@@ -551,20 +547,35 @@ Scope {
                     else if (sky.mode === "missions" && (e.key === Qt.Key_Right || e.key === Qt.Key_Down || e.key === Qt.Key_Tab)) { sky.sel = (sky.sel + 1) % total; sky.shell.sound("select") }
                     else if (sky.mode === "missions" && (e.key === Qt.Key_Left || e.key === Qt.Key_Up || e.key === Qt.Key_Backtab)) { sky.sel = (sky.sel - 1 + total) % total; sky.shell.sound("select") }
                     else if (sky.mode === "missions" && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { if (reading.star) sky.travel(reading.star); else nameField.focusIt() }
-                    else if (sky.mode === "missions" && e.text && e.text.length === 1 && e.text > " ") { sky.sel = sky.stars.length; nameField.focusIt(); nameField.text += e.text }
+                    else if (sky.mode === "missions" && e.text && e.text.length === 1 && e.text > " ") { sky.sel = sky.stars.length; sky.creating=true; nameField.focusIt(); nameField.text += e.text }
                     else if (sky.mode === "windows" && sky.orbiting.length && (e.key === Qt.Key_Right || e.key === Qt.Key_Left)) {
-                        const i = sky.orbiting.indexOf(sky.focusWin), n = sky.orbiting.length
-                        sky.focusWin = sky.orbiting[((i < 0 ? -1 : i) + (e.key === Qt.Key_Right ? 1 : -1) + n) % n]; sky.shell.sound("select")
+                        const i = state.windows.indexOf(sky.focusWin), n = state.windows.length
+                        state.selected=((i<0 ? -1 : i)+(e.key===Qt.Key_Right ? 1 : -1)+n)%n;sky.focusWin=state.windows[state.selected];sky.reveal(sky.focusWin);sky.shell.sound("select")
                     }
                     else if (sky.mode === "windows" && sky.focusWin && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) sky.enter(sky.focusWin)
                     e.accepted = true
                 }
             }
+            Rectangle {
+                visible:sky.mode==="apps";x:48;y:win.compact ? 210 : 170;width:win.width-96;height:win.height-y-48;radius:20;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.accent,.2)
+                AppLibrary {anchors.fill:parent;anchors.margins:24;shell:sky.shell;onOpened:sky.hide()}
+                Keys.onEscapePressed:sky.hide()
+            }
+            Row {
+                visible:["missions","windows"].includes(sky.mode) && sky.pageCount>1;x:48;y:win.height-52;spacing:12
+                ActionButton {id:previousStars;text:"Previous stars";enabled:sky.chartPage>0;onClicked:sky.pageTo(sky.chartPage-1)}
+                Text {anchors.verticalCenter:parent.verticalCenter;text:"CHART "+(sky.chartPage+1)+" / "+sky.pageCount;font.family:Theme.mono;font.pixelSize:10;color:Theme.dim}
+                ActionButton {id:nextStars;text:"Next stars";enabled:sky.chartPage+1<sky.pageCount;onClicked:sky.pageTo(sky.chartPage+1)}
+            }
+            Shortcut {sequence:"Escape";onActivated:sky.confirm ? sky.confirm="" : sky.hide()}
             Timer {
-                interval: 200; repeat: true; running: Quickshell.env("MARTIN_OS_TEST") === "1"
+                interval:200;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1"
                 onTriggered: {
-                    const f = nameField.mapToItem(null, nameField.width / 2, nameField.height / 2), b = lightIt.mapToItem(null, lightIt.width / 2, lightIt.height / 2)
-                    sky.testGeometry = { name: { x: f.x, y: f.y }, create: { x: b.x, y: b.y }, error: sky.error }
+                    const point=item=> {const p=item.mapToItem(null,item.width/2,item.height/2);return {x:p.x,y:p.y}}
+                    if(sky.creating)sky.testGeometry={name:point(nameField),goal:point(goalField),create:point(lightIt),error:sky.error,creating:true,mode:sky.mode,confirm:sky.confirm}
+                    let rows=[];for(let i=0;i<starRepeater.count;i++)rows=rows.concat(starRepeater.itemAt(i).rows())
+                    sky.windowState.testGeometry={rows:rows,page:sky.chartPage,pages:sky.pageCount,selected:state.selected,cycling:state.cycling,order:state.windows.map(w=>Missions.address(w)),focus:sky.focusWin ? Missions.address(sky.focusWin) : ""}
+                    sky.navigationGeometry={page:sky.chartPage,pages:sky.pageCount,next:point(nextStars),previous:point(previousStars),names:sky.stars.map(s=>Missions.label(s))}
                 }
             }
         }

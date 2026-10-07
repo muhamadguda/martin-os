@@ -17,11 +17,13 @@ import Quickshell.Wayland
 import ".."
 import "../common"
 import "../services"
+import "../realms"
 
 PanelWindow {
     id: win
     required property var modelData
     required property var shell
+    HaloSheet {screenModel:win.modelData;shell:win.shell}
     screen: modelData
     anchors.bottom: true
     implicitWidth: Math.min(1000, (modelData ? modelData.width : 1000) - 24)

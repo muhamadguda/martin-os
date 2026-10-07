@@ -22,6 +22,7 @@ parser.add_argument('--keyboard-interactions',action='store_true',help='Verify c
 parser.add_argument('--navigation-interactions',action='store_true',help='Use previews to switch, minimize, restore, and drag real apps between missions')
 parser.add_argument('--desk-tools',action='store_true',help='Verify clipboard recopy/clear/secret filtering and real screenshot capture')
 parser.add_argument('--native-sheets',action='store_true',help='Verify native mission editing, app/control routes, and real window previews')
+parser.add_argument('--mission-pagination',action='store_true',help='Visit every actual Atlas/Observatory chart page with 20 missions')
 parser.add_argument('--premium',action='store_true',help='Capture all realm states and check wallpaper coverage on named workspaces')
 parser.add_argument('--voice-interactions',action='store_true',help='Verify orb right-click, double-click, middle-click, and universal catalog search in every realm')
 parser.add_argument('--stop', action='store_true', help='Stop only the isolated test compositor')
@@ -88,8 +89,26 @@ if args.premium:
             ipc(surface);capture(name+'-'+surface);run(['wtype','-k','Escape'])
         print('PASS premium',name,'idle, working, decision, intent, controls, tools and wallpaper edge coverage',flush=True)
     raise SystemExit(0)
-if args.window_interactions or args.navigation_interactions or args.orb_interactions or args.interactions or args.desk_tools or args.voice_interactions or args.native_sheets:
+if args.window_interactions or args.navigation_interactions or args.orb_interactions or args.interactions or args.desk_tools or args.voice_interactions or args.native_sheets or args.mission_pagination:
     subprocess.run(['cc',str(ROOT/'tests/wayland_pointer.c'),'-o','/tmp/martin-qa-pointer','-lwayland-client'],check=True)
+if args.mission_pagination:
+    run(['quickshell','-p',str(ROOT/'os/shell'),'ipc','call','shell','previewMissions','20'])
+    for name in ['atlas','observatory']:
+        realm(name);ipc('missions');time.sleep(.8)
+        seen=set()
+        f=json.loads(ipc('navigationForm'));pages=f['pages']
+        assert pages>1,(name,f)
+        for page in range(pages):
+            f=json.loads(ipc('navigationForm'));assert f['page']==page,(name,page,f)
+            seen.update(f['names']);capture(name+'-page-'+str(page+1))
+            if page+1<pages:pointer('click',f['next']['x'],f['next']['y']);time.sleep(.4)
+        assert all('Page mission '+str(i).zfill(2) in seen for i in range(1,21)),(name,seen)
+        for _ in range(pages-1):
+            f=json.loads(ipc('navigationForm'));pointer('click',f['previous']['x'],f['previous']['y']);time.sleep(.3)
+        assert json.loads(ipc('navigationForm'))['page']==0
+        ipc('dismiss')
+        print('PASS chart pagination',name,'20 missions reachable, next and previous buttons',flush=True)
+    raise SystemExit(0)
 if args.native_sheets:
     for name in args.realms:
         realm(name)
@@ -123,7 +142,17 @@ if args.native_sheets:
             assert wf['open']
             run(['wtype','-k','Escape']);time.sleep(.3)
             for surface in ['apps','controls']:
-                ipc(surface);capture(name+'-native-'+surface);run(['wtype','-k','Escape'])
+                ipc(surface);capture(name+'-native-'+surface)
+                if surface=='apps':
+                    run(['wtype','MARTIN Native Launcher QA','-k','Return'])
+                    launched=[]
+                    for _ in range(30):
+                        launched=[c for c in json.loads(run(['hyprctl','clients','-j'])) if c['class']=='martin-launcher-qa']
+                        if launched:break
+                        time.sleep(.1)
+                    assert len(launched)==1,('Native app search and Enter must launch the disposable app',name,launched)
+                    run(['hyprctl','dispatch','closewindow','address:'+launched[0]['address']])
+                else:run(['wtype','-k','Escape'])
             ipc('missions');time.sleep(.8);f=json.loads(ipc('missionForm'))
             pointer('click',f['close']['x'],f['close']['y']);time.sleep(.3)
             f=json.loads(ipc('missionForm'));assert f['confirm']=='close'
