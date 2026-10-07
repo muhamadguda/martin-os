@@ -69,7 +69,7 @@ Scope {
                     spacing: 18
                     Repeater {
                         model: Missions.list.slice(win.pageStart, win.pageStart + win.pageSize)
-                        delegate: MouseArea {
+                        delegate: SelectionHover {
                             id: card
                             required property var modelData
                             required property int index
@@ -78,7 +78,7 @@ Scope {
                             readonly property var wins: Missions.windowsOf(modelData)
                             width: 280; height: 200
                             hoverEnabled: true
-                            onContainsMouseChanged: if (containsMouse) { win.sel = missionIndex; mv.shell.sound("hover") }
+                            onPointerMoved: { win.sel = missionIndex; mv.shell.sound("hover") }
                             onClicked: { Missions.resume(modelData); mv.open = false }
                             scale: on ? 1.04 : 1
                             Behavior on scale { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } }

@@ -16,7 +16,7 @@ Item {
     visible: opacity > 0.01
     opacity: open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-    IntentModel { id: im; shell: cmd.shell; presenting:cmd.open }
+    IntentModel { id: im; shell: cmd.shell; presenting:cmd.open;selectionView:suggestions }
 
     Connections { target:im; function onDismissRequested(){cmd.open=false} function onCategoryChanged(){cmd.sel=0} }
     Rectangle { x: cmd.rail; width: parent.width - cmd.rail; height: parent.height; color: Theme.bg }
@@ -38,9 +38,8 @@ Item {
                 cursorDelegate: Rectangle { width: 9; height: 18; color: Theme.accent; visible: input.cursorVisible }
                 Keys.onPressed: e => {
                     if(im.handleCategoryKey(e))return
+                        const next=im.navigationIndex(e,cmd.sel,im.items.length,false);if(next!==null){cmd.sel=next;return}
                     if (e.key === Qt.Key_Escape) { cmd.toggle(); e.accepted = true }
-                    else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { cmd.sel = Math.max(0, Math.min(cmd.sel + 1, im.items.length - 1)); cmd.shell.sound("select"); e.accepted = true }
-                    else if (e.key === Qt.Key_Up) { cmd.sel = Math.max(0, cmd.sel - 1); cmd.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[cmd.sel]; if (im.run(it)) cmd.open = false; e.accepted = true }
                 }
             }
@@ -57,12 +56,12 @@ Item {
             currentIndex: cmd.sel
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
             model: im.items
-            delegate: MouseArea {
+            delegate: SelectionHover {
                 id: r
                 readonly property bool on: cmd.sel === index
                 width: suggestions.width; height: 40
                 hoverEnabled: true
-                onContainsMouseChanged: if (containsMouse) cmd.sel = index
+                onPointerMoved: cmd.sel = index
                 onClicked: { if (im.run(modelData)) cmd.open = false }
                 Rectangle { anchors.fill: parent; color: r.on ? Theme.ink : "transparent" }
                 IconImage { visible: !!modelData.icon; x: 8; anchors.verticalCenter: parent.verticalCenter; implicitSize: 20; source: modelData.icon || "" }

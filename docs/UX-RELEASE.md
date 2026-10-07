@@ -19,7 +19,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 10 | Mission window arrangement and working continuity | Complete: actual window arrangement/undo, travel continuity and live mission edits verified |
 | 11 | Window switching previews and keyboard behavior | Complete: actual previews, cycling/release, close-safe selection and restore verified across all 7 realms |
 | 12 | Notifications, grouping, actions and history | Complete: real app lifecycle/history across all 7 realms at both sizes |
-| 13 | Consistent interaction states | Pending |
+| 13 | Consistent interaction states | Complete: stationary-pointer and keyboard navigation verified across all 7 realms at both sizes |
 | 14 | Responsive layouts, scaling and multiple monitors | Pending |
 | 15 | Accessibility, reduced motion and text size | Pending |
 | 16 | Unified files, recent outputs and indexed memory search | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–12 are complete. Next: consistent interaction states (item 13).
+Items 1–13 are complete. Next: responsive layouts, scaling and multiple monitors (item 14).
 
 ## Agent activity (item 2)
 
@@ -264,7 +264,24 @@ this is verified against [its source](https://github.com/quickshell-mirror/quick
 Actual persistent app senders on a private test session bus verify delivery of action and
 close signals, replacement, expiry, grouping, live filtering, clear/undo, typed search,
 banner preference and private persistence in all seven realms at 1280×720 and 1536×864.
-Both runs also verify hot reload and transient exclusion. Pure tests cover grouping,
+Transient exclusion passes; a corrected explicit-reload check additionally verifies the actual reload lifecycle in Halo. Pure tests cover grouping,
 prototype-safe app keys, bounded retention and malformed metadata. Halo and Vanguard
 screenshots were inspected; the live shell remains active. Tests never claim the host
 notification bus or send fixture notifications to the user’s real desktop.
+
+## Input consistency (item 13)
+
+Result rows change selection on actual pointer movement, rather than layout-generated
+hover entry. Typing, filtering or keyboard navigation beneath a stationary pointer no
+longer silently selects another action. The same movement contract protects mission
+cards and Observatory windows. Pointer clicks still activate their actual targets.
+Tab advances through action order, Shift+Tab reverses it, and Home/End select the first
+or last result in all realms. Up/Down respect each realm’s physical list direction.
+Selection is bounded even for an empty list. Disabled text actions reject keyboard and
+accessibility activation as the shared buttons already do.
+
+Actual pointer/keyboard tests pass in all seven realms at 1280×720 and 1536×864,
+covering query and category reconstruction, stationary-pointer keyboard choices,
+Tab/Shift+Tab/Home/End, and deliberate movement restoring pointer selection.
+Observatory and Halo real-window regressions also pass after the hover change,
+including previews, MRU identity, Alt release, Escape and minimized restore.

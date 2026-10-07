@@ -16,6 +16,13 @@ Item {
     }
     property string category:"all"
     property var categoryGeometry:({})
+    property var selectionView:null
+    function selectionSnapshot(){
+        if(!selectionView)return {selected:-1,rows:[]}
+        const rows=[]
+        for(let i=0;i<selectionView.count;i++){const row=selectionView.itemAtIndex(i);if(row){const p=row.mapToItem(null,row.width/2,row.height/2);rows.push({index:i,x:p.x,y:p.y})}}
+        return {selected:selectionView.currentIndex,rows:rows}
+    }
     readonly property string emptyMessage:q && !items.length ? "No matches here. Choose All or edit your search." : ""
     onCategoryChanged: if (!busy) {message="";failed=false;closeAfter.stop()}
     function bucket(item) { return item.kind==="ask" ? "ask" : item.kind==="mission" || item.kind==="begin" ? "missions" : item.kind==="app" || (item.catalogRow && item.catalogRow.type==="app") ? "apps" : "commands" }
@@ -23,7 +30,19 @@ Item {
         if (!(event.modifiers & Qt.AltModifier) || event.key<Qt.Key_1 || event.key>Qt.Key_5 || !q) return false
         category=["all","apps","missions","commands","ask"][event.key-Qt.Key_1];event.accepted=true;return true
     }
-    function snapshot() { return {open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,source:item.contextSource || "",request:item.request || "",jobId:item.jobId || "",effect:effect(item)}))} }
+    function navigationIndex(event,current,count,reverse) {
+        let next=current
+        if(event.key===Qt.Key_Home)next=0
+        else if(event.key===Qt.Key_End)next=count-1
+        else if(event.key===Qt.Key_Backtab || event.key===Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))next--
+        else if(event.key===Qt.Key_Tab)next++
+        else if(event.key===Qt.Key_Up)next+=reverse ? 1 : -1
+        else if(event.key===Qt.Key_Down)next+=reverse ? -1 : 1
+        else return null
+        event.accepted=true
+        return Math.max(0,Math.min(Math.max(0,count-1),next))
+    }
+    function snapshot() { return {selection:selectionSnapshot(),open:presenting, category:category,categoryGeometry:categoryGeometry,text:text, message:message,emptyMessage:emptyMessage, failed:failed, busy:busy, items:items.map(item => ({kind:item.kind,category:bucket(item),title:item.title,id:Rank.identity(item),confirmation:!!item.confirmation,source:item.contextSource || "",request:item.request || "",jobId:item.jobId || "",effect:effect(item)}))} }
     property var shell
     property string text: ""
     property string message: ""

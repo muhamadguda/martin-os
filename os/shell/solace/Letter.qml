@@ -59,9 +59,8 @@ Scope {
                         Text { visible: !input.text; text: "what do you need?"; font: input.font; color: Theme.faint }
                         Keys.onPressed: e => {
                             if(im.handleCategoryKey(e))return
+                        const next=im.navigationIndex(e,win.sel,im.items.length,false);if(next!==null){win.sel=next;return}
                             if (e.key === Qt.Key_Escape) { lt.open = false; e.accepted = true }
-                            else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) { win.sel = Math.max(0, Math.min(win.sel + 1, im.items.length - 1)); e.accepted = true }
-                            else if (e.key === Qt.Key_Up) { win.sel = Math.max(0, win.sel - 1); e.accepted = true }
                             else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[win.sel]; if (im.run(it)) lt.open = false; e.accepted = true }
                         }
                     }
@@ -70,6 +69,7 @@ Scope {
                     Rectangle { width: parent.width; height: 1; color: Theme.a(Theme.ink, 0.10) }
                     ListView {
                         id: suggestions
+                        Component.onCompleted:im.selectionView=suggestions
                         width: col.width
                         height: Math.min(contentHeight, Math.max(80, win.height - 380 - (categories.visible ? categories.implicitHeight + col.spacing : 0)))
                         clip: true
@@ -77,11 +77,11 @@ Scope {
                         model: im.items
                         currentIndex: win.sel
                         onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                        delegate: MouseArea {
+                        delegate: SelectionHover {
                             id: r
                             width: col.width; height: 40
                             hoverEnabled: true
-                            onContainsMouseChanged: if (containsMouse) win.sel = index
+                            onPointerMoved: win.sel = index
                             onClicked: { if (im.run(modelData)) lt.open = false }
                             Rectangle { anchors.fill: parent; radius: 12; color: win.sel === index ? Theme.a(Theme.accent, 0.12) : "transparent" }
                             IconImage { visible: !!modelData.icon; x: 10; anchors.verticalCenter: parent.verticalCenter; implicitSize: 22; source: modelData.icon || "" }

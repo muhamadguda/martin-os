@@ -142,7 +142,7 @@ Scope {
         function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = IntentDraft.text; im.text=prompt.text; prompt.forceActiveFocus(); prompt.cursorPosition=prompt.text.length; sel = 0 } }
         property int sel: 0
         Connections { target:im; function onDismissRequested(){cmdBar.active=false} function onCategoryChanged(){cmdBar.sel=0} }
-        IntentModel { id: im; shell: deck.shell; presenting:cmdBar.active }
+        IntentModel { id: im; shell: deck.shell; presenting:cmdBar.active;selectionView:results }
         Item {
             id: bar
             anchors.bottom: parent.bottom
@@ -201,9 +201,8 @@ Scope {
                     Text { visible: !prompt.text; text: cmdBar.active ? "DISPATCH, OPEN, OR ASK…" : "SUPER+SPACE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.6; color: Theme.faint }
                     Keys.onPressed: e => {
                         if(im.handleCategoryKey(e))return
+                        const next=im.navigationIndex(e,cmdBar.sel,im.items.length,true);if(next!==null){cmdBar.sel=next;return}
                         if (e.key === Qt.Key_Escape) { cmdBar.focusPrompt(); e.accepted = true }
-                        else if (e.key === Qt.Key_Up || e.key === Qt.Key_Tab) { cmdBar.sel = Math.max(0, Math.min(cmdBar.sel + 1, im.items.length - 1)); e.accepted = true }
-                        else if (e.key === Qt.Key_Down) { cmdBar.sel = Math.max(0, cmdBar.sel - 1); e.accepted = true }
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { const it = im.items[cmdBar.sel]; if (im.run(it)) cmdBar.active = false; e.accepted = true }
                     }
                 }
@@ -225,13 +224,13 @@ Scope {
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
             model: im.items
             header: IntentFeedback { width:results.width; intentModel:im; selectedItem:im.items[cmdBar.sel] || null }
-            delegate: MouseArea {
+            delegate: SelectionHover {
                     id: rr
                     readonly property int realIndex: index
                     readonly property bool on: cmdBar.sel === realIndex
                     width: results.width; height: 36
                     hoverEnabled: true
-                    onContainsMouseChanged: if (containsMouse) cmdBar.sel = realIndex
+                    onPointerMoved: cmdBar.sel = realIndex
                     onClicked: { if (im.run(modelData)) cmdBar.active = false }
                     Chamfer { anchors.fill: parent; k: 5; fill: rr.on ? deck.amber : Theme.a(Theme.bg, 0.97); edge: Theme.a(deck.amber, 0.5) }
                     IconImage { visible: !!modelData.icon; x: 10; anchors.verticalCenter: parent.verticalCenter; implicitSize: 18; source: modelData.icon || "" }

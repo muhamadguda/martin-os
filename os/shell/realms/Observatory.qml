@@ -60,12 +60,12 @@ Scope {
             }
             Repeater {
                 id:stars; model:Missions.list.slice(0,9)
-                MouseArea {
+                SelectionHover {
                     id:star; required property var modelData; required property int index
                     readonly property real angle:index*2*Math.PI/Math.max(5,stars.count)-Math.PI/2
                     x:chart.width/2+Math.cos(angle)*chart.r-width/2; y:chart.height/2+Math.sin(angle)*chart.r-16
                     width:130; height:68; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
-                    onContainsMouseChanged:if(containsMouse)sky.selected=index
+                    onPointerMoved:sky.selected=index
                     onClicked:Missions.go(modelData)
                     Rectangle { x:parent.width/2-5; y:11; width:10; height:10; radius:5; color:Missions.currentName===Missions.label(star.modelData) ? Theme.accent2 : Theme.accent; scale:star.containsMouse ? 1.6 : 1; Behavior on scale { NumberAnimation { duration:Theme.fast } } }
                     Rectangle { x:parent.width/2-13; y:3; width:26; height:26; radius:13; color:"transparent"; border.width:1; border.color:Theme.a(Theme.accent,star.containsMouse ? 0.7 : 0.20) }

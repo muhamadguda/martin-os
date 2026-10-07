@@ -29,7 +29,7 @@ Scope {
             property int selected:0
             Connections {target:intent;function onCategoryChanged(){window.selected=0}}
             property real reveal:0
-            Component.onCompleted: { reveal=1;input.text=IntentDraft.text;intent.text=input.text;input.forceActiveFocus();input.cursorPosition=input.text.length }
+            Component.onCompleted: { intent.selectionView=search;reveal=1;input.text=IntentDraft.text;intent.text=input.text;input.forceActiveFocus();input.cursorPosition=input.text.length }
             Behavior on reveal { NumberAnimation { duration:Theme.slow; easing.type:Easing.OutCubic } }
             Rectangle { anchors.fill:parent; color:Theme.a(Theme.bg,window.atlas ? 0.45 : window.tide ? 0.94 : 0.90); opacity:window.reveal }
             MouseArea { anchors.fill:parent; onClicked:portal.open=false }
@@ -64,9 +64,8 @@ Scope {
                     Text { visible:!input.text; text:window.atlas ? "Ask, open, or go somewhere…" : window.tide ? "What would you like?" : "Ask Martin or find an app…"; font.family:input.font.family; font.pixelSize:input.font.pixelSize; color:Theme.dim; anchors.verticalCenter:parent.verticalCenter }
                     Keys.onPressed:event=> {
                         if(intent.handleCategoryKey(event))return
+                        const next=intent.navigationIndex(event,window.selected,intent.items.length,false);if(next!==null){window.selected=next;return}
                         if(event.key===Qt.Key_Escape) {portal.open=false;event.accepted=true}
-                        else if(event.key===Qt.Key_Down || event.key===Qt.Key_Tab) {window.selected=Math.min(intent.items.length-1,window.selected+1);event.accepted=true}
-                        else if(event.key===Qt.Key_Up) {window.selected=Math.max(0,window.selected-1);event.accepted=true}
                         else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter) {if(intent.run(intent.items[window.selected]))portal.open=false;event.accepted=true}
                     }
                 }
@@ -99,10 +98,10 @@ Scope {
                 x:(window.width-width)/2;y:window.height*0.62
                 Repeater {
                     model:intent.paths
-                    MouseArea {
+                    SelectionHover {
                         id:way;required property var modelData;required property int index
                         width:(shore.width-shore.spacing*2)/3;height:78;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
-                        onContainsMouseChanged:if(containsMouse)window.selected=index
+                        onPointerMoved:window.selected=index
                         onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { width:parent.width;height:1;color:Theme.a(Theme.accent,way.index===window.selected ? 0.8 : 0.20) }
                         Text { y:15;width:parent.width;text:way.modelData.title;font.family:Theme.display;font.pixelSize:21;color:way.index===window.selected ? Theme.accent : Theme.ink;elide:Text.ElideRight }
@@ -139,12 +138,12 @@ Scope {
                 }
                 Repeater {
                     model:intent.paths
-                    MouseArea {
+                    SelectionHover {
                         id:star;required property var modelData;required property int index
                         readonly property real angle:index*Math.PI/3-Math.PI/2
                         x:orbit.width/2+Math.cos(angle)*orbit.radius-width/2;y:orbit.height/2+Math.sin(angle)*orbit.radius-height/2
                         width:188;height:64;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
-                        onContainsMouseChanged:if(containsMouse)window.selected=index
+                        onPointerMoved:window.selected=index
                         onClicked: {if(intent.run(modelData))portal.open=false}
                         Rectangle { x:parent.width/2-5;y:9;width:10;height:10;radius:5;color:star.index===window.selected ? Theme.accent2 : Theme.accent }
                         Text { y:34;width:parent.width;text:star.modelData.title;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;font.family:Theme.ui;font.pixelSize:13;color:star.index===window.selected ? Theme.accent2 : Theme.ink }
@@ -163,7 +162,7 @@ Scope {
             }
             Text { x:48;anchors.bottom:parent.bottom;anchors.bottomMargin:28;text:"Click a direction · Type to find · Esc to return";font.family:Theme.ui;font.pixelSize:11;color:Theme.dim }
             ActionButton { anchors.top:parent.top;anchors.right:parent.right;anchors.margins:24;text:"Return";onClicked:portal.open=false }
-            component Direction:MouseArea {
+            component Direction:SelectionHover {
                 id:direction
                 property var item
                 property bool selected:false
@@ -171,7 +170,7 @@ Scope {
                 signal hovered()
                 signal chosen()
                 height:62;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
-                onContainsMouseChanged:if(containsMouse)hovered()
+                onPointerMoved:hovered()
                 onClicked:chosen()
                 Accessible.role:Accessible.Button;Accessible.name:item ? item.title : ""
                 Accessible.onPressAction:chosen()

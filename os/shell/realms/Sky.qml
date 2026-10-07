@@ -239,12 +239,12 @@ Scope {
                             }
                             IconImage { anchors.centerIn: parent; implicitSize: 22; source: Apps.iconFor(sky.appId(moon.modelData)); opacity: moon.away ? 0.5 : 1 }
                             Rectangle { visible: moon.modelData.activated; anchors.right: parent.right; anchors.top: parent.top; width: 9; height: 9; radius: 4.5; color: Theme.accent2 }
-                            MouseArea {
+                            SelectionHover {
                                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 drag.target: ghost; drag.threshold: 8
-                                onContainsMouseChanged: if (containsMouse && !state.cycling) { sky.focusWin = moon.modelData; sky.shell.sound("hover") }
+                                onPointerMoved: if (!state.cycling) { sky.focusWin = moon.modelData; sky.shell.sound("hover") }
                                 onPressed: m => { sky.dragged = moon.modelData; const q = mapToItem(win.contentItem, m.x, m.y); ghost.x = q.x - 22; ghost.y = q.y - 22 }
-                                onPositionChanged: if (drag.active) sky.dragging = true
+                                onPositionChanged:event=> {trackPointer(event);if (drag.active) sky.dragging = true}
                                 onReleased: { if (sky.dragging) ghost.Drag.drop(); sky.dragging = false }
                                 onCanceled: sky.dragging = false
                                 onClicked: sky.enter(moon.modelData)

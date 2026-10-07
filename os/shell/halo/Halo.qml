@@ -188,9 +188,8 @@ PanelWindow {
                 }
                 Keys.onPressed: e => {
                     if(sharedIntent.handleCategoryKey(e))return
+                        const next=sharedIntent.navigationIndex(e,results.currentIndex,sharedIntent.items.length,true);if(next!==null){results.currentIndex=next;return}
                     if (e.key === Qt.Key_Escape) { win.closeIntent(); e.accepted = true }
-                    else if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier))) { results.decrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
-                    else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) { results.incrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { win.run(results.currentIndex); e.accepted = true }
                 }
             }
@@ -274,7 +273,7 @@ PanelWindow {
     readonly property string q: field.text.trim()
     readonly property bool question: /\?$/.test(q) || q.split(/\s+/).length >= 4
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
-    IntentModel { id:sharedIntent; shell:win.shell; presenting:win.intent }
+    IntentModel { id:sharedIntent; shell:win.shell; presenting:win.intent;selectionView:results }
     Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} function onCategoryChanged(){results.currentIndex=0} }
     readonly property var commands:sharedIntent.commands
     readonly property var items: sharedIntent.items

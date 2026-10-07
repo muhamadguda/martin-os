@@ -3,7 +3,7 @@ import QtQuick
 import Quickshell.Widgets
 import ".."
 
-MouseArea {
+SelectionHover {
     id: row
     property var item
     property bool current: false
@@ -16,7 +16,7 @@ MouseArea {
     cursorShape:Qt.PointingHandCursor
     hoverEnabled: true
     onClicked: row.picked()
-    onContainsMouseChanged: if (containsMouse) row.hovered()
+    onPointerMoved:row.hovered()
     Item {
         id: lead
         x: 12; width: 28; height: 28

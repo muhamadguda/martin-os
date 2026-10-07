@@ -13,9 +13,9 @@ Text {
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     activeFocusOnTab: true
     Accessible.role: Accessible.Button; Accessible.name: text
-    Accessible.onPressAction: clicked()
-    Keys.onReturnPressed: clicked()
-    Keys.onSpacePressed: clicked()
+    Accessible.onPressAction: if(enabled)clicked()
+    Keys.onReturnPressed: if(enabled)clicked()
+    Keys.onSpacePressed: if(enabled)clicked()
     Rectangle {
         y: link.height+4; height: 1; width: hit.containsMouse || link.activeFocus ? link.width : 0
         color: Theme.a(Theme.accent,0.6)
