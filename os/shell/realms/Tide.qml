@@ -49,13 +49,18 @@ Scope {
                     font.family:Theme.ui; font.pixelSize:14; color:Theme.accent
                     MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked:tide.focusing=!tide.focusing }
                 }
-                Text { visible:tide.remaining<1500; text:"Begin again"; font.family:Theme.ui; font.pixelSize:14; color:Theme.dim; MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked: { tide.remaining=1500; tide.focusing=false } } }
+                DetailLink { visible:tide.remaining<1500; text:"Begin again"; font.family:Theme.ui; font.pixelSize:14; baseColor:Theme.dim; onClicked: { tide.remaining=1500; tide.focusing=false } }
             }
             Text { width:parent.width; horizontalAlignment:Text.AlignHCenter; visible:tide.focusing; text:"A gentle timer. Your apps and notifications stay available."; font.family:Theme.ui; font.pixelSize:11; color:Theme.dim }
+            Rectangle {
+                anchors.horizontalCenter:parent.horizontalCenter;width:180;height:2;radius:1
+                visible:tide.remaining<1500;color:Theme.a(Theme.accent,0.12)
+                Rectangle { width:parent.width*(1-tide.remaining/1500);height:2;radius:1;color:Theme.accent;Behavior on width { NumberAnimation { duration:600;easing.type:Easing.OutCubic } } }
+            }
         }
         Column {
             x:shore.width*0.10; y:shore.height*0.73; spacing:14
-            Text { text:Brain.waiting.length ? Brain.waiting.length+" things waiting patiently for you" : Brain.jobs.length ? Brain.jobs.length+" things moving while you breathe" : "Nothing is pulling you away."; font.family:Theme.display; font.italic:true; font.pixelSize:20; color:Theme.soft }
+            AgentPresence { shell:tide.shell;quiet:true;maximumWidth:Math.min(420,shore.width*0.6) }
             Row {
                 spacing:24
                 Repeater {
@@ -72,12 +77,14 @@ Scope {
         }
         Column {
             anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.margins:40; spacing:12
-            Text { text:"Connections & controls ↗"; color:Theme.accent; font.family:Theme.ui; font.pixelSize:13; MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked:tide.shell.openControls() } }
-            Text { text:"Another place ↗"; color:Theme.dim; font.family:Theme.ui; font.pixelSize:13; MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked:tide.shell.openMissions() } }
+            DetailLink { text:"Connections & controls ↗"; baseColor:Theme.accent; font.family:Theme.ui; font.pixelSize:13; onClicked:tide.shell.openControls() }
+            DetailLink { text:"Another place ↗"; baseColor:Theme.dim; font.family:Theme.ui; font.pixelSize:13; onClicked:tide.shell.openMissions() }
         }
         Canvas {
+            id:tideWaves
             anchors.fill:parent; z:-1
             onWidthChanged:requestPaint(); onHeightChanged:requestPaint()
+            Connections { target:Theme;function onCChanged() { tideWaves.requestPaint() } }
             onPaint: {
                 const g=getContext("2d");g.reset();g.strokeStyle=Theme.accent;g.lineWidth=1
                 for(let n=0;n<6;n++) { g.globalAlpha=0.025+n*0.01;g.beginPath();for(let x=0;x<=width;x+=8) { const y=height*(0.60+n*0.06)+Math.sin(x/220+n*0.45)*18; x===0 ? g.moveTo(x,y) : g.lineTo(x,y) } g.stroke() }

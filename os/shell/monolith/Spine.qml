@@ -42,8 +42,13 @@ PanelWindow {
         height: parent.height
         QtObject { id: wv; property real value: sp.w; Behavior on value { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } } }
         HoverHandler { id: hover }
-        Rectangle { anchors.fill: parent; color: "#000000" }
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.16) }
+        Rectangle { anchors.fill: parent; color: Theme.bg }
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.a(Theme.ink,0.16) }
+        Canvas {
+            anchors.right:parent.right;width:5;height:parent.height
+            onHeightChanged:requestPaint()
+            onPaint:{const g=getContext("2d");g.reset();g.fillStyle=Theme.a(Theme.ink,0.12);for(let y=16;y<height;y+=16)g.fillRect(y%64===16 ? 0 : 3,y,y%64===16 ? 5 : 2,1)}
+        }
 
         // ---------------- time ----------------
         Column {
@@ -55,6 +60,7 @@ PanelWindow {
             Item { width: 1; height: 10 }
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(Now.now, "ddd").toUpperCase(); font.family: Theme.mono; font.pixelSize: 9; font.letterSpacing: 1.4; color: Theme.dim }
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(Now.now, "dd.MM"); font.family: Theme.mono; font.pixelSize: 9; color: Theme.dim }
+            Rectangle { width:18;height:1;anchors.horizontalCenter:parent.horizontalCenter;color:Theme.a(Theme.ink,0.25) }
         }
         // the date line, wide
         Column {
@@ -80,7 +86,8 @@ PanelWindow {
                     onClicked: { sp.shell.sound("select"); Missions.go(modelData) }
                     Rectangle {
                         anchors.fill: parent
-                        color: key.here ? Theme.ink : key.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                        color: key.here ? Theme.ink : key.containsMouse ? Theme.a(Theme.ink,0.12) : "transparent"
+                        Behavior on color { ColorAnimation { duration:Theme.fast } }
                         border.width: 1; border.color: key.here ? Theme.ink : Qt.rgba(1, 1, 1, 0.35)
                     }
                     Text { anchors.centerIn: parent; text: Missions.label(modelData).charAt(0).toUpperCase(); font.family: Theme.mono; font.pixelSize: 15; font.bold: true; color: key.here ? "#000" : Theme.ink }
@@ -184,8 +191,9 @@ PanelWindow {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 14
             size: 42
             onActivated:sp.shell.openIntent()
-            onTalk: Brain.listen()
+            onTalk: { sp.shell.dismiss(); Brain.listen() }
         }
+
         Text {
             anchors.left: seat.right; anchors.leftMargin: 14
             anchors.verticalCenter: seat.verticalCenter

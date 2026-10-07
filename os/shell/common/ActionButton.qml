@@ -12,6 +12,12 @@ Rectangle {
     color: primary ? (mouse.containsMouse ? Qt.darker(Theme.accent, 1.08) : Theme.accent) : mouse.containsMouse ? Theme.surface2 : Theme.surface
     border.width: 1; border.color: activeFocus || mouse.containsMouse ? Theme.accent : Theme.a(Theme.accent,0.45)
     opacity: enabled ? 1 : 0.5
+    scale: mouse.pressed ? 0.975 : 1
+    Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+    gradient: Gradient {
+        GradientStop { position: 0; color: Qt.lighter(button.color,button.primary ? 1.045 : 1.08) }
+        GradientStop { position: 1; color: button.color }
+    }
     Behavior on color { ColorAnimation { duration: Theme.fast } }
     Behavior on border.color { ColorAnimation { duration: Theme.fast } }
     activeFocusOnTab: true
@@ -20,6 +26,13 @@ Rectangle {
     Accessible.onPressAction: clicked()
     Keys.onReturnPressed: clicked()
     Keys.onSpacePressed: clicked()
+    Rectangle {
+        anchors.fill: parent; anchors.margins: -3; radius: button.radius+3
+        color: "transparent"; border.width: 1; border.color: Theme.a(Theme.accent,0.65)
+        opacity: button.activeFocus ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+    }
+    Rectangle { x:button.radius; y:1; width:Math.max(0,parent.width-button.radius*2); height:1; color:Theme.a(button.primary ? Theme.accentInk : Theme.ink,0.09) }
     Text {
         id: label; anchors.centerIn: parent
         text: button.text; font.family: Theme.ui; font.pixelSize: 13

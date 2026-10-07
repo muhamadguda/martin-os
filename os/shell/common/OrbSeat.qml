@@ -1,21 +1,32 @@
-// MARTIN's seat: the orb (untouched) in a socket. Click = primary, middle click = talk.
+// The same gestures in every realm: click search, right/double click voice, middle stop.
 import QtQuick
+import Quickshell
 import ".."
 import "../services"
 
 MouseArea {
     id: seat
     property int size: 44
+    property real originX:0
+    property real originY:0
+    Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered: {const p=seat.mapToItem(null,seat.width/2,seat.height/2);Brain.testOrb={x:seat.originX+p.x,y:seat.originY+p.y,localX:p.x,localY:p.y}} }
     signal activated()
     signal talk()
+    signal stopped()
     width: size; height: size
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
+    activeFocusOnTab:true
     Accessible.role: Accessible.Button
-    Accessible.name: "Martin: ask, open apps, or arrange your space"
+    Accessible.name: "Martin: click to search; right-click or double-click to speak; middle-click to stop"
     Accessible.onPressAction: activated()
-    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-    onClicked: m => m.button === Qt.MiddleButton ? seat.talk() : seat.activated()
+    Keys.onReturnPressed:activated()
+    Keys.onSpacePressed:activated()
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+    Timer { id: clickDelay; interval: Math.max(400,Qt.styleHints.mouseDoubleClickInterval); onTriggered: { Brain.testGesture="search";seat.activated() } }
+    onClicked: m => { Brain.testGesture="click:"+m.button; if (m.button === Qt.RightButton) { clickDelay.stop(); seat.talk() } else if (m.button === Qt.MiddleButton) { clickDelay.stop(); Brain.cancel(); seat.stopped() } else clickDelay.restart() }
+    onDoubleClicked: m => { Brain.testGesture="double"; if (m.button === Qt.LeftButton) { clickDelay.stop(); seat.talk() } }
+    Keys.onPressed: event => { if (event.key === Qt.Key_V) { seat.talk(); event.accepted=true } else if (event.key === Qt.Key_Escape) { Brain.cancel(); event.accepted=true } }
     readonly property color tint: Brain.state === "thinking" ? Theme.accent2 : Theme.accent
     readonly property real voice: Brain.live ? Math.min(1, Brain.link.level * 2.4) : 0
     Rectangle {

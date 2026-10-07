@@ -67,12 +67,19 @@ PanelWindow {
             tint: win.intent ? 0.62 : 0.48
         }
         MouseArea {
+            id: capHover
             anchors.fill: parent
             enabled: !win.intent
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-            onClicked: m => m.button === Qt.MiddleButton ? Brain.listen() : win.openIntent()
+            onClicked: m => m.button === Qt.MiddleButton ? Brain.cancel() : win.openIntent()
             hoverEnabled: true
             onContainsMouseChanged: if (containsMouse) win.shell.sound("hover")
+        }
+        Rectangle {
+            anchors.fill:parent;anchors.margins:1;radius:cap.r-1;color:"transparent"
+            border.width:1;border.color:Theme.a(Theme.accent,0.16)
+            opacity:capHover.containsMouse && !win.intent ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration:Theme.base } }
         }
 
         // ---------------- the bottom row: always the orb + a line ----------------
@@ -82,10 +89,11 @@ PanelWindow {
             height: win.restH
             OrbSeat {
                 id: seat
+                originX:(win.screen.width-win.width)/2;originY:win.screen.height-win.height
                 x: 7; anchors.verticalCenter: parent.verticalCenter
                 size: 40
                 onActivated:win.shell.openIntent()
-                onTalk: Brain.listen()
+                onTalk: { win.shell.dismiss(); Brain.listen() }
             }
             // rest: his sentence
             Row {
@@ -109,6 +117,9 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     width: jobT.implicitWidth + 22; height: 24; radius: 12
                     color: Theme.a(Brain.waiting.length ? Theme.neu : Theme.accent, 0.16)
+                    Accessible.role:Accessible.Button;Accessible.name:"Open working agents"
+                    Accessible.onPressAction:win.shell.openNow()
+                    MouseArea { anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:win.shell.openNow() }
                     Row {
                         anchors.centerIn: parent; spacing: 6
                         Rectangle {
@@ -160,7 +171,7 @@ PanelWindow {
                 id: field
                 visible: win.intent
                 anchors.left: seat.right; anchors.leftMargin: 14
-                anchors.right: micBtn.left; anchors.rightMargin: 10
+                anchors.right: parent.right; anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
                 font.family: Theme.ui; font.pixelSize: 17
                 color: Theme.ink
@@ -180,17 +191,7 @@ PanelWindow {
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { win.run(results.currentIndex); e.accepted = true }
                 }
             }
-            MouseArea {
-                id: micBtn
-                visible: win.intent
-                anchors.right: parent.right; anchors.rightMargin: 9
-                anchors.verticalCenter: parent.verticalCenter
-                width: 36; height: 36
-                hoverEnabled: true
-                onClicked: { win.closeIntent(); Brain.listen() }
-                Rectangle { anchors.fill: parent; radius: 18; color: parent.containsMouse ? Theme.accent : Theme.a(Theme.ink, 0.08); Behavior on color { ColorAnimation { duration: Theme.fast } } }
-                Text { anchors.centerIn: parent; text: "\u{F036C}"; font.family: Theme.glyphs; font.pixelSize: 16; color: parent.containsMouse ? Theme.accentInk : Theme.accent }
-            }
+
         }
 
         // ---------------- live: his words ----------------
@@ -268,35 +269,13 @@ PanelWindow {
         || /^(martin|hey|what|why|how|who|when|where|can|could|should|please|tell|explain|find|remind|summari[sz]e|play|write|draft|research|plan|book)\b/i.test(q)
     IntentModel { id:sharedIntent; shell:win.shell }
     readonly property var commands:sharedIntent.commands
-    readonly property var items: {
-        const out = []
-        if (!q) {
-            Apps.frequent.slice(0, 4).forEach(e => out.push({ kind: "app", title: e.name, sub: e.genericName || "Open", icon: Quickshell.iconPath(e.icon, "application-x-executable"), entry: e }))
-            ;["What's on my plate today?", "Summarise my inbox", "Play something I'd like"].forEach(s => out.push({ kind: "ask", title: s, sub: "Ask " + Brain.name, glyph: "\u{F0B79}" }))
-            return out
-        }
-        const ql = q.toLowerCase()
-        const apps = Apps.search(q)
-        const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)
-        const cmds = commands.filter(c => c.title.toLowerCase().indexOf(ql) >= 0)
-        const ask = { kind: "ask", title: q, sub: "Ask " + Brain.name + (Brain.online ? "" : " (resting)"), glyph: "\u{F0B79}" }
-        if (question || (!apps.length && !ms.length && !cmds.length)) out.push(ask)
-        apps.forEach(e => out.push({ kind: "app", title: e.name, sub: e.genericName || e.comment || "Open", icon: Quickshell.iconPath(e.icon, "application-x-executable"), entry: e }))
-        ms.forEach(w => out.push({ kind: "mission", title: Missions.label(w), sub: "Go to mission · " + Missions.windowsOf(w).length + " windows", glyph: "\u{F0570}", ws: w }))
-        cmds.forEach(c => out.push(c))
-        out.push({ kind: "begin", title: "Start mission “" + q + "”", sub: "A fresh space; " + Brain.name + " can set it up", glyph: "\u{F0415}" })
-        if (!(question || (!apps.length && !ms.length && !cmds.length))) out.push(ask)
-        return out
-    }
+    readonly property var items: sharedIntent.items
+    Binding { target:sharedIntent;property:"text";value:win.q }
     function run(i) {
         const it = items[i]
         if (!it) return
         win.closeIntent()
-        if (it.kind === "app") { win.shell.sound("launch"); Apps.launch(it.entry) }
-        else if (it.kind === "ask") { win.shell.sound("ask"); Brain.ask(it.title) }
-        else if (it.kind === "mission") { win.shell.sound("focus"); Missions.go(it.ws) }
-        else if (it.kind === "begin") { win.shell.sound("launch"); Missions.begin(q, q) }
-        else if (it.kind === "cmd") { win.shell.sound("press"); it.run() }
+        sharedIntent.run(it)
     }
 
     // ---- tell MARTIN where his orb is, so the immersive stage grows out of it ----

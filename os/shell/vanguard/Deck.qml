@@ -49,6 +49,7 @@ Scope {
         Text { text: parent.label; font.family: Theme.mono; font.pixelSize: 8; font.letterSpacing: 1.6; color: Theme.dim }
         Text {
             text: parent.value; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1; color: parent.tint
+            font.features: { "tnum":1 }
             SequentialAnimation on opacity { running: chn.blink; loops: Animation.Infinite
                 NumberAnimation { to: 0.2; duration: 380 } NumberAnimation { to: 1; duration: 380 } }
         }
@@ -68,13 +69,16 @@ Scope {
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.a(deck.amber, 0.7) }
         Canvas {      // scanlines
             anchors.fill: parent; opacity: 0.6
-            onPaint: { const g = getContext("2d"); g.fillStyle = "rgba(255,176,0,0.035)"; for (let y = 0; y < height; y += 3) g.fillRect(0, y, width, 1) }
+            property color tone:Theme.accent
+            onToneChanged:requestPaint();onWidthChanged:requestPaint()
+            onPaint: { const g = getContext("2d");g.reset(); g.fillStyle = Theme.a(tone,0.035); for (let y = 0; y < height; y += 3) g.fillRect(0, y, width, 1) }
         }
         Row {
             id: callsign
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            OrbSeat { anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated:deck.shell.openIntent(); onTalk: Brain.listen() }
+            OrbSeat { anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated:deck.shell.openIntent(); onTalk: { deck.shell.dismiss(); Brain.listen() } }
+
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 0
@@ -155,6 +159,7 @@ Scope {
                         hoverEnabled: true
                         onClicked: { deck.shell.sound("select"); Missions.go(modelData) }
                         Chamfer { anchors.fill: parent; k: 6; fill: ch.here ? Theme.a(deck.amber, 0.16) : ch.containsMouse ? Theme.a(deck.amber, 0.07) : "transparent"; edge: Theme.a(deck.amber, ch.here ? 0.9 : 0.25) }
+                        Rectangle { x:8;y:2;width:parent.width-16;height:1;color:Theme.a(deck.amber,ch.here ? 0.35 : ch.containsMouse ? 0.2 : 0) }
                         Text {
                             id: lab
                             anchors.centerIn: parent
@@ -199,6 +204,7 @@ Scope {
                     }
                 }
             }
+
         }
         ListView {
             id: results

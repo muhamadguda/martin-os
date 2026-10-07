@@ -44,7 +44,10 @@ class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         try:
             req = json.loads(self.rfile.readline())
-            qs = {n: ALL[n] for n in req["questions"] if n in ALL}
+            qs = {n: ALL[n] for n in req.get("questions", []) if n in ALL}
+            candidates = req.get("command_candidates")
+            if isinstance(candidates, dict) and 1 < len(candidates) <= 7 and all(isinstance(k, str) and isinstance(v, str) and len(v) <= 300 for k, v in candidates.items()):
+                qs["desktop_command"] = {"type": "choice", "instructions": "Which single installed desktop command does the user explicitly request? Choose none for questions, negation, multiple requests or missing parameters.", "criteria": candidates}
             with lock:
                 res = agent.predict(str(req["text"])[:1500], qs)
             self.wfile.write((json.dumps({"ok": True, "answers": normalise(res)}) + "\n").encode())

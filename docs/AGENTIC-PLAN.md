@@ -45,6 +45,46 @@ checks (Island under KWin, Magic Lamp, titlebar glow, Chromium), stronger safety
 (per-job permission scopes, a visible audit of what each job touched), KRunner inline answers,
 Arabic ASR.
 
+## CHECKPOINT 2026-10-07 — realm detail, tools, universal commands and orb gestures
+
+Completed the resumed clipboard/screenshot subtask across all seven realms. Clipboard history
+is memory-only, excludes secret/password-manager content, supports recopy/search/clear, and
+clears at lock. Fullscreen and selected-region captures save real PNGs; cancel retains the
+previous capture. `martin/desktop_tools.py` reuses clipwatch privacy rules. Fixed slurp waiting
+on an inherited GUI stdin pipe, and XDG Pictures falling back to HOME.
+
+Premium detail pass: themed material edges/shadows, button hover/press/focus, active agent
+status, Atlas survey marks, Tide focus line, Observatory degree marks, Solace note rules,
+Monolith rail marks and Vanguard telemetry. Wallpaper drift on negative named-workspace IDs
+was positive due to JavaScript remainder; normalized modulo and a clamp cover both edges.
+
+Latest user direction supersedes the earlier microphone preference: no mic buttons. Shared
+orb left-click opens universal search, right-click or double-click starts voice, middle-click
+stops Martin; keyboard Enter/Space opens search and V speaks. Single click waits for the
+system double-click interval to avoid swallowing the second click. All seven realms verified.
+
+Universal search reads installed `/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc`
+and user overrides in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, with font/power-profile
+providers and installed desktop entries. Current live catalog: 285 command choices + 88 apps.
+All realms share IntentModel; Halo's duplicate matching logic was removed. Local results take
+priority over Ask Martin. Logout opens the realm's power confirmation. Execution resolves an
+installed ID; user/model text never becomes shell code. Exact short requests are local;
+Laya chooses among a bounded relevant shortlist at >= .95 confidence, otherwise existing LLM
+fallback. Negated, compound and ambiguous exact requests abstain. Daemon's existing confirmation
+gate covers risky catalog actions. Daemon/overlay and Laya sidecar activated while idle.
+
+Validation: seven Python catalog/app/privacy checks, os_realms.mjs regression checks, all seven theme
+contrast checks; isolated real pointer gestures + logout-confirmation tests in seven realms;
+seven-realm idle/working/waiting/sheet/clipboard/capture screenshot audit. Live shell connected.
+Artifacts: ~/diagnostics/martin-orb-catalog, ~/diagnostics/martin-premium-pass,
+~/diagnostics/martin-desk-tools-final. Nested preview resize can leave Qt screen dimensions stale:
+interaction tests use compositor layer positions for realm seats. Restart the preview after QML
+edits; hot reload resets QA counters and can invalidate an in-flight test.
+
+Remaining from the earlier roadmap: six native realm sheet designs, then Hyprland Lua port;
+RustDesk and the actual SDDM login/unlock checks remain as previously noted. Preserve existing
+unrelated icon and Telegram/ASR/wake changes when staging this work.
+
 ## CHECKPOINT 2026-10-06 18:15 — MARTIN OS visual pass (paused by the user; resume here first)
 
 Done (on `martin-os`): b3e7afb Codex's seven-realm redesign verified and committed; d4ff4b4 audit

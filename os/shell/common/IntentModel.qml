@@ -24,7 +24,7 @@ QtObject {
         { kind: "cmd", title: "Missions", sub: "See every mission", glyph: "\u{F0570}", run: () => im.shell.openMissions() },
         { kind: "cmd", title: "Connections & controls", sub: "Wi-Fi, Bluetooth, network, sound, brightness, battery", glyph: "\u{F0954}", run: () => im.shell.openControls() },
         { kind: "cmd", title: "Sleep", sub: "Lock and put the computer to sleep", glyph: "\u{F0904}", run: () => im.shell.sleep() },
-        { kind: "cmd", title: "Log out", sub: "Save your work, then leave your space", glyph: "\u{F0425}", run: () => im.shell.openExplore() },
+        { kind: "cmd", title: "Logout", aliases:["log out","sign out"], sub: "Save your work, then leave your space", glyph: "\u{F0425}", run: () => im.shell.confirmPower("logout") },
         { kind: "cmd", title: "Wi-Fi", sub:"Wireless networks", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Bluetooth", sub:"Pair and connect devices", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() }]
@@ -33,11 +33,12 @@ QtObject {
         const out = []
         if (!q) return paths
         const ql = q.toLowerCase()
-        const apps = Apps.search(q)
+        const apps = Apps.search(q.replace(/^(please )?(open|launch|start)\s+/i,""))
         const ms = Missions.list.filter(w => Missions.label(w).toLowerCase().indexOf(ql) >= 0)
-        const cmds = commands.filter(c => c.title.toLowerCase().indexOf(ql) >= 0)
+        const cmds = commands.filter(c => [c.title].concat(c.aliases || []).some(n=>n.toLowerCase().indexOf(ql)>=0))
+        Commands.search(q).forEach(row=> { if(!cmds.some(c=>Commands.normalize(c.title)===Commands.normalize(row.title))) cmds.push({kind:"cmd",title:row.title,sub:row.sub,glyph:"\u{F0493}",run:()=>im.shell.runCatalog(row)}) })
         const ask = { kind: "ask", title: q, sub: "Ask " + Brain.name + (Brain.online ? "" : " (resting)"), glyph: "\u{F0B79}" }
-        const lead = question || (!apps.length && !ms.length && !cmds.length)
+        const lead = !apps.length && !ms.length && !cmds.length
         if (lead) out.push(ask)
         apps.forEach(e => out.push({ kind: "app", title: e.name, sub: e.genericName || e.comment || "Open", icon: Quickshell.iconPath(e.icon, "application-x-executable"), entry: e }))
         ms.forEach(w => out.push({ kind: "mission", title: Missions.label(w), sub: "Go to mission · " + Missions.windowsOf(w).length + " windows", glyph: "\u{F0570}", ws: w }))

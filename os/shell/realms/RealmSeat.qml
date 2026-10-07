@@ -26,13 +26,14 @@ PanelWindow {
     Row {
         id: presence
         anchors.centerIn: parent; spacing: 12
-        OrbSeat { id: orb; size: 44; onActivated: seat.activate(); onTalk: Brain.listen() }
+        OrbSeat { id: orb; size: 44; originX:Theme.id==="atlas" ? 24 : Theme.id==="observatory" ? seat.screen.width-seat.width-24 : (seat.screen.width-seat.width)/2;originY:seat.screen.height-seat.height-18; onActivated: seat.activate(); onTalk: { seat.shell.dismiss(); Brain.listen() } }
+
         Item {
             width:caption.implicitWidth; height:caption.implicitHeight; anchors.verticalCenter:parent.verticalCenter
             Column {
                 id:caption; spacing:3
                 Text { text: Theme.id === "atlas" ? "Navigate your space" : Theme.id === "tide" ? "A thought, a direction" : "Open your sky"; font.family: Theme.ui; font.pixelSize: 13; color: Theme.ink }
-                Text { text: Brain.live ? Brain.state : "Click to ask or choose"; font.family: Theme.ui; font.pixelSize: 10; color: Theme.dim }
+                Text { text: Brain.live ? Brain.state : "Search · right-click to speak"; font.family: Theme.ui; font.pixelSize: 10; color: Theme.dim }
             }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: seat.activate() }
         }

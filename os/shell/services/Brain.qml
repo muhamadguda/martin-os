@@ -32,8 +32,12 @@ Singleton {
         return ""
     }
     function ask(text) { if (text) ml.send({ cmd: "ask", text: text, speak: true }) }
-    function listen() { ml.listen() }
-    function cancel() { ml.send({ cmd: "cancel" }) }
+    property string testGesture:""
+    property var testOrb:({})
+    property int stopRequests:0
+    property int voiceRequests:0
+    function listen() { voiceRequests++; ml.listen() }
+    function cancel() { stopRequests++; ml.send({ cmd: "cancel" }) }
     function setMode(m) { ml.send({ cmd: "attention", mode: m }) }
     function approve(job, yes) { ml.send({ cmd: "job", action: yes ? "approve" : "deny", ref: job.id }) }
     function showArtifact(id) { ml.send({ cmd: "artifact", id: id }) }

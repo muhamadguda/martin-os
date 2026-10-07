@@ -27,3 +27,7 @@ SystemControls 1.0 SystemControls.qml
 InteractiveOrb 1.0 InteractiveOrb.qml
 WindowFrames 1.0 WindowFrames.qml
 WindowNavigation 1.0 WindowNavigation.qml
+DeskTools 1.0 DeskTools.qml
+SurfaceDetail 1.0 SurfaceDetail.qml
+DetailLink 1.0 DetailLink.qml
+AgentPresence 1.0 AgentPresence.qml

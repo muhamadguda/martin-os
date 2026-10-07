@@ -20,6 +20,16 @@ function block(source, marker) {
     return source.slice(open + 1, i - 1);
 }
 const source = read('services/Missions.qml');
+// Named workspaces have negative IDs. The image must cover both screen edges
+// at every drift position, including while the animation passes between them.
+const wallpaper = read('common/Wallpaper.qml');
+const offsetForMission = new Function('id',block(wallpaper,'function offsetForMission(id)'));
+for (const id of [1,2,5,6,0,-1,-99,-1337,-2147483648]) {
+    const offset=offsetForMission(id);
+    assert(offset<=0 && offset>=-80,`Wallpaper left gap at workspace ${id}: ${offset}`);
+    for (const screenWidth of [728,1280,1536,3840]) assert(offset+screenWidth+80>=screenWidth);
+}
+console.log('PASS wallpaper: positive and negative workspaces cover both screen edges');
 const commands = [];
 const home = { id: 1, name: '1' }, named = { id: -1337, name: 'Draft' };
 const ctx = vm.createContext({

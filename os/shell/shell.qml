@@ -49,21 +49,33 @@ ShellRoot {
     signal intentDismissed()
     property var orbOrigin:null
     property var orbTestGeometry:({})
-    // a realm may draw missions, windows and controls in its own language (Observatory: the sky)
+    property var wallpaperTestGeometry:({})
+        // a realm may draw missions, windows and controls in its own language (Observatory: the sky)
     property var realmSheet: null
     readonly property bool realmSheetOpen: !!realmSheet && realmSheet.mode !== ""
     function realmRoute(mode, opts) { const was=realmSheet.mode===mode; dismiss(); if (!was || (opts && opts.create)) realmSheet.show(mode, opts) }
-    function openIntent(origin) { orbOrigin=origin || null; if (realmSheet) realmSheet.hide(); missions.open = false; now.open = false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; intentRequested() }
+    function openIntent(origin) { orbOrigin=origin || null; if (realmSheet) realmSheet.hide(); missions.open = false; now.open = false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentRequested() }
     // one view at a time
     function openMissions() { if (realmSheet) return realmRoute("missions"); const was=missions.open; dismiss(); if (!was) missions.toggle() }
     function createMission() { if (realmSheet) return realmRoute("missions", { create: true }); dismiss(); missions.create() }
     function openNow() { const was=now.open; dismiss(); if (!was) now.toggle() }
     function openPicker() { const was=picker.open; dismiss(); if (!was) picker.toggle() }
-    function dismiss() { if (realmSheet) realmSheet.hide(); intentDismissed(); missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false }
+    function dismiss() { if (realmSheet) realmSheet.hide(); intentDismissed(); missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
     function openExplore() { if (realmSheet) return realmRoute("controls"); const was=explore.open; dismiss(); if (!was) explore.toggle() }
+    function confirmPower(action) { dismiss(); if (realmSheet) { realmSheet.show("controls"); realmSheet.confirm=action } else { explore.open=true;explore.page="home";explore.confirm=action } }
+    function executeCatalog(id) { if(Quickshell.env("MARTIN_OS_TEST")!=="1")Quickshell.execDetached(["env","PYTHONPATH="+Commands.root,"python3","-m","martin.command_catalog","run",id]) }
+    function runCatalog(row) {
+        const power=({"system.logout":"logout","system.reboot":"reboot","system.shutdown":"poweroff","system.suspend":"sleep"})[row.id]
+        if(power)return confirmPower(power)
+        if(row.id==="system.lock")return lock()
+        if(row.id==="trigger.capture.screenshot")return openDeskTools("capture")
+        if(row.confirmation) { dismiss();explore.open=true;explore.page="home";explore.catalogRow=row;explore.confirm="catalog" }
+        else executeCatalog(row.id)
+    }
     function openApps() { dismiss(); explore.toggle(); explore.page="apps" }
     function openControls() { if (realmSheet) return realmRoute("controls"); const was=controls.open; dismiss(); if(!was)controls.toggle() }
     function openWindows(filter) { if (realmSheet) return realmRoute("windows"); dismiss(); windows.toggle();windows.filter=filter || "all" }
+    function openDeskTools(page) { dismiss(); deskTools.show(page || "clipboard") }
     function openGuide() { dismiss(); guide.open=true }
     function previewSplash() { dismiss(); entry.preview=true; entry.begin() }
     function lock() { dismiss(); locker.request() }
@@ -75,8 +87,9 @@ ShellRoot {
     Guide { id: guide }
     Explore { id: explore; shell: sh }
     WindowSheet { id: windows }
-    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
+    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
     SystemControls { id:controls; shell:sh }
+    DeskTools { id:deskTools; shell:sh; locked:locker.locked }
 
     Variants {
         model: Quickshell.screens
@@ -84,8 +97,9 @@ ShellRoot {
             Scope {
                 id: perScreen
                 required property var modelData
-                Wallpaper { modelData: perScreen.modelData }
-                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
+                Wallpaper { id:wallpaper; modelData: perScreen.modelData }
+                Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:sh.wallpaperTestGeometry=wallpaper.geometry }
+                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open }
                 LazyLoader {
                     active: Theme.id === "halo"
                     Scope {
@@ -158,9 +172,19 @@ ShellRoot {
         function windowForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},windows.testGeometry,{open:windows.open})) : "{}" }
         function orbForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.orbTestGeometry) : "{}" }
         function guide(): void { sh.openGuide() }
+        function clipboard(): void { sh.openDeskTools("clipboard") }
+        function capture(): void { sh.openDeskTools("capture") }
+        function toolsForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},deskTools.testGeometry,{open:deskTools.open,entries:deskTools.entries,page:deskTools.page,path:deskTools.screenshot,message:deskTools.message,busy:deskTools.busy})) : "{}" }
         function controls(): void { sh.openControls() }
         function splash(): void { sh.previewSplash() }
         function locked(): bool { return locker.locked }
         function status(): string { return JSON.stringify({ locked: locker.locked, secure: locker.secure, realm: Theme.id, brainOnline: Brain.online }) }
+        function wallpaperForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.wallpaperTestGeometry) : "{}" }
+        function confirmationForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify({confirm:sh.realmSheet ? sh.realmSheet.confirm : explore.confirm}) : "{}" }
+        function commandForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Commands.search("logout")) : "[]" }
+        function voiceForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify({orb:Brain.testOrb,requests:Brain.voiceRequests,stops:Brain.stopRequests,gesture:Brain.testGesture}) : "{}" }
+        function previewWorking():void { if(Quickshell.env("MARTIN_OS_TEST")==="1") { Brain.link.demo=true;Brain.link.state="idle";Brain.link.jobs=[{id:"qa-agent",title:"Preparing your project",status:"running",pending:[]}] } }
+        function previewWaiting():void { if(Quickshell.env("MARTIN_OS_TEST")==="1") { Brain.link.demo=true;Brain.link.state="idle";Brain.link.jobs=[{id:"qa-agent",title:"Your project",status:"running",pending:[{text:"Ready for your review"}]}] } }
+        function previewIdle():void { if(Quickshell.env("MARTIN_OS_TEST")==="1") { Brain.link.demo=true;Brain.link.state="idle";Brain.link.jobs=[] } }
     }
 }

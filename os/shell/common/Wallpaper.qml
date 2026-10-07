@@ -17,18 +17,20 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Background
     WlrLayershell.namespace: "martin-wallpaper"
-    color: "black"
+    color: Theme.bg
 
     readonly property int missionIndex: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1
     property real drift: 0
+    readonly property var geometry: ({x:img.x,imageWidth:img.width,screenWidth:wp.width,workspace:missionIndex})
     onMissionIndexChanged: driftAnim.restart()
-    NumberAnimation { id: driftAnim; target: wp; property: "drift"; to: ((wp.missionIndex - 1) % 5) * -14; duration: 900; easing.type: Easing.OutQuint }
+    function offsetForMission(id) { return -14 * (((id - 1) % 5 + 5) % 5) }
+    NumberAnimation { id: driftAnim; target: wp; property: "drift"; to: wp.offsetForMission(wp.missionIndex); duration: 900; easing.type: Easing.OutQuint }
 
     Image {
         id: img
         source: Theme.dir ? "file://" + Theme.dir + "/wallpaper/" + (Theme.t.wallpaper || "") : ""
         width: parent.width + 80; height: parent.height + 20
-        x: wp.drift; y: -10
+        x: Math.max(-80,Math.min(0,wp.drift)); y: -10
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize.width: 1920

@@ -17,7 +17,7 @@ Item {
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     IntentModel { id: im; shell: cmd.shell }
 
-    Rectangle { x: cmd.rail; width: parent.width - cmd.rail; height: parent.height; color: "#000" }
+    Rectangle { x: cmd.rail; width: parent.width - cmd.rail; height: parent.height; color: Theme.bg }
     Column {
         x: cmd.rail + 18; y: 24
         width: parent.width - cmd.rail - 36

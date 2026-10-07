@@ -43,6 +43,10 @@ Scope {
                 Connections { target:Missions; function onListChanged() { routes.requestPaint() } }
                 onPaint: {
                     const g=getContext("2d"); g.reset(); g.strokeStyle=Theme.accent; g.lineWidth=1; g.globalAlpha=0.22
+                    // Survey marks give the map a scale without turning it into a grid.
+                    g.globalAlpha=0.09
+                    for(let x=24;x<width;x+=96)for(let y=24;y<height;y+=96){g.beginPath();g.moveTo(x-3,y);g.lineTo(x+3,y);g.moveTo(x,y-3);g.lineTo(x,y+3);g.stroke()}
+                    g.globalAlpha=0.22
                     for(let i=1;i<places.count;i++) {
                         const a=places.itemAt(i-1), b=places.itemAt(i); if(!a || !b) continue
                         g.beginPath(); g.moveTo(a.x+a.width/2,a.y+a.height/2)
@@ -63,7 +67,13 @@ Scope {
                     x:Math.max(0,Math.min(landscape.width-width,located ? located.x*landscape.width : [0.10,0.38,0.68,0.53,0.02,0.78,0.23,0.55][index]*landscape.width))
                     y:Math.max(0,Math.min(landscape.height-height,located ? located.y*landscape.height : [0.25,0.02,0.32,0.67,0.66,0.02,0.70,0.36][index]*landscape.height))
                     width:Math.min(240,landscape.width*0.235); height:160; radius:12
+                    scale:drag.pressed ? 1.025 : drag.containsMouse ? 1.012 : 1
+                    z:drag.pressed ? 2 : current ? 1 : 0
+                    Behavior on scale { NumberAnimation { duration:Theme.base;easing.type:Easing.OutCubic } }
                     color:current ? Theme.a(Theme.surface,0.90) : Theme.a(Theme.surface,0.35); border.width:1; border.color:current ? Theme.accent : "transparent"
+                    Behavior on color { ColorAnimation { duration:Theme.base } }
+                    Rectangle { x:16;y:0;width:parent.width-32;height:1;color:Theme.a(Theme.accent,place.current ? 0.55 : drag.containsMouse ? 0.32 : 0.10) }
+                    Rectangle { x:0;y:16;width:2;height:parent.height-32;color:Theme.accent;opacity:place.current ? 0.65 : 0 }
                     onXChanged:routes.requestPaint(); onYChanged:routes.requestPaint()
                     MouseArea {
                         id:drag; anchors.fill:parent; hoverEnabled:true; cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -93,9 +103,10 @@ Scope {
             x:56; y:map.height-124; spacing:32
             Repeater {
                 model:[{title:"+ Create a place",run:()=>atlas.shell.createMission()},{title:"Connections & controls ↗",run:()=>atlas.shell.openControls()},{title:"Change your world ↗",run:()=>atlas.shell.openPicker()}]
-                Text { required property var modelData; text:modelData.title; color:Theme.accent; font.family:Theme.ui; font.pixelSize:13; MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor; onClicked:parent.modelData.run() } }
+                DetailLink { required property var modelData; text:modelData.title; baseColor:Theme.accent; font.family:Theme.ui; font.pixelSize:13; onClicked:modelData.run() }
             }
         }
         Text { anchors.right:parent.right; anchors.bottom:parent.bottom; anchors.margins:32; text:Missions.list.length+" PLACES  /  "+Brain.jobs.length+" AGENTS WORKING"; color:Theme.dim; font.family:Theme.mono; font.pixelSize:10 }
+        AgentPresence { anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.rightMargin:32;anchors.bottomMargin:56;shell:atlas.shell;maximumWidth:300 }
     }
 }

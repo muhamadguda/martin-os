@@ -137,3 +137,29 @@ def stats(days: int = 7) -> dict:
     ms.sort()
     return {"decisions": n, "by": by, "tokens_saved_est": saved, "p50_ms": ms[len(ms) // 2] if ms else None,
             "sidecar": SOCK.exists()}
+
+
+def choose_command(text, candidates, min_conf=.95):
+    """Laya chooses only a supplied installed command ID, or abstains."""
+    if not available() or not candidates:
+        return None
+    criteria = {r['id']: 'Perform ' + r['sub'] + ' / ' + r['title'] for r in candidates}
+    criteria['none'] = 'Unrelated, a question, negated, compound, or needs parameters not given by these commands'
+    request = {'text': text[:1500], 'command_candidates': criteria}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(.8)
+            client.connect(str(SOCK))
+            client.sendall((json.dumps(request) + '\n').encode())
+            stream = client.makefile('r')
+            reply = json.loads(stream.readline(65536))
+        answer = reply.get('answers', {}).get('desktop_command', {})
+        choice = answer.get('choice')
+        scores = answer.get('probabilities') or {}
+        confidence = float(scores.get(choice, 0))
+        if reply.get('ok') and choice in criteria and choice != 'none' and confidence >= min_conf:
+            record('desktop-command', action=choice, conf=round(confidence, 3), text_len=len(text.split()), saved_tokens=TOKENS_PER_QUICK_CALL)
+            return choice
+    except (OSError, ValueError, TypeError):
+        pass
+    return None

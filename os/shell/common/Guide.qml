@@ -24,8 +24,10 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
             color: "transparent"
             Rectangle { anchors.fill: parent; color: Theme.a(Theme.bg,0.88) }
+            SurfaceDetail { anchors.fill:card;radius:card.radius }
             Rectangle {
                 id: card
+                SurfaceDetail { anchors.fill:parent;radius:card.radius;raised:false }
                 anchors.centerIn: parent
                 width: Math.min(650,parent.width-48); height: Math.min(content.implicitHeight+footer.height+84,parent.height-48)
                 radius: Theme.upper ? 2 : 24; color: Theme.surface
@@ -43,7 +45,7 @@ Scope {
                         Text { width: parent.width; text: "No commands to learn. Start with a click."; color: Theme.soft; font.family: Theme.ui; font.pixelSize: 15; wrapMode: Text.WordWrap }
                         Repeater {
                             model: [
-                                ["1  Click the orb", "Ask Martin, name an app, or click one of the visible directions. The orb is always near an edge of your screen."],
+                                ["1  Chat or speak to Martin", "Click the orb to type, open an app, or choose a direction. Right-click or double-click the orb to speak. Middle-click stops Martin. The same gestures work in every realm."],
                                 ["2  Keep your world connected", "Connections & controls has Wi-Fi, Bluetooth, networks, sound, brightness, and battery. Every realm has the same controls."],
                                 ["3  Keep work in a mission", "Missions are workspaces for a goal. Name one, open its apps, and click another mission to switch."],
                                 ["4  Return to your work", "Your open apps appear near a screen edge. Click an icon to return, or click the label to see live window previews. Click a preview to focus or restore it. Drag a preview onto a mission to move it. Choose Tiles or Free windows here; free windows have a draggable title bar and corner resize grip."],

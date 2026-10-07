@@ -21,8 +21,10 @@ Scope {
             WlrLayershell.keyboardFocus:WlrKeyboardFocus.Exclusive; color:"transparent"
             Rectangle { anchors.fill:parent; color:Theme.a(Theme.bg,0.86) }
             MouseArea { anchors.fill:parent; onClicked:controls.open=false }
+            SurfaceDetail { anchors.fill:room;radius:room.radius }
             Rectangle {
                 id:room
+                SurfaceDetail { anchors.fill:parent;radius:room.radius;raised:false }
                 anchors.centerIn:parent; width:Math.min(900,parent.width-48); height:Math.min(700,parent.height-48)
                 radius:Theme.upper ? 2 : Theme.id==="tide" ? 36 : 24; color:Theme.surface
                 border.width:1; border.color:Theme.a(Theme.accent,0.3)

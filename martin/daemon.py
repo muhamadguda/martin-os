@@ -2158,6 +2158,7 @@ class Martin:
                 text = self._pending_choice
             local = None if (switched or shown) else (
                 self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text)
+                or self.desktop_command_intent(text, source)
                 or (decided_intent(text) if self.cfg.get("decision", True) else None)
                 or self.command_intent(text, source))
             label = None if (switched or local or shown) else fast_path(text)
@@ -2367,6 +2368,24 @@ class Martin:
         ev.wait(120)
         ok = self.chat_confirms.pop(cid, {}).get("ok", False)
         return bool(ok and ev.is_set())
+
+    def desktop_command_intent(self, text: str, source: str = "") -> str | None:
+        """The same installed catalog as the OS search, before any LLM call."""
+        if not self.cfg.get("command_match", True):
+            return None
+        from martin import command_catalog as catalog
+        row = catalog.match(text, classify=self.cfg.get("decision", True))
+        if not row:
+            return None
+        if not catalog.available(row):
+            return f"{row['title']} isn't available on this computer right now."
+        from martin.gate import classify_shell
+        risky = classify_shell(row['action'])
+        if row['id'].startswith(('system.', 'remove.', 'update.', 'install.')) and row['id'] != 'system.lock':
+            risky = risky or row['title']
+        if risky and not self.confirm(f"Run {row['sub']} / {row['title']}?"):
+            return "Cancelled."
+        return (f"Opening {row['title']}." if catalog.run(row) else f"Couldn't open {row['title']}.")
 
     def command_intent(self, text: str, source: str = "") -> str | None:
         """"how's the battery?", "what's eating the CPU", "am I online": a free local command answers it, no model

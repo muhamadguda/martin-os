@@ -497,7 +497,8 @@ Scope {
                 visible: sky.mode === "controls"
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 34
                 spacing: 12; opacity: win.t
-                Row {
+                Flow {
+                    width:Math.min(win.width-80,1040)
                     anchors.horizontalCenter: parent.horizontalCenter; spacing: 22; visible: !sky.confirm
                     Link { text: "Lock"; onClicked: sky.shell.lock() }
                     Link { text: "Sleep"; onClicked: sky.confirm = "sleep" }
@@ -505,6 +506,8 @@ Scope {
                     Link { text: "Restart"; onClicked: sky.confirm = "reboot" }
                     Link { text: "Shut down"; onClicked: sky.confirm = "poweroff" }
                     Text { text: "·"; color: Theme.faint; font.pixelSize: 13 }
+                    Link { text: "Clipboard"; onClicked: sky.shell.openDeskTools("clipboard") }
+                    Link { text: "Screenshot"; onClicked: sky.shell.openDeskTools("capture") }
                     Link { text: "Change realm"; onClicked: sky.shell.openPicker() }
                     Link { text: "Getting started"; onClicked: sky.shell.openGuide() }
                 }
@@ -567,14 +570,7 @@ Scope {
         }
     }
 
-    component Link: Text {
-        id: link
-        signal clicked()
-        font.family: Theme.ui; font.pixelSize: 13
-        color: area.containsMouse ? Theme.ink : Theme.accent
-        MouseArea { id: area; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: link.clicked() }
-        Accessible.role: Accessible.Button; Accessible.name: text
-    }
+    component Link: DetailLink {}
     component Field: Item {
         id: field
         property string hint

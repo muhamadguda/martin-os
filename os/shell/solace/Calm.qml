@@ -54,6 +54,7 @@ Scope {
                 color: Theme.dim
                 MouseArea { anchors.fill: parent; onClicked: calm.shell.openMissions() }
             }
+            Rectangle { width:42;height:1;color:Theme.a(Theme.accent,0.45) }
             Text {
                 text: Now.now.getHours() + ":" + Now.pad(Now.now.getMinutes())
                 font.family: Theme.display; font.pixelSize: 128; font.weight: Font.Light
@@ -86,6 +87,7 @@ Scope {
                     color: calm.interruptions > calm.budget ? Theme.neg : Theme.dim
                 }
             }
+            AgentPresence { shell:calm.shell;quiet:true;maximumWidth:Math.min(520,desk.width) }
         }
     }
 
@@ -100,7 +102,8 @@ Scope {
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "martin-corner"
-        OrbSeat { id: seat; anchors.centerIn: parent; size: 38; onActivated:calm.shell.openIntent(); onTalk: Brain.listen() }
+        OrbSeat { id: seat; originX:16;originY:corner.screen.height-corner.height-16;x:5;anchors.verticalCenter:parent.verticalCenter; size: 38; onActivated:calm.shell.openIntent(); onTalk: { calm.shell.dismiss(); Brain.listen() } }
+
         Timer {
             interval: 3000; running: true; repeat: true; triggeredOnStart: true
             onTriggered: Brain.link.reportAnchor({ kind: "panel", x: 16 + 5, y: corner.screen.height - 16 - 48 + 5, w: 38,
@@ -126,7 +129,8 @@ Scope {
             anchors.bottom: parent.bottom
             width: Math.min(parent.width, words.implicitWidth + 80); height: words.paintedHeight + 64
             RectangularShadow { anchors.fill: parent; radius: 22; blur: 40; offset.y: 12; spread: -6; color: Qt.rgba(0.35, 0.22, 0.14, 0.28) }
-            Rectangle { anchors.fill: parent; radius: 22; color: "#fffaf3"; border.width: 1; border.color: Qt.rgba(0.23, 0.16, 0.12, 0.08) }
+            Rectangle { anchors.fill: parent; radius: 22; color: Theme.surface; border.width: 1; border.color: Theme.a(Theme.line,0.12) }
+            Rectangle { x:20;y:20;width:2;height:parent.height-40;color:Theme.a(Theme.accent,0.3) }
             Text {
                 x: 40; y: 16
                 text: Brain.state === "listening" ? "You" : Brain.name

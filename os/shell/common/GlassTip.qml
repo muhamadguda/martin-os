@@ -6,7 +6,7 @@ Rectangle {
     property bool shown: false
     width: tt.implicitWidth + 18; height: 24; radius: 12
     color: Theme.a(Theme.surface, 0.96)
-    border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
+    border.width: 1; border.color: Theme.a(Theme.line,0.16)
     opacity: shown ? 1 : 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }

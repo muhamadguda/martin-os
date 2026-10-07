@@ -12,6 +12,7 @@ Scope {
     property bool open: false
     property string page: "home"
     property string confirm: ""
+    property var catalogRow:null
     function toggle() { page="home"; confirm=""; open=!open }
     function launch(id) { const app=Apps.all.find(e => e.id===id || e.id===id+".desktop"); if (app) Apps.launch(app) }
     LazyLoader {
@@ -25,8 +26,10 @@ Scope {
             color: "transparent"
             Rectangle { anchors.fill: parent; color: Theme.a(Theme.bg,0.80) }
             MouseArea { anchors.fill: parent; onClicked: ex.open=false }
+            SurfaceDetail { anchors.fill:panel; radius:panel.radius }
             Rectangle {
                 id: panel
+                SurfaceDetail { anchors.fill:parent; radius:panel.radius; raised:false }
                 anchors.centerIn: parent
                 width: Math.min(760,parent.width-48); height: Math.min(650,parent.height-48)
                 radius: Theme.upper ? 2 : 28; color: Theme.surface; border.width: 1; border.color: Theme.a(Theme.line,0.25)
@@ -64,6 +67,8 @@ Scope {
                         Flow {
                             width: parent.width; spacing: 10
                             ActionButton { text: "Files"; onClicked: { ex.launch("org.kde.dolphin"); ex.open=false } }
+                            ActionButton { text: "Clipboard"; onClicked: ex.shell.openDeskTools("clipboard") }
+                            ActionButton { text: "Screenshot"; onClicked: ex.shell.openDeskTools("capture") }
                             ActionButton { text: "Connections"; onClicked:ex.shell.openControls() }
                             ActionButton { text: "Lock screen"; onClicked: { ex.open=false; ex.shell.lock() } }
                             ActionButton { text: "Preview entry"; onClicked: { ex.open=false; ex.shell.previewSplash() } }
@@ -75,7 +80,7 @@ Scope {
                             ActionButton { text: "Restart"; onClicked: ex.confirm="reboot" }
                             ActionButton { text: "Shut down"; onClicked: ex.confirm="poweroff" }
                         }
-                        Text { visible: ex.confirm!==""; width: parent.width; text: ex.confirm==="sleep" ? "Lock and put your computer to sleep?" : "Save your work before continuing. Open apps will close."; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: 14; color: Theme.neu }
+                        Text { visible: ex.confirm!==""; width: parent.width; text: ex.confirm==="catalog" ? "Run " + ex.catalogRow.sub + " / " + ex.catalogRow.title + "?" : ex.confirm==="sleep" ? "Lock and put your computer to sleep?" : "Save your work before continuing. Open apps will close."; wrapMode: Text.WordWrap; font.family: Theme.ui; font.pixelSize: 14; color: Theme.neu }
                         Row {
                             visible: ex.confirm!==""; spacing: 10
                             ActionButton { text: "Cancel"; onClicked: ex.confirm="" }
@@ -83,7 +88,8 @@ Scope {
                                 text: "Continue"; primary: true
                                 onClicked: {
                                     const action=ex.confirm; ex.open=false; ex.confirm=""
-                                    if (action==="logout") Quickshell.execDetached(["hyprctl","dispatch","exit"])
+                                    if (action==="catalog") ex.shell.executeCatalog(ex.catalogRow.id)
+                                    else if (action==="logout") Quickshell.execDetached(["hyprctl","dispatch","exit"])
                                     else if (action==="sleep") ex.shell.sleep()
                                     else Quickshell.execDetached(["systemctl",action])
                                 }

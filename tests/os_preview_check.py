@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import struct
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,9 @@ parser.add_argument('--window-interactions',action='store_true',help='Click and 
 parser.add_argument('--orb-interactions',action='store_true',help='Click both Observatory orbs and verify their final centre matches')
 parser.add_argument('--keyboard-interactions',action='store_true',help='Verify cycle actions, arrows, Enter, and Escape with real app windows')
 parser.add_argument('--navigation-interactions',action='store_true',help='Use previews to switch, minimize, restore, and drag real apps between missions')
+parser.add_argument('--desk-tools',action='store_true',help='Verify clipboard recopy/clear/secret filtering and real screenshot capture')
+parser.add_argument('--premium',action='store_true',help='Capture all realm states and check wallpaper coverage on named workspaces')
+parser.add_argument('--voice-interactions',action='store_true',help='Verify orb right-click, double-click, middle-click, and universal catalog search in every realm')
 parser.add_argument('--stop', action='store_true', help='Stop only the isolated test compositor')
 parser.add_argument('--output', type=Path, default=ROOT / 'os/previews')
 args = parser.parse_args()
@@ -67,8 +71,103 @@ def pointer(verb,x,y):
     monitor=json.loads(run(['hyprctl','monitors','-j']))[0]
     run(['/tmp/martin-qa-pointer',verb,str(round(x)),str(round(y)),str(monitor['width']),str(monitor['height'])])
     time.sleep(0.3)
-if args.window_interactions or args.navigation_interactions or args.orb_interactions or args.interactions:
+if args.premium:
+    run(['hyprctl','dispatch','workspace','name:Wallpaper edge check'])
+    time.sleep(1.2)
+    for name in args.realms:
+        realm(name)
+        geometry=json.loads(ipc('wallpaperForm'))
+        assert geometry['workspace']<0,geometry
+        assert geometry['x']<=0 and geometry['x']+geometry['imageWidth']>=geometry['screenWidth'],(name,geometry)
+        ipc('previewIdle');capture(name+'-desktop')
+        ipc('previewWorking');capture(name+'-working')
+        ipc('previewWaiting');capture(name+'-waiting')
+        ipc('previewIdle')
+        for surface in ['intent','controls','clipboard','capture']:
+            ipc(surface);capture(name+'-'+surface);run(['wtype','-k','Escape'])
+        print('PASS premium',name,'idle, working, decision, intent, controls, tools and wallpaper edge coverage',flush=True)
+    raise SystemExit(0)
+if args.window_interactions or args.navigation_interactions or args.orb_interactions or args.interactions or args.desk_tools or args.voice_interactions:
     subprocess.run(['cc',str(ROOT/'tests/wayland_pointer.c'),'-o','/tmp/martin-qa-pointer','-lwayland-client'],check=True)
+if args.voice_interactions:
+    for name in args.realms:
+        realm(name);ipc('previewIdle');time.sleep(.4)
+        state=json.loads(ipc('voiceForm'));point=state['orb']
+        if name in ['atlas','tide','observatory']:
+            layers=json.loads(run(['hyprctl','layers','-j']))
+            row=next(layer for monitor in layers.values() for level in monitor['levels'].values() for layer in level if layer['namespace']=='martin-realm-seat')
+            point={'x':row['x']+point['localX'],'y':row['y']+point['localY']}
+        for gesture in ['right','double']:
+            pointer(gesture,point['x'],point['y']);time.sleep(.7)
+            after=json.loads(ipc('voiceForm'))
+            assert after['requests']==state['requests']+1,(name,gesture,state,after)
+            state=after
+        pointer('middle',point['x'],point['y'])
+        assert json.loads(ipc('voiceForm'))['stops']==state['stops']+1,(name,'middle stop')
+        pointer('click',point['x'],point['y']);time.sleep(.8)
+        run(['wtype','logout']);capture(name+'-logout-search')
+        assert 'Logout' in ipc('commandForm'),(name,'catalog missing')
+        run(['wtype','-k','Return']);time.sleep(.5)
+        assert json.loads(ipc('confirmationForm'))['confirm']=='logout',(name,'logout did not request confirmation')
+        run(['wtype','-k','Escape'])
+        print('PASS',name,'orb voice / double / stop / search and logout catalog',flush=True)
+    raise SystemExit(0)
+if args.desk_tools:
+    realm('observatory')
+    def form(): return json.loads(ipc('toolsForm'))
+    def wait_for(predicate):
+        for _ in range(50):
+            state=form()
+            if predicate(state): return state
+            time.sleep(0.1)
+        raise AssertionError(state)
+    def copy_text(value):
+        subprocess.run(['wl-copy','--type','text/plain'],input=value,text=True,env=env,check=True,timeout=5)
+    ipc('clipboard');time.sleep(0.5)
+    initial=form()
+    if initial['entries']:pointer('click',initial['clear']['x'],initial['clear']['y'])
+    copy_text('A note from the Observatory')
+    wait_for(lambda f: any(e['text']=='A note from the Observatory' for e in f['entries']))
+    copy_text('Another useful note')
+    wait_for(lambda f: len(f['entries'])==2)
+    copy_text('sk-'+'private-test-token'*3)
+    time.sleep(0.7)
+    assert len(form()['entries'])==2,'Secret must not enter clipboard history'
+    f=form();pointer('click',f['first']['x'],f['first']['y'])
+    assert run(['wl-paste','-n'])=='Another useful note','Click must recopy selected text'
+    pointer('click',f['clear']['x'],f['clear']['y'])
+    assert not form()['entries'],'Clear history must remove entries'
+    capture('observatory-clipboard')
+    ipc('capture');time.sleep(0.5)
+    f=form();pointer('click',f['fullscreen']['x'],f['fullscreen']['y'])
+    f=wait_for(lambda f: bool(f['path']) and f['open'] and not f['busy'])
+    path=Path(f['path'])
+    assert path.is_relative_to(home),'Capture must stay inside isolated HOME'
+    assert path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'),'Capture must save a real PNG'
+    assert f['message'],'Capture must show saved confirmation'
+    capture('observatory-capture')
+    # Exercise the region selector with real pointer movement.
+    f=form();pointer('click',f['region']['x'],f['region']['y']);time.sleep(1.5)
+    monitor=json.loads(run(['hyprctl','monitors','-j']))[0]
+    run(['/tmp/martin-qa-pointer','drag','100','100',str(monitor['width']),str(monitor['height']),'400','300'])
+    capture('region-selection')
+    second=wait_for(lambda f: f['path']!=str(path) and bool(f['path']) and not f['busy'])
+    assert Path(second['path']).read_bytes().startswith(b'\x89PNG'),'Region must save a PNG'
+    width,height=struct.unpack('>II',Path(second['path']).read_bytes()[16:24])
+    # slurp includes the final pointer pixel on some compositor versions.
+    assert width in (300,301) and height in (200,201),(width,height)
+    f=form();pointer('click',f['region']['x'],f['region']['y']);time.sleep(0.7)
+    run(['wtype','-k','Escape']);time.sleep(0.5)
+    assert form()['path']==second['path'],'Cancel must keep previous screenshot'
+    # Check every theme can render the tools, without changing the real desktop.
+    for name in args.realms:
+        realm(name);ipc('clipboard');time.sleep(0.2);assert form()['open'],name
+    copy_text('History should clear when locked')
+    wait_for(lambda f: bool(f['entries']))
+    ipc('lock');time.sleep(0.7)
+    assert not form()['entries'] and not form()['open'],'Lock must clear and hide history'
+    print('PASS desk tools: recopy, clear, secret filtering, fullscreen/region PNG, cancellation, seven themes, lock clears history',flush=True)
+    raise SystemExit(0)
 def mission_check(name):
     realm(name)
     ipc('create');time.sleep(1)
