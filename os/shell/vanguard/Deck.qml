@@ -139,7 +139,7 @@ Scope {
         WlrLayershell.keyboardFocus: active ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         mask: Region { item: bar; Region { item: results } }
         property bool active: false
-        function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = ""; prompt.forceActiveFocus(); sel = 0 } }
+        function focusPrompt() { active = !active; deck.shell.sound(active ? "open" : "close"); if (active) { prompt.text = IntentDraft.text; im.text=prompt.text; prompt.forceActiveFocus(); prompt.cursorPosition=prompt.text.length; sel = 0 } }
         property int sel: 0
         Connections { target:im; function onDismissRequested(){cmdBar.active=false} }
         IntentModel { id: im; shell: deck.shell; presenting:cmdBar.active }

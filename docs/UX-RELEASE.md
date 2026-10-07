@@ -11,7 +11,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 2 | Visible agent work, decision, completion, stop and supported undo | Complete: controls and file recovery verified in all 7 realms |
 | 3 | Search action semantics and inline outcomes | Complete: outcomes and state acknowledgements verified in all 7 realms |
 | 4 | Orb gesture discovery | Complete: hover discovery and actual gestures verified in all 7 realms |
-| 5 | Transitions, navigation, input retention and offline recovery | Pending |
+| 5 | Transitions, navigation, input retention and offline recovery | Complete: drafts and recovery verified in all 7 realms at both sizes |
 | 6 | Voice states and editable transcript | Pending |
 | 7 | Search ranking, aliases and deduplication | Pending |
 | 8 | Search categories | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–4 are complete. Next: input continuity and recovery (item 5).
+Items 1–5 are complete. Next: voice states and editable transcript (item 6).
 
 ## Agent activity (item 2)
 
@@ -105,3 +105,17 @@ Actual hover appearance/dismissal, right-click, double-click, middle-click, sear
 logout confirmation pass in all seven realms. Solace and Vanguard hint screenshots were
 visually inspected at 1280×720.
 Implementation uses the documented [Quickshell popup anchoring](https://quickshell.org/docs/v0.2.1/types/Quickshell/PopupAnchor/).
+
+## Continuity and recovery (item 5)
+
+Unsent search drafts survive Escape and changes of realm in a session-only shared model.
+The draft is not written to disk. Reconnecting updates the inline message with an explicit
+retry action and never replays the request automatically. A submitted thought clears only
+after the explicit action. An older command/mode result cannot dismiss newer input typed
+while it was starting. Existing native opening transitions remain, with the picker exit
+also refined in 8dc97e6.
+
+`tests/os_intent_continuity_check.py` exercises actual typing, Escape, cross-realm switching,
+offline failure, a real disposable WebSocket reconnect, exactly one explicit retry, sent
+draft clearing and delayed mode acknowledgement while typing a new thought. All seven
+realms pass at 1280×720 and 1536×864. The mission/navigation unit checks also pass.

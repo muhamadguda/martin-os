@@ -4,13 +4,14 @@ import QtQuick
 import Quickshell.Widgets
 import ".."
 import "../common"
+import "../services"
 
 Item {
     id: cmd
     property var shell
     property int rail: 58
     property bool open: false
-    function toggle() { open = !open; shell.sound(open ? "open" : "close"); if (open) { input.text = ""; input.forceActiveFocus(); sel = 0 } }
+    function toggle() { open = !open; shell.sound(open ? "open" : "close"); if (open) { input.text = IntentDraft.text; im.text=input.text; input.forceActiveFocus(); input.cursorPosition=input.text.length; sel = 0 } }
     property int sel: 0
     visible: opacity > 0.01
     opacity: open ? 1 : 0

@@ -30,7 +30,7 @@ Scope {
             color: "transparent"
             property real t: 0
             property int sel: 0
-            Component.onCompleted: { tIn.start(); input.forceActiveFocus() }
+            Component.onCompleted: { tIn.start(); input.text=IntentDraft.text; im.text=input.text; input.forceActiveFocus(); input.cursorPosition=input.text.length }
             NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutCubic }
             Rectangle { anchors.fill: parent; color: Qt.rgba(0.95, 0.91, 0.86, 0.72); opacity: win.t }
             MouseArea { anchors.fill: parent; onClicked: lt.open = false }

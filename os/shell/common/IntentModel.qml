@@ -14,21 +14,29 @@ Item {
     property string text: ""
     property string message: ""
     property bool failed: false
+    property bool offlineRequest: false
     property string pendingRequest: ""
+    property string pendingText: ""
     signal dismissRequested()
     property var pendingApp: null
     property string pendingMode: ""
     readonly property bool busy: !!pendingRequest || !!pendingMode
-    onTextChanged: if (!busy) { message = ""; failed = false; closeAfter.stop() }
+    onTextChanged: {
+        if (presenting) IntentDraft.text = text
+        if (!busy) { message = ""; failed = false; offlineRequest=false; closeAfter.stop() }
+    }
     Connections {
         target: Commands
         function onCompleted(request, result) {
             if (request !== im.pendingRequest) return
+            const sameInput = im.text === im.pendingText
             im.pendingRequest = ""
             im.message = result.text || "No result was received."
             im.failed = !result.ok
-            if (result.ok && im.pendingApp) { Apps.recordUse(im.pendingApp); im.pendingApp=null; im.text=""; im.dismissRequested() }
-            else if (result.ok) closeAfter.restart()
+            if (result.ok && im.pendingApp) {
+                Apps.recordUse(im.pendingApp)
+                if (sameInput && im.presenting) { im.text=""; im.dismissRequested() }
+            } else if (result.ok && sameInput && im.presenting) closeAfter.restart()
             im.pendingApp = null
         }
     }
@@ -38,11 +46,13 @@ Item {
         target:Brain
         function onModeChanged() {
             if (im.pendingMode && Brain.mode === im.pendingMode) {
-                im.pendingMode="";modeDeadline.stop();im.message="Listening mode updated.";closeAfter.restart()
+                im.pendingMode="";modeDeadline.stop();im.message="Listening mode updated."
+                if (im.presenting && im.text === im.pendingText) closeAfter.restart()
             }
         }
         function onOnlineChanged() {
             if (!Brain.online && im.pendingMode) { im.pendingMode="";modeDeadline.stop();im.failed=true;im.message="Disconnected before the mode change was confirmed." }
+            if (Brain.online && im.offlineRequest) im.message="Martin is back. Press Enter to send this request."
         }
     }
     function effect(item) {
@@ -99,7 +109,8 @@ Item {
     function run(it) {
         if (!it) return false
         if (busy) { message = "This action is still starting."; return false }
-        failed = false; message = ""; closeAfter.stop()
+        failed = false; offlineRequest=false; message = ""; closeAfter.stop()
+        pendingText = text
         if (it.kind === "app") {
             shell.sound("launch")
             if (Quickshell.env("MARTIN_OS_TEST") === "1") { Apps.launch(it.entry); text = ""; return true }
@@ -109,7 +120,7 @@ Item {
             pendingApp = it.entry; message = "Launching " + it.title + "…"; return false
         }
         if (it.kind === "ask") {
-            if (!Brain.online) { failed=true;message="Martin is reconnecting. This request has not been sent.";return false }
+            if (!Brain.online) { failed=true;offlineRequest=true;message="Martin is reconnecting. This request has not been sent.";return false }
             shell.sound("ask"); Brain.ask(it.title)
         } else if (it.kind === "mission") { shell.sound("focus"); Missions.go(it.ws) }
         else if (it.kind === "begin") {

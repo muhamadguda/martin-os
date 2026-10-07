@@ -38,7 +38,7 @@ PanelWindow {
     readonly property int gap: 16
     readonly property int restH: 54
     property bool intent: false
-    function openIntent() { if (!intent) { intent = true; win.shell.sound("open"); field.text = ""; field.forceActiveFocus() } }
+    function openIntent() { if (!intent) { intent = true; win.shell.sound("open"); field.text = IntentDraft.text; sharedIntent.text=field.text; field.forceActiveFocus(); field.cursorPosition=field.text.length } }
     function closeIntent() { if (intent) { intent = false; win.shell.sound("close") } }
     readonly property bool live: Brain.live && !intent
     readonly property string mode: intent ? "intent" : live ? "live" : "rest"
@@ -179,7 +179,7 @@ PanelWindow {
                 color: Theme.ink
                 selectionColor: Theme.a(Theme.select, 0.5)
                 clip: true
-                onTextChanged: { results.currentIndex = 0; win.shell.sound("type") }
+                onTextChanged: { sharedIntent.text=text; results.currentIndex = 0; win.shell.sound("type") }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !field.text
@@ -274,7 +274,6 @@ PanelWindow {
     Connections { target:sharedIntent; function onDismissRequested(){win.closeIntent()} }
     readonly property var commands:sharedIntent.commands
     readonly property var items: sharedIntent.items
-    Binding { target:sharedIntent;property:"text";value:win.q }
     function run(i) {
         const it = items[i]
         if (!it) return

@@ -28,7 +28,7 @@ Scope {
             readonly property bool tide:Theme.id==="tide"
             property int selected:0
             property real reveal:0
-            Component.onCompleted: { reveal=1;input.forceActiveFocus() }
+            Component.onCompleted: { reveal=1;input.text=IntentDraft.text;intent.text=input.text;input.forceActiveFocus();input.cursorPosition=input.text.length }
             Behavior on reveal { NumberAnimation { duration:Theme.slow; easing.type:Easing.OutCubic } }
             Rectangle { anchors.fill:parent; color:Theme.a(Theme.bg,window.atlas ? 0.45 : window.tide ? 0.94 : 0.90); opacity:window.reveal }
             MouseArea { anchors.fill:parent; onClicked:portal.open=false }
