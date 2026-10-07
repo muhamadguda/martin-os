@@ -9,7 +9,7 @@ MouseArea {
     property int size: 44
     property real originX:0
     property real originY:0
-    Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered: {const p=seat.mapToItem(null,seat.width/2,seat.height/2);Brain.testOrb={x:seat.originX+p.x,y:seat.originY+p.y,localX:p.x,localY:p.y}} }
+    Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered: {const p=seat.mapToItem(null,seat.width/2,seat.height/2);Brain.testOrb={x:seat.originX+p.x,y:seat.originY+p.y,localX:p.x,localY:p.y,hint:orbHint.shown}} }
     signal activated()
     signal talk()
     signal stopped()
@@ -20,6 +20,7 @@ MouseArea {
     Accessible.role: Accessible.Button
     Accessible.name: "Martin: click to search; right-click or double-click to speak; middle-click to stop"
     Accessible.onPressAction: activated()
+    OrbHint { id: orbHint; target: seat }
     Keys.onReturnPressed:activated()
     Keys.onSpacePressed:activated()
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton

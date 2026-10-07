@@ -10,7 +10,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 1 | Native realm sheets: Atlas, Tide, Vanguard, Monolith, Solace, Halo; Observatory completeness | Complete: all 7 flows at 1536×864 and 1280×720 |
 | 2 | Visible agent work, decision, completion, stop and supported undo | Complete: controls and file recovery verified in all 7 realms |
 | 3 | Search action semantics and inline outcomes | Complete: outcomes and state acknowledgements verified in all 7 realms |
-| 4 | Orb gesture discovery | Pending |
+| 4 | Orb gesture discovery | Complete: hover discovery and actual gestures verified in all 7 realms |
 | 5 | Transitions, navigation, input retention and offline recovery | Pending |
 | 6 | Voice states and editable transcript | Pending |
 | 7 | Search ranking, aliases and deduplication | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–3 are complete. Next: orb gesture discovery (item 4).
+Items 1–4 are complete. Next: input continuity and recovery (item 5).
 
 ## Agent activity (item 2)
 
@@ -92,3 +92,16 @@ Catalog unit checks and `tests/os_intent_outcomes_check.py` pass, including actu
 command execution and daemon acknowledgements in all seven realms at both 1280×720 and
 1536×864. Failure screenshots were inspected. The completed-result handoff also passes the
 seven-realm activity check on a fresh isolated desktop.
+
+## Orb discovery (item 4)
+
+A passive 650 ms dwell hint shows the three mouse gestures and the global search shortcut.
+It follows each realm's typography, color and geometry, flips/slides into the available
+screen area, dismisses on departure or press, and never intercepts pointer input. Both the
+seat orb and Observatory's large orb use it. The large orb now has the complete accessible
+gesture name. No microphone button is added.
+
+Actual hover appearance/dismissal, right-click, double-click, middle-click, search and
+logout confirmation pass in all seven realms. Solace and Vanguard hint screenshots were
+visually inspected at 1280×720.
+Implementation uses the documented [Quickshell popup anchoring](https://quickshell.org/docs/v0.2.1/types/Quickshell/PopupAnchor/).

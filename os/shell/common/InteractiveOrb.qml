@@ -17,7 +17,8 @@ MouseArea {
     onDoubleClicked:event=> { if(event.button===Qt.LeftButton) { clickDelay.stop(); speak() } }
     Keys.onPressed:event=> { if(event.key===Qt.Key_V) { speak(); event.accepted=true } else if(event.key===Qt.Key_Escape) { Brain.cancel(); event.accepted=true } }
     Accessible.role:Accessible.Button
-    Accessible.name:"Martin: ask, open apps, or arrange your space"
+    Accessible.name:"Martin: click to search; right-click or double-click to speak; middle-click to stop"
+    OrbHint { target: presence }
     Accessible.onPressAction:activate()
     Keys.onReturnPressed:activate()
     Keys.onSpacePressed:activate()

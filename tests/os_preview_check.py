@@ -177,6 +177,12 @@ if args.voice_interactions:
             layers=json.loads(run(['hyprctl','layers','-j']))
             row=next(layer for monitor in layers.values() for level in monitor['levels'].values() for layer in level if layer['namespace']=='martin-realm-seat')
             point={'x':row['x']+point['localX'],'y':row['y']+point['localY']}
+        pointer('move',point['x'],point['y']);time.sleep(.85)
+        assert json.loads(ipc('voiceForm'))['orb']['hint'],(name,'gesture hint did not appear')
+        capture(name+'-orb-hint')
+        pointer('move',1,1);time.sleep(.25)
+        assert not json.loads(ipc('voiceForm'))['orb']['hint'],(name,'gesture hint did not dismiss')
+        pointer('move',point['x'],point['y']);time.sleep(.85)
         for gesture in ['right','double']:
             pointer(gesture,point['x'],point['y']);time.sleep(.7)
             after=json.loads(ipc('voiceForm'))
