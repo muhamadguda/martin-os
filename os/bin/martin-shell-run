@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Recover the realm shell if Qt's socket notifier enters its observed failure state."""
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+
+def supervise(command, output=sys.stdout):
+    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, encoding="utf-8", errors="replace", bufsize=1)
+    previous = {}
+
+    def stop(signum, _frame):
+        child.terminate()
+
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        previous[signum] = signal.signal(signum, stop)
+    broken = False
+    try:
+        for line in child.stdout:
+            output.write(line)
+            output.flush()
+            # This was the live failure: an invalid descriptor produced millions
+            # of warnings, exhausted runtime storage and made the UI unresponsive.
+            if "QSocketNotifier: Invalid socket" in line:
+                broken = True
+                output.write("MARTIN: recovering realm shell after invalid socket notifier\n")
+                output.flush()
+                child.terminate()
+                break
+        try:
+            result = child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            result = child.wait()
+        return 1 if broken else (result if result >= 0 else 128 - result)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+if __name__ == "__main__":
+    config = Path(__file__).resolve().parents[1] / "shell"
+    sys.exit(supervise(["/usr/bin/quickshell", "-p", str(config)]))

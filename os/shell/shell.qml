@@ -162,6 +162,7 @@ ShellRoot {
         function missionForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.realmSheet ? sh.realmSheet.testGeometry : missions.testGeometry) : "{}" }
         function now(): void { sh.openNow() }
         function picker(): void { sh.openPicker() }
+        function pickerForm(): string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(picker.previewState()) : "" }
         function lock(): void { sh.lock() }
         function explore(): void { sh.openExplore() }
         function apps():void { sh.openApps() }
@@ -180,7 +181,7 @@ ShellRoot {
         function controls(): void { sh.openControls() }
         function splash(): void { sh.previewSplash() }
         function locked(): bool { return locker.locked }
-        function status(): string { return JSON.stringify({ locked: locker.locked, secure: locker.secure, realm: Theme.id, brainOnline: Brain.online }) }
+        function status(): string { return JSON.stringify({ locked: locker.locked, secure: locker.secure, realm: Theme.id, pickerOpen: picker.open, brainOnline: Brain.online }) }
         function wallpaperForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.wallpaperTestGeometry) : "{}" }
         function confirmationForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify({confirm:sh.realmSheet ? sh.realmSheet.confirm : explore.confirm}) : "{}" }
         function commandForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Commands.search("logout")) : "[]" }

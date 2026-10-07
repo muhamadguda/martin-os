@@ -5,7 +5,13 @@ After=graphical-session.target
 ConditionEnvironment=MARTIN_OS_SESSION=1
 
 [Service]
-ExecStart=/usr/bin/quickshell -p %h/src/martin/os/shell
+ExecStart=%h/src/martin/os/bin/martin-shell-run
 Restart=on-failure
 RestartSec=2
+# Bound shell memory while upstream Qt/Quickshell reload issues are investigated.
+# File-size limits are unsuitable: they also cap GPU memory-backed files.
+MemoryHigh=768M
+MemoryMax=1G
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=100
 

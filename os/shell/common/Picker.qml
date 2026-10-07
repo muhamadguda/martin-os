@@ -1,6 +1,6 @@
 // The picker (Super+T): choose how you live with MARTIN. Seven realms as posters, each in
-// its own type and light. Hovering one turns the whole screen into it (its wallpaper, its
-// sound); Enter or a click moves the OS there, live (shell, engine physics, apps).
+// its own type and light. Hover or click to preview; double-click or Enter to travel.
+// Preview resources stay resident, with only two full-screen backdrop textures.
 import QtQuick
 import QtQuick.Effects
 import Quickshell
@@ -14,6 +14,7 @@ Scope {
     id: pk
     property var shell
     property bool open: false
+    function previewState() { return {open: open, selected: win.sel, backdropPending: backdrop.pending, imageCount: 2} }
     function toggle() { open = !open; shell.sound(open ? "open" : "close") }
     readonly property string base: Theme.root + "/identity/themes/"
     readonly property var realms: [
@@ -29,108 +30,195 @@ Scope {
         { id:"tide", kname:"MartinOS-Tide", how:"One intention. Room to breathe.", lines:["A quiet interval for your current goal", "Activity gathers at the shore", "Sea glass, soft horizons, serif type"] },
         { id:"observatory", kname:"MartinOS-Observatory", how:"A constellation of things becoming.", lines:["Travel between mission stars", "Hover to read their purpose", "Violet night; warm celestial signals"] }]
 
-    LazyLoader {
-        active: pk.open
-        PanelWindow {
-            id: win
-            anchors { top: true; bottom: true; left: true; right: true }
-            exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.namespace: "martin-picker"
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-            color: "black"
-            property int sel: Math.max(0, pk.realms.findIndex(r => r.id === Theme.id))
-            property real t: 0
-            Component.onCompleted: { tIn.start(); keys.forceActiveFocus() }
-            NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: 520; easing.type: Easing.OutQuint }
-            function apply(i) {
-                const r = pk.realms[i]
+    // Resident previews avoid asynchronous FileView/Loader teardown on every open.
+    PanelWindow {
+        id: win
+        visible: pk.open
+        anchors { top: true; bottom: true; left: true; right: true }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "martin-picker"
+        WlrLayershell.keyboardFocus: pk.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        color: "#08090d"
+        property int sel: Math.max(0, pk.realms.findIndex(r => r.id === Theme.id))
+        property real t: 0
+        readonly property real cardWidth: Math.min(264, (width - 128 - 60) / 4)
+        readonly property real cardHeight: Math.min(264, (height - 274) / 2)
+        onVisibleChanged: if (visible) {
+            sel = Math.max(0, pk.realms.findIndex(r => r.id === Theme.id))
+            tIn.restart()
+            keys.forceActiveFocus()
+        }
+        NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
+        function select(index) {
+            if (sel === index) return
+            sel = index
+            pk.shell.sound("select")
+        }
+        function apply(index) {
+            const realm = pk.realms[index]
+            if (realm.id !== Theme.id) {
                 pk.shell.sound("launch")
-                Quickshell.execDetached([Theme.root + "/os/bin/martin-experience", r.id])
-                pk.open = false
+                Quickshell.execDetached([Theme.root + "/os/bin/martin-experience", realm.id])
             }
-
-            // the realm under the pointer fills the screen
-            Repeater {
-                model: pk.realms
-                Image {
-                    anchors.fill: parent
-                    source: "file://" + pk.base + modelData.id + "/wallpaper/" + modelData.kname + "/contents/images/1920x1080.png"
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    sourceSize.width: 1920
-                    opacity: win.sel === index ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutCubic } }
+            pk.open = false
+        }
+        // Two bounded textures crossfade only after the next wallpaper is decoded.
+        // Brief hover intent prevents rapid pointer travel queuing seven decodes.
+        Item {
+            id: backdrop
+            anchors.fill: parent
+            property int front: 0
+            property bool pending: false
+            property bool transitioning: false
+            function path(index) {
+                const realm = pk.realms[index]
+                return "file://" + pk.base + realm.id + "/wallpaper/" + realm.kname + "/contents/images/1920x1080.png"
+            }
+            function prepare() {
+                if (transitioning) return
+                const next = front === 0 ? backgroundB : backgroundA
+                pending = true
+                next.source = path(win.sel)
+                if (next.status === Image.Ready) ready(next)
+            }
+            function ready(next) {
+                if (!pending || next.source.toString() !== path(win.sel)) return
+                pending = false
+                front = next === backgroundA ? 0 : 1
+                transitioning = true
+                fadeComplete.restart()
+            }
+            Connections { target: win; function onSelChanged() { previewIntent.restart() } }
+            Timer { id: previewIntent; interval: 90; onTriggered: backdrop.prepare() }
+            Timer {
+                id: fadeComplete; interval: 430
+                onTriggered: {
+                    backdrop.transitioning = false
+                    const current = backdrop.front === 0 ? backgroundA : backgroundB
+                    if (current.source.toString() !== backdrop.path(win.sel)) backdrop.prepare()
                 }
             }
-            Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.45) }
-
+            Image {
+                id: backgroundA
+                anchors.fill: parent
+                source: backdrop.path(Math.max(0, pk.realms.findIndex(r => r.id === Theme.id)))
+                fillMode: Image.PreserveAspectCrop; asynchronous: true
+                sourceSize.width: Math.min(1920, Math.max(1, win.width))
+                opacity: backdrop.front === 0 ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                onStatusChanged: if (status === Image.Ready) backdrop.ready(backgroundA)
+            }
+            Image {
+                id: backgroundB
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop; asynchronous: true
+                sourceSize.width: Math.min(1920, Math.max(1, win.width))
+                opacity: backdrop.front === 1 ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                onStatusChanged: if (status === Image.Ready) backdrop.ready(backgroundB)
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#cc08090d" }
+                GradientStop { position: .5; color: "#8508090d" }
+                GradientStop { position: 1; color: "#e608090d" }
+            }
+        }
+        Column {
+            anchors.centerIn: parent
+            spacing: 22
+            opacity: win.t
+            transform: Translate { y: (1 - win.t) * 12 }
             Column {
-                anchors.centerIn: parent
-                spacing: 34
-                opacity: win.t
-                Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 6
+                Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 8
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "How do you want to live with " + Brain.name + "?"
-                        font.family: "Geist"; font.pixelSize: 30; font.weight: Font.DemiBold; font.letterSpacing: -0.6
-                        color: "#ffffff"
-                    }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Seven ways to inhabit your work. Click a realm to move there. Your apps stay open."
-                        font.family: "Geist"; font.pixelSize: 13
-                        color: Qt.rgba(1, 1, 1, 0.72)
-                    }
+                    text: "MARTIN  /  REALMS"
+                    font.family: "Geist Mono"; font.pixelSize: 10; font.letterSpacing: 2.5
+                    color: "#9299ab"
                 }
-                Grid {
+                Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    columns:4
-                    spacing: 22
-                    Repeater {
-                        model: pk.realms
-                        delegate: Poster {
-                            width: Math.min(280, (win.width - 160) / 4)
-                            height: Math.min(270, (win.height - 240)/2)
-                            realm: modelData
-                            idx: index
-                            selected: win.sel === index
-                            current: Theme.id === modelData.id
-                            appear: Math.max(0, Math.min(1, win.t * 1.6 - index * 0.15))
-                            onHoveredIn: { if (win.sel !== index) { win.sel = index; pk.shell.sound("hover") } }
-                            onChosen: win.apply(index)
+                    text: "Choose your realm"
+                    font.family: "Geist"; font.pixelSize: 30; font.weight: Font.Medium; font.letterSpacing: -.8
+                    color: "#f4f5fa"
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "A different atmosphere. The same work, right where you left it."
+                    font.family: "Geist"; font.pixelSize: 12; color: "#a6acbb"
+                }
+            }
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 20
+                Repeater {
+                    model: [4, 3]
+                    Row {
+                        id: posterRow
+                        required property int index
+                        required property int modelData
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 20
+                        Repeater {
+                            model: posterRow.modelData
+                            delegate: Poster {
+                                required property int index
+                                readonly property int realmIndex: posterRow.index * 4 + index
+                                width: win.cardWidth; height: win.cardHeight
+                                realm: pk.realms[realmIndex]; idx: realmIndex
+                                selected: win.sel === realmIndex; current: Theme.id === realm.id
+                                appear: 1
+                                onHoveredIn: win.select(realmIndex)
+                                onSelectedIn: win.select(realmIndex)
+                                onChosen: win.apply(realmIndex)
+                            }
                         }
                     }
                 }
+            }
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 14
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(900, win.width - 120); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                    text: pk.realms[win.sel].lines.join("   ·   ")
-                    font.family: "Geist"; font.pixelSize: 14
-                    color: Qt.rgba(1, 1, 1, 0.86)
+                    width: Math.min(760, win.width - 100)
+                    horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    text: pk.realms[win.sel].lines[0] + "  ·  " + pk.realms[win.sel].lines[1]
+                    font.family: "Geist"; font.pixelSize: 12; color: "#bdc2cf"
                 }
-                Text {
+                Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "← →  choose     Enter  move there     Esc  stay"
-                    font.family: "Geist Mono"; font.pixelSize: 11; font.letterSpacing: 1
-                    color: Qt.rgba(1, 1, 1, 0.55)
+                    spacing: 20
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "← →  preview   ·   double-click to enter   ·   Esc  close"
+                        font.family: "Geist Mono"; font.pixelSize: 10; color: "#858da0"
+                    }
+                    ActionButton {
+                        text: pk.realms[win.sel].id === Theme.id ? "Keep " + Theme.name : "Enter " + pk.realms[win.sel].id.charAt(0).toUpperCase() + pk.realms[win.sel].id.slice(1) + "  ↵"
+                        onClicked: win.apply(win.sel)
+                    }
                 }
             }
-            ActionButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20; text: "Close"; onClicked: pk.open=false }
-            Item {
-                id: keys
-                focus: true
-                Keys.onPressed: e => {
-                    if (e.key === Qt.Key_Escape) pk.open = false
-                    else if (e.key === Qt.Key_Right) { win.sel = (win.sel + 1) % pk.realms.length; pk.shell.sound("select") }
-                    else if (e.key === Qt.Key_Left) { win.sel = (win.sel + pk.realms.length-1) % pk.realms.length; pk.shell.sound("select") }
-                    else if (e.key === Qt.Key_Down) win.sel=Math.min(pk.realms.length-1,win.sel+4)
-                    else if (e.key === Qt.Key_Up) win.sel=Math.max(0,win.sel-4)
-                    else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) win.apply(win.sel)
-                    e.accepted = true
-                }
+        }
+        ActionButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 18; text: "Close  ×"; onClicked: pk.open = false }
+        Item {
+            id: keys
+            focus: true
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape) pk.open = false
+                else if (event.key === Qt.Key_Right) win.select((win.sel + 1) % pk.realms.length)
+                else if (event.key === Qt.Key_Left) win.select((win.sel + pk.realms.length - 1) % pk.realms.length)
+                else if (event.key === Qt.Key_Down) win.select(Math.min(pk.realms.length - 1, win.sel + 4))
+                else if (event.key === Qt.Key_Up) win.select(Math.max(0, win.sel - 4))
+                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) win.apply(win.sel)
+                else return
+                event.accepted = true
             }
         }
     }
@@ -144,6 +232,7 @@ Scope {
         property real appear: 1
         signal hoveredIn()
         signal chosen()
+        signal selectedIn()
         property var tk: ({})
         readonly property var c: tk.c || ({})
         readonly property var ty: tk.type || ({})
@@ -152,17 +241,24 @@ Scope {
             path: pk.base + p.realm.id + "/shell/theme.json"
             onLoaded: { try { p.tk = JSON.parse(text()) } catch (e) { } }
         }
+        Accessible.role: Accessible.Button
+        Accessible.name: (p.tk.name || p.realm.id) + ". " + p.realm.how + (p.current ? ". Current realm" : "")
+        Accessible.description: "Click to preview. Double-click or press Enter to enter this realm."
+        Accessible.onPressAction: p.selectedIn()
         hoverEnabled: true
         onContainsMouseChanged: if (containsMouse) p.hoveredIn()
-        onClicked: p.chosen()
+        onClicked: p.selectedIn()
+        onDoubleClicked: p.chosen()
+        cursorShape: Qt.PointingHandCursor
         opacity: appear
-        transform: Translate { y: (1 - p.appear) * 40 - (p.selected ? 10 : 0) }
-        scale: p.selected ? 1.04 : 1
+        transform: Translate { y: p.selected ? -4 : 0; Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
+
+        scale: p.selected ? 1.012 : 1
         Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
         RectangularShadow {
             anchors.fill: parent
-            radius: frame.radius; blur: 50; spread: -6; offset.y: 18
+            radius: frame.radius; blur: 28; spread: -6; offset.y: 12
             color: Qt.rgba(0, 0, 0, p.selected ? 0.7 : 0.45)
         }
         ClippingRectangle {
@@ -174,7 +270,7 @@ Scope {
                 anchors.fill: parent
                 source: "file://" + pk.base + p.realm.id + "/wallpaper/" + p.realm.kname + "/contents/images/1920x1080.png"
                 fillMode: Image.PreserveAspectCrop
-                sourceSize.width: 900
+                sourceSize.width: 512
                 asynchronous: true
             }
             Rectangle {
@@ -195,29 +291,32 @@ Scope {
             Column {
                 id: info
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                anchors.margins: 22
-                spacing: 8
+                anchors.margins: 18
+                spacing: 6
                 Text {
+                    height: 38
+                    verticalAlignment: Text.AlignVCenter
                     text: p.realm.id === "monolith" || p.realm.id === "vanguard" ? (p.tk.name || "").toUpperCase() : p.tk.name || ""
                     font.family: p.ty.display || "Geist"
                     width: parent.width
                     fontSizeMode: Text.Fit; minimumPixelSize: 20
-                    font.pixelSize: p.realm.id === "monolith" ? 40 : p.realm.id === "vanguard" ? 30 : 34
+                    font.pixelSize: p.realm.id === "monolith" ? 32 : p.realm.id === "vanguard" ? 26 : 30
                     font.weight: p.realm.id === "halo" ? Font.DemiBold : p.realm.id === "monolith" ? Font.Black : Font.Normal
                     font.letterSpacing: p.realm.id === "vanguard" ? 4 : p.realm.id === "halo" ? -0.8 : 0
                     color: p.c.ink || "#fff"
                 }
                 Text {
-                    width: parent.width; wrapMode: Text.WordWrap
+                    width: parent.width; height: 32; wrapMode: Text.WordWrap
                     text: p.realm.how
                     font.family: p.realm.id === "solace" ? (p.ty.display || "Fraunces") : (p.ty.ui || "Geist")
                     font.italic: p.realm.id === "solace"
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     color: p.c.accent || "#fff"
                 }
                 Text {
-                    visible: p.current
-                    text: p.realm.id === "monolith" || p.realm.id === "vanguard" ? "● CURRENT" : "● You're here"
+                    height: 14
+                    text: p.current ? "● Current realm" : ["Conversation", "Timeline", "Focus", "Command", "Map", "Flow", "Constellation"][p.idx]
+                    opacity: p.current ? 1 : .65
                     font.family: p.ty.ui || "Geist"; font.pixelSize: 11; font.weight: Font.DemiBold
                     color: p.c.accent || "#fff"
                 }
@@ -227,7 +326,7 @@ Scope {
             anchors.fill: parent
             radius: frame.radius
             color: "transparent"
-            border.width: p.selected ? 2 : 1
+            border.width: 1
             border.color: p.selected ? (p.c.accent || "#fff") : Qt.rgba(1, 1, 1, 0.14)
             Behavior on border.color { ColorAnimation { duration: 200 } }
         }
