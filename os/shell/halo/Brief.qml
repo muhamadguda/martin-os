@@ -83,7 +83,7 @@ Column {
                     readonly property var wins: Missions.windowsOf(modelData)
                     width: mrow.implicitWidth + 24; height: 40
                     hoverEnabled: true
-                    onClicked: { br.shell.sound("focus"); Missions.go(modelData); br.done() }
+                    onClicked: { br.shell.sound("focus"); Missions.resume(modelData); br.done() }
                     Rectangle {
                         anchors.fill: parent; radius: 20
                         color: mc.containsMouse ? Theme.a(Theme.ink, 0.12) : Theme.a(Theme.ink, 0.06)

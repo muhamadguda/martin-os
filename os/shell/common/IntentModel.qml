@@ -150,7 +150,7 @@ Item {
         if (it.kind === "ask") {
             if (!Brain.online) { failed=true;offlineRequest=true;message="Martin is reconnecting. This request has not been sent.";return false }
             shell.sound("ask"); Brain.ask(it.request || it.title)
-        } else if (it.kind === "mission") { shell.sound("focus"); Missions.go(it.ws) }
+        } else if (it.kind === "mission") { shell.sound("focus"); Missions.resume(it.ws) }
         else if (it.kind === "begin") {
             if (Missions.list.some(place => Missions.label(place).toLowerCase() === q.toLowerCase())) { failed=true;message="That mission already exists. Choose it to return to your work.";return false }
             shell.sound("launch")

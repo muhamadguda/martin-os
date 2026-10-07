@@ -187,6 +187,7 @@ ShellRoot {
         function windows(): void { sh.openWindows() }
         function cycle():void { if(sh.realmSheet && sh.realmSheet.cycle!==undefined) {if(sh.realmSheet.mode!=="windows")dismiss();sh.realmSheet.cycle(false)} else {if(!windows.open)dismiss();windows.cycle(false)} }
         function previous():void { if(sh.realmSheet && sh.realmSheet.cycle!==undefined) {if(sh.realmSheet.mode!=="windows")dismiss();sh.realmSheet.cycle(true)} else {if(!windows.open)dismiss();windows.cycle(true)} }
+        function arrangementForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify({geometry:WindowMode.arrangementTestGeometry,undo:WindowMode.canUndoArrangement,style:WindowMode.style,message:WindowMode.arrangementMessage,goal:Missions.goalOf(Missions.current),missionError:Missions.loadError}) : "{}"}
         function recover():void { WindowMode.recoverAll() }
         function freeWindows():void { if(Quickshell.env("MARTIN_OS_TEST")==="1")WindowMode.choose("free") }
         function windowForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},sh.realmSheet && sh.realmSheet.windowState && sh.realmSheet.mode==="windows" ? sh.realmSheet.windowState.testGeometry : windows.testGeometry,{open:windows.open || sh.realmSheet && sh.realmSheet.mode==="windows"})) : "{}" }

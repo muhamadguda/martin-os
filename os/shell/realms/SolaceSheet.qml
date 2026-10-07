@@ -24,7 +24,7 @@ Scope {
     function show(page,opts) {mode=page;creating=!!(opts && opts.create);selectedName=Missions.currentName;error="";confirm="";query="";state.open=page==="windows";if(state.open)state.filter=opts && opts.filter || "all";SystemState.watching=page==="controls";shell.sound("open")}
     function hide() {mode="";state.open=false;SystemState.watching=false;confirm="";shell.sound("close")}
     function cycle(back) {mode="windows";SystemState.watching=false;state.cycle(back)}
-    function travel(place) {Missions.go(place);hide()}
+    function travel(place) {Missions.resume(place);hide()}
     WindowState {id:state;onOpenChanged:if(!open && solace.mode==="windows")solace.hide()}
     Component.onCompleted:shell.realmSheet=solace
     Component.onDestruction:if(shell.realmSheet===solace)shell.realmSheet=null

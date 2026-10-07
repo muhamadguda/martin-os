@@ -79,7 +79,7 @@ Scope {
                             width: 280; height: 200
                             hoverEnabled: true
                             onContainsMouseChanged: if (containsMouse) { win.sel = missionIndex; mv.shell.sound("hover") }
-                            onClicked: { Missions.go(modelData); mv.open = false }
+                            onClicked: { Missions.resume(modelData); mv.open = false }
                             scale: on ? 1.04 : 1
                             Behavior on scale { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } }
                             Glass {
@@ -182,7 +182,7 @@ Scope {
                     else if (e.key === Qt.Key_Right || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier))) { win.sel = (win.sel + 1) % win.count; mv.shell.sound("select") }
                     else if (e.key === Qt.Key_Left || e.key === Qt.Key_Backtab) { win.sel = (win.sel - 1 + win.count) % win.count; mv.shell.sound("select") }
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
-                        if (win.sel < Missions.list.length) Missions.go(Missions.list[win.sel])
+                        if (win.sel < Missions.list.length) Missions.resume(Missions.list[win.sel])
                         else { win.createMission();e.accepted=true;return }
                         mv.open = false
                     } else if (e.key === Qt.Key_Delete && win.sel < Missions.list.length && Missions.list[win.sel].id !== 1) {

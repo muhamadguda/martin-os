@@ -63,7 +63,7 @@ Scope {
     property var pending: null
     function enter(t) { pending = t; hide(); returnTo.restart() }
     Timer { id: returnTo; interval: 100; onTriggered: { WindowMode.focus(sky.pending); sky.pending = null } }
-    function travel(s) { Missions.go(s); hide() }
+    function travel(s) { Missions.resume(s); hide() }
 
     Component.onCompleted: shell.realmSheet = sky
     Component.onDestruction: if (shell.realmSheet === sky) shell.realmSheet = null
@@ -487,6 +487,12 @@ Scope {
                 ActionButton { visible: sky.mode === "windows"; text: WindowMode.style === "free" ? "Free windows" : "Tiles"; onClicked: WindowMode.choose(WindowMode.style === "free" ? "tiles" : "free") }
             }
 
+            WindowArrangement {
+                visible:sky.mode==="windows"
+                width:win.compact ? Math.min(500,win.width-80) : win.width*0.28
+                x:win.compact ? (win.width-width)/2 : win.width*0.66
+                y:win.height-height-(win.compact ? 80 : 28)
+            }
             // ---- atmosphere footer: the rest of your space --------------------------------------
             Column {
                 visible: sky.mode === "controls"

@@ -26,7 +26,7 @@ Scope {
     function showApps() { show("apps") }
     function show(page,opts) { mode=page;creating=!!(opts && opts.create);error="";confirm="";query="";selectedName=Missions.currentName;state.open=page==="windows";if(page==="windows")state.filter=opts && opts.filter || "all";SystemState.watching=page==="controls";shell.sound("open") }
     function hide() { mode="";state.open=false;SystemState.watching=false;confirm="";shell.sound("close") }
-    function travel(place) { Missions.go(place);hide() }
+    function travel(place) { Missions.resume(place);hide() }
     WindowState { id:state;onOpenChanged:if(!open && atlas.mode==="windows")atlas.hide() }
     Component.onCompleted:shell.realmSheet=atlas
     Component.onDestruction:if(shell.realmSheet===atlas)shell.realmSheet=null

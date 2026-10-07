@@ -9,13 +9,17 @@ import Quickshell.Hyprland
 
 Singleton {
     id: m
+    property string loadError:""
     property var meta: ({})          // name -> { goal, created, color }
     FileView {
         id: file
         path: Quickshell.env("HOME") + "/.config/martin/missions.json"
-        onLoaded: { try { m.meta = JSON.parse(text()) } catch (e) { m.meta = {} } }
-        onLoadFailed: m.meta = {}
+        watchChanges:true
+        onFileChanged:missionReload.restart()
+        onLoaded: { try { const value=JSON.parse(text());if(!value || typeof value!=="object" || Array.isArray(value))throw new Error("Invalid mission data");m.meta=value;m.loadError="" } catch (e) { m.loadError="Mission data could not be read. Your last saved missions remain available." } }
+        onLoadFailed: m.loadError="Mission data is unavailable. Your last saved missions remain available."
     }
+    Timer {id:missionReload;interval:120;onTriggered:file.reload()}
     function save() { file.setText(JSON.stringify(meta, null, 1)) }
     function refresh() { file.reload() }
 
@@ -56,6 +60,7 @@ Singleton {
     }
     function goalOf(w) { const e = meta[label(w)]; return e ? e.goal || "" : "" }
     function go(w) { if (w) Hyprland.dispatch("workspace " + selector(w)) }
+    function resume(w) { if(w)WindowMode.continueMission(w) }
     function begin(name, goal) {
         name = String(name || "").trim()
         if (!validName(name)) return false
@@ -74,7 +79,7 @@ Singleton {
         if(name!==old && list.some(other=>label(other)===name))return false
         const mm=Object.assign({},meta)
         mm[name]=Object.assign({},mm[old] || {},{goal:String(goal || "").trim(),created:(mm[old] || {}).created || Date.now()})
-        if(name!==old)delete mm[old]
+        if(name!==old){delete mm[old];WindowMode.renameMission(old,name)}
         meta=mm;save()
         if(name!==old && w.id!==0)Hyprland.dispatch("renameworkspace "+w.id+" "+name)
         return true
@@ -83,6 +88,7 @@ Singleton {
     function end(w) {           // close the mission: its windows go home, the name is forgotten
         if (!w || w.id === 1) return
         windowsOf(w).forEach(t => Hyprland.dispatch("movetoworkspacesilent 1," + address(t)))
+        WindowMode.forgetMission(label(w))
         const mm = Object.assign({}, meta); delete mm[label(w)]; meta = mm; save()
         Hyprland.dispatch("workspace 1")
     }

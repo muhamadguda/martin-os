@@ -34,6 +34,7 @@ const commands = [];
 const home = { id: 1, name: '1' }, named = { id: -1337, name: 'Draft' };
 const ctx = vm.createContext({
     meta: {}, current: named, file: { setText() {} },
+    WindowMode:{renameMission(){},forgetMission(){}},
     Hyprland: { dispatch: s => commands.push(s), workspaces: { values: [home, named, {id:-99,name:'special:scratch'}] }, toplevels: { values: [] } },
 });
 for (const match of source.matchAll(/function (\w+)\(([^)]*)\)\s*\{/g)) {
@@ -93,7 +94,7 @@ const Qt = Object.fromEntries(['Escape','Down','Up','Tab','Backtab','Left','Righ
 for (const [file, name, direction] of [['solace/Letter.qml','win','Down'], ['monolith/Command.qml','cmd','Down'], ['vanguard/Deck.qml','cmdBar','Up']]) {
     let chosen;
     const state = {sel:0, open:true, active:true, shell:{sound(){}}, focusPrompt(){this.active=false}, toggle(){this.open=false}};
-    const im = {items:Array.from({length:20},(_,i)=>({title:String(i)})),run(it){chosen=it}};
+    const im = {items:Array.from({length:20},(_,i)=>({title:String(i)})),run(it){chosen=it},handleCategoryKey(){return false}};
     const c = vm.createContext({Qt, [name]:state, im, lt:{open:true}});
     const handler = vm.runInContext(`e => { ${block(read(file),'Keys.onPressed: e =>')} }`,c);
     for(let i=0;i<30;i++) handler({key:Qt['Key_'+direction]});

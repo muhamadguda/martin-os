@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "WindowArrange.js" as Arrangement
 
 Singleton {
     id:mode
@@ -12,6 +13,83 @@ Singleton {
     property var minimized:({})
     property var maximized:({})
     property var placed:({})
+    property var arrangementTestGeometry:({})
+    property string arrangementMessage:""
+    property var arrangementUndo:null
+    property bool undoPending:false
+    property var lastFocus:({})
+    property var focusBeforeTravel:null
+    function rememberFocus() {
+        const current=Hyprland.toplevels.values.find(w=>w.activated && w.workspace && Missions.current && w.workspace.id===Missions.current.id && !String(w.workspace.name).startsWith("special:"))
+        if(!current)return
+        const c=clients.find(client=>client.address===Missions.address(current).slice(8))
+        if(c)lastFocus[Missions.label(current.workspace)]={address:c.address,pid:c.pid}
+    }
+    function continueMission(mission) {
+        rememberFocus();focusBeforeTravel=lastFocus[Missions.label(mission)] || null
+        Missions.go(mission);travelFocus.restart()
+    }
+    Timer {id:travelFocus;interval:120;onTriggered: {
+        const saved=mode.focusBeforeTravel;mode.focusBeforeTravel=null
+        if(!saved)return
+        const c=mode.clients.find(client=>client.address===saved.address && client.pid===saved.pid)
+        const w=Hyprland.toplevels.values.find(window=>Missions.address(window)==="address:"+saved.address && window.workspace && Missions.current && window.workspace.id===Missions.current.id)
+        if(c && w)Hyprland.dispatch("focuswindow address:"+saved.address)
+    }}
+    function arrange() {
+        if(dragging || settleArrangement.running || undoPending)return false
+        const windows=Missions.windowsOf(Missions.current)
+        const eligible=windows.map(w=>({window:w,client:clients.find(c=>c.address===Missions.address(w).slice(8))})).filter(entry=>entry.client && !entry.client.fullscreen)
+        if(!eligible.length){arrangementMessage="No windows to arrange in this mission.";return false}
+        const groups={}
+        eligible.forEach(entry=>{const s=screenFor(entry.window);if(s){if(!groups[s.name])groups[s.name]={screen:s,entries:[]};groups[s.name].entries.push(entry)}})
+        const planned=[]
+        for(const key of Object.keys(groups)) {
+            const group=groups[key],positions=Arrangement.grid(group.entries.length,group.screen)
+            if(positions.length!==group.entries.length){arrangementMessage="Too many windows for this display. Move some to another mission first.";return false}
+            group.entries.forEach((entry,i)=>planned.push({before:entry.client,position:positions[i]}))
+        }
+        if(!planned.length)return false
+        const oldStyle=style,next=Object.assign({},styles);next[Missions.currentName]="free";styles=next
+        arrangementUndo={mission:Missions.currentName,style:oldStyle,windows:planned.map(entry=>JSON.parse(JSON.stringify(entry.before))),after:[]}
+        planned.forEach(entry=> {
+            const address="address:"+entry.before.address;placed[address]=Missions.currentName
+            Hyprland.dispatch("setfloating "+address)
+            Hyprland.dispatch("resizewindowpixel exact "+entry.position.size.join(" ")+","+address)
+            Hyprland.dispatch("movewindowpixel exact "+entry.position.at.join(" ")+","+address)
+        })
+        save();arrangementMessage="Arranged "+planned.length+" windows in "+Missions.currentName+(windows.length>planned.length ? ". Fullscreen windows stay in place." : ".")
+        settleArrangement.restart();return true
+    }
+    Timer {id:settleArrangement;interval:900;onTriggered: {
+        if(!mode.arrangementUndo)return
+        const receipt=Object.assign({},mode.arrangementUndo)
+        receipt.after=receipt.windows.map(before=>mode.clients.find(c=>c.address===before.address)).filter(c=>!!c).map(c=>JSON.parse(JSON.stringify(c)))
+        mode.arrangementUndo=receipt
+    }}
+    readonly property bool canUndoArrangement:!!arrangementUndo && arrangementUndo.mission===Missions.currentName && arrangementUndo.after.length===arrangementUndo.windows.length
+    function undoArrangement() {
+        if(!canUndoArrangement)return false
+        undoPending=true;arrangementMessage="Checking the current windows…";undoQuery.running=true;return false
+    }
+    Process {
+        id:undoQuery;command:["hyprctl","clients","-j"]
+        stdout:StdioCollector { onStreamFinished: {try {mode.finishUndo(JSON.parse(text))}catch(e){mode.arrangementMessage="Could not check the windows. Try again."}mode.undoPending=false} }
+    }
+    function finishUndo(fresh) {
+        const receipt=arrangementUndo
+        if(!receipt || receipt.mission!==Missions.currentName)return false
+        if(receipt.after.some(after=>!Arrangement.unchanged(fresh.find(c=>c.address===after.address),after))) {arrangementMessage="Windows changed since arranging. Keep this layout or arrange again.";return false}
+        receipt.windows.forEach(before=> {
+            const address="address:"+before.address
+            Hyprland.dispatch("setfloating "+address)
+            Hyprland.dispatch("resizewindowpixel exact "+before.size.join(" ")+","+address)
+            Hyprland.dispatch("movewindowpixel exact "+before.at.join(" ")+","+address)
+            if(!before.floating)Hyprland.dispatch("settiled "+address)
+        })
+        const next=Object.assign({},styles);next[receipt.mission]=receipt.style;styles=next;arrangementUndo=null;save();refresh()
+        arrangementMessage="Previous window arrangement restored.";return true
+    }
     property bool dragging:false
     property var gesture:null
     property bool finishingGesture:false
@@ -70,6 +148,25 @@ Singleton {
         path:Quickshell.env("HOME")+"/.config/martin/os/windows.json"
         onLoaded: { try { const state=JSON.parse(text());mode.styles=state.missions || {};mode.minimized=state.minimized || {};mode.maximized=state.maximized || {} } catch(e) {} }
     }
+    function renameMission(oldName,newName) {
+        const next=Object.assign({},styles)
+        if(next[oldName])next[newName]=next[oldName]
+        delete next[oldName];styles=next
+        const hidden=Object.assign({},minimized)
+        Object.keys(hidden).forEach(key=>{if(hidden[key]==="name:"+oldName)hidden[key]="name:"+newName})
+        minimized=hidden
+        if(lastFocus[oldName]) {lastFocus[newName]=lastFocus[oldName];delete lastFocus[oldName]}
+        if(arrangementUndo && arrangementUndo.mission===oldName)arrangementUndo=Object.assign({},arrangementUndo,{mission:newName})
+        save()
+    }
+    function forgetMission(name) {
+        const next=Object.assign({},styles);delete next[name];styles=next
+        const hidden=Object.assign({},minimized)
+        Object.keys(hidden).forEach(key=>{if(hidden[key]==="name:"+name)hidden[key]="1"})
+        minimized=hidden;delete lastFocus[name]
+        if(arrangementUndo && arrangementUndo.mission===name)arrangementUndo=null
+        save()
+    }
     function save() { saved.setText(JSON.stringify({missions:styles,minimized:minimized,maximized:maximized})) }
     function choose(style) {
         const next=Object.assign({},styles)
@@ -116,7 +213,7 @@ Singleton {
     }
     Process {
         id:query; command:["hyprctl","clients","-j"]
-        stdout:StdioCollector { onStreamFinished: { try { if(!mode.dragging) { mode.clients=JSON.parse(text);if(mode.style==="free")Qt.callLater(mode.apply) } } catch(e){} } }
+        stdout:StdioCollector { onStreamFinished: { try { if(!mode.dragging) { mode.clients=JSON.parse(text);mode.rememberFocus();if(mode.style==="free")Qt.callLater(mode.apply) } } catch(e){} } }
     }
     Timer { interval:600;repeat:true;running:true;triggeredOnStart:true;onTriggered:mode.refresh() }
     function apply(force) {

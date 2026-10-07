@@ -16,7 +16,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 7 | Search ranking, aliases and deduplication | Complete: pure ranking and seven-realm real-index overlap verified |
 | 8 | Search categories | Complete: keyboard/pointer filtering verified in all 7 realms at both sizes |
 | 9 | Explicit contextual suggestions | Complete: goal, decision and saved-result flows verified in all 7 realms at both sizes |
-| 10 | Mission window arrangement and working continuity | Pending |
+| 10 | Mission window arrangement and working continuity | Complete: actual window arrangement/undo, travel continuity and live mission edits verified |
 | 11 | Window switching previews and keyboard behavior | Pending |
 | 12 | Notifications, grouping, actions and history | Pending |
 | 13 | Consistent interaction states | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–9 are complete. Next: mission window arrangement and working continuity (item 10).
+Items 1–10 are complete. Next: window switching previews and keyboard behavior (item 11).
 
 ## Agent activity (item 2)
 
@@ -188,3 +188,33 @@ Pure construction tests and real keyboard/isolated WebSocket tests pass across a
 realms at 1536×864 and 1280×720. Rendered Halo, Atlas and Observatory were inspected;
 Halo explicitly shows the goal source above the brief. Tests use disposable jobs and do
 not submit requests to the user's live agent.
+
+## Mission arrangement and continuity (item 10)
+
+Arrange this mission lays out its actual non-fullscreen windows in a bounded grid on
+their existing displays and selects Free windows. It keeps other missions and minimized
+windows intact. The receipt offers Undo: it reads fresh compositor state before restoring
+positions, sizes, floating state and the previous mission style; changed, moved, closed or
+reused windows invalidate the receipt. Undo is session-local and applies to this recorded
+arrangement. Compact preview cards retain their titles and actions above the receipt.
+
+Explicit mission travel restores the last surviving focused app, guarded by process ID
+and workspace identity. Renaming a mission keeps its style and minimized-window home;
+closing it redirects those minimized-window homes to Home. Existing apps stay alive.
+Mission data now observes external edits and keeps the last valid state during incomplete
+or failed reads. This follows the nonblocking, atomic defaults documented by
+[Quickshell FileView](https://quickshell.org/docs/v0.3.1/types/Quickshell.Io/FileView/).
+
+Pure geometry and actual QML-function tests cover negative display origins, non-overlap,
+invalid undo targets, rename and close associations. Disposable real-window tests cover
+arrangement, restoration, immediate manual-move protection, focused-app continuity,
+fullscreen/minimized preservation and external/invalid mission edits across all seven
+realms. Native creation, rename, launcher, controls and close-preservation regression
+also passes across all seven realms at 1536×864. Earlier 1280×720 sweeps cover all seven;
+final asynchronous-undo compact checks additionally exercise Halo and Observatory.
+Keyboard continuity fixtures disable mouse-follow focus only inside the disposable
+compositor. Default pointer/keyboard interaction remains tracked for item 13.
+
+A prior long-lived preview exited with a Wayland invalid-object error; its bounded logs
+are retained under the diagnostic artifacts. The fresh preview completed the seven-realm
+runs, and the live shell remained active. No identical root cause is claimed.
