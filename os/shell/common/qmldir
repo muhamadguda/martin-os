@@ -31,3 +31,9 @@ DeskTools 1.0 DeskTools.qml
 SurfaceDetail 1.0 SurfaceDetail.qml
 DetailLink 1.0 DetailLink.qml
 AgentPresence 1.0 AgentPresence.qml
+WindowState 1.0 WindowState.qml
+WindowBody 1.0 WindowBody.qml
+ControlsBody 1.0 ControlsBody.qml
+PowerActions 1.0 PowerActions.qml
+AppLibrary 1.0 AppLibrary.qml
+MissionEditor 1.0 MissionEditor.qml

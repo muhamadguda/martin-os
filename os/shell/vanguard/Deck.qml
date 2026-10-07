@@ -16,11 +16,13 @@ import Quickshell.Widgets
 import ".."
 import "../common"
 import "../services"
+import "../realms"
 
 Scope {
     id: deck
     required property var screen
     required property var shell
+    VanguardSheet {screenModel:deck.screen;shell:deck.shell}
     readonly property color amber: Theme.accent
     readonly property color alert: Theme.accent2
     function closeIntent() { cmdBar.active = false }

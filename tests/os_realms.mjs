@@ -65,6 +65,18 @@ commands.length = 0;
 ctx.end(home);
 assert.equal(commands.length, 0);
 console.log('PASS missions: negative IDs, address normalization, saved empty missions, validation, Home protection');
+Object.defineProperty(ctx,'list',{get:()=>vm.runInContext(`(() => { ${block(source, 'readonly property var list:')} })()`,ctx)});
+const originalCreated=ctx.meta.Saved.created;
+assert.equal(ctx.update({id:0,name:'Saved'},'Renamed','New intention'),true);
+assert.equal(ctx.meta.Saved,undefined);
+assert.equal(ctx.meta.Renamed.goal,'New intention');
+assert.equal(ctx.meta.Renamed.created,originalCreated);
+assert.equal(ctx.update({id:0,name:'Renamed'},'Draft','Collision'),false);
+assert.equal(ctx.update(home,'Another Home',''),false);
+assert.equal(ctx.update(home,'Home','A welcoming place'),true);
+assert.equal(ctx.meta.Home.goal,'A welcoming place');
+console.log('PASS mission editing: saved-place rename, intention persistence, collisions and Home protection');
+
 
 // Every item must fit on its selected page at both target resolutions.
 for (const width of [1280, 1536]) {

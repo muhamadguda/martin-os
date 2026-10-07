@@ -21,6 +21,7 @@ parser.add_argument('--orb-interactions',action='store_true',help='Click both Ob
 parser.add_argument('--keyboard-interactions',action='store_true',help='Verify cycle actions, arrows, Enter, and Escape with real app windows')
 parser.add_argument('--navigation-interactions',action='store_true',help='Use previews to switch, minimize, restore, and drag real apps between missions')
 parser.add_argument('--desk-tools',action='store_true',help='Verify clipboard recopy/clear/secret filtering and real screenshot capture')
+parser.add_argument('--native-sheets',action='store_true',help='Verify native mission editing, app/control routes, and real window previews')
 parser.add_argument('--premium',action='store_true',help='Capture all realm states and check wallpaper coverage on named workspaces')
 parser.add_argument('--voice-interactions',action='store_true',help='Verify orb right-click, double-click, middle-click, and universal catalog search in every realm')
 parser.add_argument('--stop', action='store_true', help='Stop only the isolated test compositor')
@@ -87,8 +88,58 @@ if args.premium:
             ipc(surface);capture(name+'-'+surface);run(['wtype','-k','Escape'])
         print('PASS premium',name,'idle, working, decision, intent, controls, tools and wallpaper edge coverage',flush=True)
     raise SystemExit(0)
-if args.window_interactions or args.navigation_interactions or args.orb_interactions or args.interactions or args.desk_tools or args.voice_interactions:
+if args.window_interactions or args.navigation_interactions or args.orb_interactions or args.interactions or args.desk_tools or args.voice_interactions or args.native_sheets:
     subprocess.run(['cc',str(ROOT/'tests/wayland_pointer.c'),'-o','/tmp/martin-qa-pointer','-lwayland-client'],check=True)
+if args.native_sheets:
+    for name in args.realms:
+        realm(name)
+        mission_check_name='Native '+name
+        ipc('create');time.sleep(.8)
+        f=json.loads(ipc('missionForm'))
+        pointer('click',f['name']['x'],f['name']['y']);run(['wtype',mission_check_name])
+        pointer('click',f['goal']['x'],f['goal']['y']);run(['wtype','A complete working context.'])
+        capture(name+'-creation-filled')
+        f=json.loads(ipc('missionForm'))
+        pointer('click',f['create']['x'],f['create']['y']);time.sleep(.8)
+        capture(name+'-creation-result')
+        assert json.loads((home/'.config/martin/missions.json').read_text())[mission_check_name]['goal']=='A complete working context.'
+        ipc('missions');capture(name+'-native-missions')
+        f=json.loads(ipc('missionForm'));pointer('click',f['name']['x'],f['name']['y'])
+        run(['wtype','-M','ctrl','-k','a','-m','ctrl',mission_check_name+' renamed'])
+        pointer('click',f['create']['x'],f['create']['y']);time.sleep(.6)
+        renamed=mission_check_name+' renamed'
+        saved=json.loads((home/'.config/martin/missions.json').read_text())
+        assert renamed in saved and mission_check_name not in saved,(name,saved)
+        assert saved[renamed]['goal']=='A complete working context.'
+        procs=[]
+        try:
+            ipc('dismiss')
+            for i in range(3):procs.append(subprocess.Popen(['foot','--app-id=martin-native-qa','--title=Native '+str(i),'-e','sleep','180'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+            for _ in range(30):
+                if len([c for c in json.loads(run(['hyprctl','clients','-j'])) if c['class']=='martin-native-qa'])==3:break
+                time.sleep(.2)
+            ipc('windows');time.sleep(.8);capture(name+'-native-windows')
+            wf=json.loads(ipc('windowForm'));assert len(wf['rows'])==3,(name,wf)
+            assert wf['open']
+            run(['wtype','-k','Escape']);time.sleep(.3)
+            for surface in ['apps','controls']:
+                ipc(surface);capture(name+'-native-'+surface);run(['wtype','-k','Escape'])
+            ipc('missions');time.sleep(.8);f=json.loads(ipc('missionForm'))
+            pointer('click',f['close']['x'],f['close']['y']);time.sleep(.3)
+            f=json.loads(ipc('missionForm'));assert f['confirm']=='close'
+            capture(name+'-close-confirmation')
+            pointer('click',f['closeConfirm']['x'],f['closeConfirm']['y']);time.sleep(.7)
+            assert renamed not in json.loads((home/'.config/martin/missions.json').read_text())
+            clients=[c for c in json.loads(run(['hyprctl','clients','-j'])) if c['class']=='martin-native-qa']
+            assert len(clients)==3 and all(c['workspace']['id']==1 for c in clients),(name,clients)
+        finally:
+            ipc('dismiss')
+            for proc in procs:
+                proc.terminate()
+                try:proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait()
+        print('PASS native',name,'create, intention, rename, preview windows, apps, controls, close confirmation and windows preserved',flush=True)
+    raise SystemExit(0)
 if args.voice_interactions:
     for name in args.realms:
         realm(name);ipc('previewIdle');time.sleep(.4)
@@ -200,7 +251,7 @@ if args.orb_interactions:
     print('PASS Observatory: actual desktop and edge orb clicks, common final centre, core click closes',flush=True)
     raise SystemExit(0)
 if args.keyboard_interactions:
-    realm('tide')
+    realm(args.realms[0] if len(args.realms)==1 else 'tide')
     procs=[]
     try:
         for title in ['Keyboard first','Keyboard second','Keyboard third']:
@@ -236,7 +287,7 @@ if args.keyboard_interactions:
             proc.wait(timeout=5)
     raise SystemExit(0)
 if args.navigation_interactions:
-    realm('tide')
+    realm(args.realms[0] if len(args.realms)==1 else 'tide')
     run(['hyprctl','keyword','unbind','SUPER,mouse:272'])
     run(['hyprctl','keyword','unbind','SUPER,mouse:273'])
     procs=[]

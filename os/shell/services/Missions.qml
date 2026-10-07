@@ -24,8 +24,9 @@ Singleton {
     // (named workspaces get negative ids from Hyprland; special ones are scratch areas)
     readonly property var list: {
         const live = Hyprland.workspaces.values.filter(w => !String(w.name || "").startsWith("special:"))
+        if(!live.some(w=>w.id===1))live.unshift({id:1,name:"1"})
         // Hyprland removes empty, inactive workspaces; their saved goals remain reachable.
-        const saved = Object.keys(meta).filter(name => !live.some(w => w.name === name))
+        const saved = Object.keys(meta).filter(name => !live.some(w => label(w) === name))
             .map(name => ({ id: 0, name: name }))
         return live.concat(saved).sort((a, b) => {
             if (a.id > 0 && b.id > 0) return a.id - b.id
@@ -64,14 +65,20 @@ Singleton {
         Hyprland.dispatch("workspace name:" + name)
         return true
     }
-    function rename(w, name) {
-        name = String(name || "").trim()
-        if (!w || !validName(name) || meta[name]) return
-        const old = label(w), mm = Object.assign({}, meta)
-        if (mm[old]) { mm[name] = mm[old]; delete mm[old] }
-        meta = mm; save()
-        if (w.id !== 0) Hyprland.dispatch("renameworkspace " + w.id + " " + name)
+    function update(w, name, goal) {
+        name=String(name || "").trim()
+        if(!w || !validName(name))return false
+        const old=label(w)
+        if(w.id===1 && name!==old)return false
+        if(name!==old && list.some(other=>label(other)===name))return false
+        const mm=Object.assign({},meta)
+        mm[name]=Object.assign({},mm[old] || {},{goal:String(goal || "").trim(),created:(mm[old] || {}).created || Date.now()})
+        if(name!==old)delete mm[old]
+        meta=mm;save()
+        if(name!==old && w.id!==0)Hyprland.dispatch("renameworkspace "+w.id+" "+name)
+        return true
     }
+    function rename(w, name) { return update(w,name,goalOf(w)) }
     function end(w) {           // close the mission: its windows go home, the name is forgotten
         if (!w || w.id === 1) return
         windowsOf(w).forEach(t => Hyprland.dispatch("movetoworkspacesilent 1," + address(t)))

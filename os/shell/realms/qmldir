@@ -4,3 +4,7 @@ Observatory 1.0 Observatory.qml
 RealmSeat 1.0 RealmSeat.qml
 RealmIntent 1.0 RealmIntent.qml
 Sky 1.0 Sky.qml
+AtlasSheet 1.0 AtlasSheet.qml
+TideSheet 1.0 TideSheet.qml
+VanguardSheet 1.0 VanguardSheet.qml
+MonolithSheet 1.0 MonolithSheet.qml

@@ -16,11 +16,13 @@ import Quickshell.Wayland
 import ".."
 import "../common"
 import "../services"
+import "../realms"
 
 PanelWindow {
     id: sp
     required property var modelData
     required property var shell
+    MonolithSheet {screenModel:sp.modelData;shell:sp.shell}
     screen: modelData
     anchors { top: true; bottom: true; left: true }
     exclusiveZone: rail

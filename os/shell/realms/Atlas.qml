@@ -18,6 +18,7 @@ Scope {
     property var positions: ({})
     FileView { id:saved; path:Theme.home+"/.config/martin/os/atlas-map.json"; onLoaded: { try { atlas.positions=JSON.parse(text()) } catch(e) {} } }
     function place(name,x,y) { const map=Object.assign({},positions); map[name]={x:x,y:y}; positions=map; saved.setText(JSON.stringify(map)) }
+    AtlasSheet { screenModel:atlas.screenModel;shell:atlas.shell;desktop:atlas }
     RealmSeat { screenModel:atlas.screenModel; shell:atlas.shell; onActivated:origin=>atlas.shell.openIntent(origin) }
     RealmIntent { id:intent; screenModel:atlas.screenModel; shell:atlas.shell }
     PanelWindow {

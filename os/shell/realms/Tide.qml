@@ -18,6 +18,7 @@ Scope {
     Timer { interval:1000; repeat:true; running:tide.focusing && tide.remaining>0; onTriggered: { tide.remaining--; if(tide.remaining===0) tide.focusing=false } }
     RealmSeat { screenModel:tide.screenModel; shell:tide.shell; onActivated:origin=>tide.shell.openIntent(origin) }
     RealmIntent { id:intent; screenModel:tide.screenModel; shell:tide.shell }
+    TideSheet { screenModel:tide.screenModel; shell:tide.shell }
     PanelWindow {
         id:shore
         screen:tide.screenModel

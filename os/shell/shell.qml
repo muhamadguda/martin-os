@@ -72,9 +72,9 @@ ShellRoot {
         if(row.confirmation) { dismiss();explore.open=true;explore.page="home";explore.catalogRow=row;explore.confirm="catalog" }
         else executeCatalog(row.id)
     }
-    function openApps() { dismiss(); explore.toggle(); explore.page="apps" }
+    function openApps() { if(realmSheet && realmSheet.showApps!==undefined)return realmRoute("apps"); dismiss(); explore.toggle(); explore.page="apps" }
     function openControls() { if (realmSheet) return realmRoute("controls"); const was=controls.open; dismiss(); if(!was)controls.toggle() }
-    function openWindows(filter) { if (realmSheet) return realmRoute("windows"); dismiss(); windows.toggle();windows.filter=filter || "all" }
+    function openWindows(filter) { if (realmSheet) return realmRoute("windows",{filter:filter || "all"}); dismiss(); windows.toggle();windows.filter=filter || "all" }
     function openDeskTools(page) { dismiss(); deskTools.show(page || "clipboard") }
     function openGuide() { dismiss(); guide.open=true }
     function previewSplash() { dismiss(); entry.preview=true; entry.begin() }
@@ -164,12 +164,14 @@ ShellRoot {
         function picker(): void { sh.openPicker() }
         function lock(): void { sh.lock() }
         function explore(): void { sh.openExplore() }
+        function apps():void { sh.openApps() }
+        function dismiss():void { sh.dismiss() }
         function windows(): void { sh.openWindows() }
-        function cycle():void { if(!windows.open)dismiss();windows.cycle(false) }
-        function previous():void { if(!windows.open)dismiss();windows.cycle(true) }
+        function cycle():void { if(sh.realmSheet && sh.realmSheet.cycle!==undefined) {if(sh.realmSheet.mode!=="windows")dismiss();sh.realmSheet.cycle(false)} else {if(!windows.open)dismiss();windows.cycle(false)} }
+        function previous():void { if(sh.realmSheet && sh.realmSheet.cycle!==undefined) {if(sh.realmSheet.mode!=="windows")dismiss();sh.realmSheet.cycle(true)} else {if(!windows.open)dismiss();windows.cycle(true)} }
         function recover():void { WindowMode.recoverAll() }
         function freeWindows():void { if(Quickshell.env("MARTIN_OS_TEST")==="1")WindowMode.choose("free") }
-        function windowForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},windows.testGeometry,{open:windows.open})) : "{}" }
+        function windowForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},sh.realmSheet && sh.realmSheet.windowState && sh.realmSheet.mode==="windows" ? sh.realmSheet.windowState.testGeometry : windows.testGeometry,{open:windows.open || sh.realmSheet && sh.realmSheet.mode==="windows"})) : "{}" }
         function orbForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.orbTestGeometry) : "{}" }
         function guide(): void { sh.openGuide() }
         function clipboard(): void { sh.openDeskTools("clipboard") }
