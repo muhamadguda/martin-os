@@ -53,18 +53,20 @@ ShellRoot {
     property var wallpaperTestGeometry:({})
         // a realm may draw missions, windows and controls in its own language (Observatory: the sky)
     property var realmSheet: null
+    readonly property bool notificationsOpen:noticeCenter.open
     readonly property bool agentWorkOpen: agentWork.open
     readonly property bool realmSheetOpen: !!realmSheet && realmSheet.mode !== ""
     function realmRoute(mode, opts) { const was=realmSheet.mode===mode; dismiss(); if (!was || (opts && opts.create)) realmSheet.show(mode, opts) }
-    function openIntent(origin) { orbOrigin=origin || null; if (realmSheet) realmSheet.hide(); missions.open = false; now.open = false; agentWork.open=false; voicePanel.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentRequested() }
+    function openIntent(origin) { orbOrigin=origin || null; if (realmSheet) realmSheet.hide(); missions.open = false; now.open = false; agentWork.open=false; noticeCenter.open=false; voicePanel.open=false; picker.open = false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false; intentRequested() }
     // one view at a time
     function openMissions() { if (realmSheet) return realmRoute("missions"); const was=missions.open; dismiss(); if (!was) missions.toggle() }
     function createMission() { if (realmSheet) return realmRoute("missions", { create: true }); dismiss(); missions.create() }
     function openVoice() { dismiss();voicePanel.show() }
+    function openNotifications(){dismiss();noticeCenter.show()}
     function openWork(id) { dismiss(); agentWork.show(id || "") }
     function openNow() { const was=now.open; dismiss(); if (!was) now.toggle() }
     function openPicker() { const was=picker.open; dismiss(); if (!was) picker.toggle() }
-    function dismiss() { if (realmSheet) realmSheet.hide(); intentDismissed(); agentWork.open=false; voicePanel.open=false; missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
+    function dismiss() { if (realmSheet) realmSheet.hide(); intentDismissed(); agentWork.open=false; noticeCenter.open=false; voicePanel.open=false; missions.open=false; now.open=false; picker.open=false; explore.open=false; windows.open=false; guide.open=false; controls.open=false; deskTools.open=false }
     function openExplore() { if (realmSheet) return realmRoute("controls"); const was=explore.open; dismiss(); if (!was) explore.toggle() }
     function confirmPower(action) { dismiss(); if (realmSheet) { realmSheet.show("controls"); realmSheet.confirm=action } else { explore.open=true;explore.page="home";explore.confirm=action } }
     function executeCatalog(id) { if(Quickshell.env("MARTIN_OS_TEST")!=="1")Quickshell.execDetached(["env","PYTHONPATH="+Commands.root,"python3","-m","martin.command_catalog","run",id]) }
@@ -91,8 +93,9 @@ ShellRoot {
     Guide { id: guide }
     Explore { id: explore; shell: sh }
     WindowSheet { id: windows }
-    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !voicePanel.open }
+    WindowFrames { shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open }
     SystemControls { id:controls; shell:sh }
+    NotificationCenter {id:noticeCenter;shell:sh}
     AgentWork { id:agentWork; shell:sh }
     VoiceReview { id:voicePanel; shell:sh }
     Connections {target:Brain;function onVoiceUnavailable(){sh.openVoice()}}
@@ -106,7 +109,7 @@ ShellRoot {
                 required property var modelData
                 Wallpaper { id:wallpaper; modelData: perScreen.modelData }
                 Timer { interval:100;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:sh.wallpaperTestGeometry=wallpaper.geometry }
-                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !voicePanel.open }
+                WindowNavigation { screenModel:perScreen.modelData;shell:sh;enabled:!locker.locked && !sh.realmSheetOpen && !deskTools.open && !windows.open && !missions.open && !picker.open && !controls.open && !explore.open && !guide.open && !now.open && !agentWork.open && !noticeCenter.open && !voicePanel.open }
                 LazyLoader {
                     active: Theme.id === "halo"
                     Scope {
@@ -173,6 +176,11 @@ ShellRoot {
         function previewReloadMissions():void {if(Quickshell.env("MARTIN_OS_TEST")==="1")Missions.refresh()}
         function missionForm():string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(sh.realmSheet ? sh.realmSheet.testGeometry : missions.testGeometry) : "{}" }
         function now(): void { sh.openNow() }
+        function notifications():void {sh.openNotifications()}
+        function notificationForm():string {return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(Object.assign({},noticeCenter.testGeometry,{open:noticeCenter.open,loaded:Notifs.loaded})) : "{}"}
+        function notificationReload():void {if(Quickshell.env("MARTIN_OS_TEST")==="1" && Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")==="1")Quickshell.reload()}
+        function notificationReset():void {if(Quickshell.env("MARTIN_OS_TEST")!=="1" || Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")!=="1")return;Object.keys(Notifs.live).forEach(key=>Notifs.dismiss(key));Notifs.records=[];Notifs.cleared=[];Notifs.quiet=false;Notifs.changed()}
+        function notificationBus():string {return Quickshell.env("MARTIN_OS_TEST")==="1" && Quickshell.env("MARTIN_OS_NOTIFICATION_TEST")==="1" ? Quickshell.env("DBUS_SESSION_BUS_ADDRESS") : ""}
         function work(): void { sh.openWork() }
         function workForm(): string { return Quickshell.env("MARTIN_OS_TEST")==="1" ? JSON.stringify(agentWork.geometry()) : "" }
         function previewAgentEndpoint(url: string): void {

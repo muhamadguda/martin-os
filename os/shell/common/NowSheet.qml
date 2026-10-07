@@ -88,6 +88,7 @@ Scope {
                         }
                         ActionButton { text: "Close"; onClicked: ns.open=false }
                         ActionButton { text:"Agent activity & decisions"; onClicked:ns.shell.openWork() }
+                        ActionButton {text:"Notifications · "+Notifs.activeRecords.length;onClicked:ns.shell.openNotifications()}
                         ActionButton { text:"Connections & controls"; onClicked:ns.shell.openControls() }
                         // MARTIN, and how much he may speak up (the autonomy dial)
                         Column {

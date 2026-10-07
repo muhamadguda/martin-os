@@ -43,3 +43,4 @@ AgentWork 1.0 AgentWork.qml
 IntentFeedback 1.0 IntentFeedback.qml
 IntentCategories 1.0 IntentCategories.qml
 WindowArrangement 1.0 WindowArrangement.qml
+NotificationCenter 1.0 NotificationCenter.qml

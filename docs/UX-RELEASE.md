@@ -18,7 +18,7 @@ Telegram, streaming-ASR and wake changes. A UI mockup or a backend without its U
 | 9 | Explicit contextual suggestions | Complete: goal, decision and saved-result flows verified in all 7 realms at both sizes |
 | 10 | Mission window arrangement and working continuity | Complete: actual window arrangement/undo, travel continuity and live mission edits verified |
 | 11 | Window switching previews and keyboard behavior | Complete: actual previews, cycling/release, close-safe selection and restore verified across all 7 realms |
-| 12 | Notifications, grouping, actions and history | Pending |
+| 12 | Notifications, grouping, actions and history | Complete: real app lifecycle/history across all 7 realms at both sizes |
 | 13 | Consistent interaction states | Pending |
 | 14 | Responsive layouts, scaling and multiple monitors | Pending |
 | 15 | Accessibility, reduced motion and text size | Pending |
@@ -56,7 +56,7 @@ The harness has an isolated virtual-output mode.
 
 Headless-output command source: [Hyprland documentation](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
 
-Items 1–11 are complete. Next: notifications, grouping, actions and history (item 12).
+Items 1–12 are complete. Next: consistent interaction states (item 13).
 
 ## Agent activity (item 2)
 
@@ -243,3 +243,28 @@ shortcut delivery. Observatory's actual mission/app-launch regression also passe
 Pure tests exercise the actual reconciliation/opening handlers, including an empty list
 and a cycle beginning before the deferred overview reset. QA waits for fresh keyboard
 readiness rather than using an old view's geometry.
+
+## App notifications (item 12)
+
+Notifications opens from search, Now, or a banner. It groups actual app messages,
+searches their source text, separates live notices from finished history, and exposes
+only the sender’s current action objects. Replacement updates one record. Closing,
+expiry or a nonresident action removes action buttons; archived metadata cannot replay
+an app action. Pause banners keeps incoming history and agent decisions available.
+Clear finished has a session-local metadata undo. Expanded message text remains scrollable.
+
+History is written atomically with private permissions, capped at 100 entries and 14 days;
+transient notifications are excluded. Reload restores a surviving live notification once
+and still observes its replacement. A fresh history load marks saved records inactive.
+The implementation follows the [notification protocol](https://specifications.freedesktop.org/notification/latest-single/)
+for replacement IDs, actions and expiry. Quickshell 0.3.1’s installed implementation
+forwards timeout milliseconds unchanged, despite documentation describing seconds;
+this is verified against [its source](https://github.com/quickshell-mirror/quickshell/blob/v0.3.1/src/services/notifications/notification.cpp).
+
+Actual persistent app senders on a private test session bus verify delivery of action and
+close signals, replacement, expiry, grouping, live filtering, clear/undo, typed search,
+banner preference and private persistence in all seven realms at 1280×720 and 1536×864.
+Both runs also verify hot reload and transient exclusion. Pure tests cover grouping,
+prototype-safe app keys, bounded retention and malformed metadata. Halo and Vanguard
+screenshots were inspected; the live shell remains active. Tests never claim the host
+notification bus or send fixture notifications to the user’s real desktop.

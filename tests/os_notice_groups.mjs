@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync(new URL('../os/shell/services/NoticeGroups.js',import.meta.url),'utf8').replace(/^\.pragma library\s*/,''),context);
+const rows=[{app:'Mail',appKey:'mail',title:'Old',body:'Invoice',created:1,active:false},{app:'Calendar',appKey:'calendar',title:'Meeting',body:'',created:2,active:true},{app:'Mail',appKey:'mail',title:'New',body:'',created:3,active:true},{app:'Edge',appKey:'__proto__',title:'Safe',body:'',created:4,active:false}];
+const groups=context.group(rows,'',false);
+assert.equal(groups.length,3);assert.equal(groups[0].key,'__proto__');assert.equal(groups[1].rows[0].title,'New');assert.equal(groups[1].rows.length,2);
+assert.equal(context.group(rows,'invoice',false)[0].rows[0].title,'Old');
+assert.equal(context.group(rows,'',true).length,2);assert.equal(context.group(rows,'missing',false).length,0);
+console.log('PASS source grouping, latest ordering, body search, active filter and prototype-safe app keys');

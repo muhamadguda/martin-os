@@ -104,7 +104,8 @@ Item {
         { kind: "cmd", title: "Wi-Fi", sub:"Wireless networks", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Bluetooth", sub:"Pair and connect devices", run:()=>im.shell.openControls() },
         { kind: "cmd", title: "Network", sub:"Ethernet, connections, and VPN", run:()=>im.shell.openControls() },
-        { kind: "cmd", title: "Voice & transcript", aliases:["edit transcript","voice","spoken request"], sub:"Listen, interrupt, or edit your spoken request", run:()=>im.shell.openVoice() }]
+        { kind: "cmd", title: "Voice & transcript", aliases:["edit transcript","voice","spoken request"], sub:"Listen, interrupt, or edit your spoken request", run:()=>im.shell.openVoice() },
+        {kind:"cmd",title:"Notifications",aliases:["alerts","notification history"],sub:"Grouped app messages and live actions",run:()=>im.shell.openNotifications()}]
     readonly property var paths: Context.build({missionName:Missions.currentName,goal:Missions.goalOf(Missions.current),windowCount:Missions.windowsOf(Missions.current).length,jobs:Brain.recentJobs},[commands[0], commands[2], commands[9], commands[10], commands[8], commands[1]]).map(item=>{
         if (item.route === "windows") item.run=()=>im.shell.openWindows("mission")
         if (item.route === "decision" || item.route === "result") item.run=()=>im.shell.openWork(item.jobId)

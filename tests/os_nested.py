@@ -18,7 +18,7 @@ import tempfile
 import time
 
 
-def prepare(size):
+def prepare(size, notifications=False):
     root = Path(__file__).resolve().parents[1]
     dest = Path(tempfile.mkdtemp(prefix='mqa-', dir='/tmp'))
     home = dest / 'home'
@@ -67,7 +67,7 @@ def prepare(size):
         if line.startswith('source = '):
             line = f'source = {config}/hypr-theme.conf'
         elif line.startswith('exec-once = '):
-            line = f'exec-once = quickshell -p {root}/os/shell > {dest}/shell.log 2>&1'
+            line = f'exec-once = {"dbus-run-session -- " if notifications else ""}quickshell -p {root}/os/shell > {dest}/shell.log 2>&1'
         elif line.startswith('monitor = '):
             line = f'monitor = , {size}, auto, 1'
         line = line.replace('~/src/martin', str(root))
@@ -82,9 +82,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--size', choices=['1280x720', '1536x864'], default='1280x720')
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--notifications',action='store_true',help='Test notification delivery only on a private session bus')
     parser.add_argument('--headless',action='store_true',help='Create a virtual test output without a visible preview window')
     args = parser.parse_args()
-    dest, conf, env = prepare(args.size)
+    dest, conf, env = prepare(args.size,args.notifications)
+    if args.notifications:env["MARTIN_OS_NOTIFICATION_TEST"]="1"
     print(f'QA directory: {dest}', flush=True)
     print(f'Nested commands: XDG_RUNTIME_DIR={dest}/run hyprctl instances -j', flush=True)
     if args.prepare_only:

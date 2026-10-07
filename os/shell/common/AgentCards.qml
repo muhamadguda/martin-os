@@ -13,7 +13,7 @@ Column {
     property real screenH: 864
     property real originX: 0
     property real originY: 0
-    visible: !shell || !shell.agentWorkOpen
+    visible: !shell || (!shell.agentWorkOpen && !shell.notificationsOpen)
     spacing: 10
 
     // transient events
@@ -32,8 +32,8 @@ Column {
         target: Notifs
         function onLatestChanged() {
             const e = Notifs.latest
-            if (!e) return
-            ac.shown = ac.shown.concat([e]).slice(-3)
+            if (!e || Notifs.quiet) return
+            ac.shown = ac.shown.filter(item=>item.kind!=="notify" || item.appKey!==e.appKey).concat([e]).slice(-3)
             ac.shell.sound("focus")
             expire.restart()
         }
@@ -53,12 +53,12 @@ Column {
     Repeater {
         model: ac.shown
         delegate: Card {
-            title: modelData.title
+            title: modelData.kind==="notify" ? modelData.app+" · "+modelData.title : modelData.title
             body: modelData.body
             tone: modelData.kind === "fail" ? Theme.neg : modelData.kind === "alert" ? Theme.accent2 : modelData.kind === "done" ? Theme.pos : Theme.accent
             glyph: modelData.kind === "notify" ? "\u{F009A}" : modelData.kind === "done" ? "\u{F012C}" : modelData.kind === "made" ? "\u{F0219}" : modelData.kind === "alert" ? "\u{F009A}" : modelData.kind === "fail" ? "\u{F0159}" : "\u{F0E1E}"
             actions: modelData.kind === "made" ? [["Open", () => Brain.showArtifact(modelData.ref)]]
-                   : modelData.kind === "notify" && modelData.notif ? modelData.notif.actions.slice(0, 2).map(a => [a.text, () => a.invoke()]) : []
+                   : modelData.kind === "notify" ? Notifs.actionsFor(modelData.key).slice(0,2).map(a=>[a.text,()=>Notifs.invoke(modelData.key,a.id)]).concat([["History",()=>ac.shell.openNotifications()]]) : []
         }
     }
 
@@ -98,7 +98,7 @@ Column {
                 width: card.width - 70
                 spacing: 3
                 Text { width: parent.width; text: card.title; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.ink }
-                Text { width: parent.width; text: card.body; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
+                Text { width: parent.width; text: card.body; textFormat:Text.PlainText; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; font.family: Theme.ui; font.pixelSize: 12; color: Theme.soft }
                 Row {
                     visible: card.actions.length > 0
                     spacing: 8
