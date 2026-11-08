@@ -4,7 +4,8 @@
 #   physics (hypr-theme.conf), and Qt/KDE apps get the matching colours, widgets, icons, fonts.
 set -e
 T=${1:?usage: martin-experience halo|monolith|solace|vanguard}
-ID=$HOME/src/martin/identity
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+ID=$ROOT/identity
 TD=$ID/themes/$T
 [ -d "$TD" ] || { echo "no such experience: $T"; exit 1; }
 cd "$ID"

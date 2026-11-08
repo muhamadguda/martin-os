@@ -11,7 +11,6 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Widgets
 import ".."
 import "../common"
 import "../services"
@@ -150,5 +149,6 @@ Scope {
 
     // ---------------- a letter to him ----------------
     Letter { id: letter; screen: calm.screen; shell: calm.shell }
+    function closeIntent() { letter.open = false }
     function openIntent() { letter.toggle() }
 }

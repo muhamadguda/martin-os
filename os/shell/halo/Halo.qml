@@ -12,10 +12,8 @@
     Shape changes are springs (lightly underdamped), so it moves like one living object.
 */
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Widgets
 import ".."
 import "../common"
 import "../services"
@@ -44,7 +42,7 @@ PanelWindow {
     readonly property string mode: intent ? "intent" : live ? "live" : "rest"
 
     // ---------------- size per mode ----------------
-    readonly property real targetW: mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 40)
+    readonly property real targetW: mode === "intent" ? 760 : mode === "live" ? Math.min(760, Math.max(560, liveText.implicitWidth + 140)) : Math.max(420, restRow.implicitWidth + 76)
     readonly property real targetH: mode === "intent" ? (q ? Math.min(560, restH + 22 + results.contentHeight + (results.count ? 14 : 0)) : restH + brief.implicitHeight + 34)
                                   : mode === "live" ? Math.min(300, restH + 26 + liveText.paintedHeight + 18) : restH
     Item {
@@ -176,7 +174,7 @@ PanelWindow {
                     font: field.font; color: Theme.faint
                 }
                 Keys.onPressed: e => {
-                    if (e.key === Qt.Key_Escape) { if (field.text) field.text = ""; else win.closeIntent(); e.accepted = true }
+                    if (e.key === Qt.Key_Escape) { win.closeIntent(); e.accepted = true }
                     else if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier))) { results.decrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) { results.incrementCurrentIndex(); win.shell.sound("select"); e.accepted = true }
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { win.run(results.currentIndex); e.accepted = true }

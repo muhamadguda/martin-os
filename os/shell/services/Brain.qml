@@ -7,7 +7,10 @@ import "../common"
 Singleton {
     id: b
     property alias link: ml
-    MartinLink { id: ml }
+    MartinLink {
+        id: ml
+        serverUrl: Quickshell.env("MARTIN_WS") || "ws://127.0.0.1:47800"
+    }
     readonly property bool online: ml.online
     readonly property string state: ml.online ? ml.state : "offline"
     readonly property bool live: ["listening", "thinking", "speaking"].indexOf(state) >= 0

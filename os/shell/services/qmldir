@@ -1,0 +1,5 @@
+singleton Apps 1.0 Apps.qml
+singleton Brain 1.0 Brain.qml
+singleton Missions 1.0 Missions.qml
+singleton Now 1.0 Now.qml
+singleton Stream 1.0 Stream.qml

@@ -5,7 +5,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
-import Quickshell.Hyprland
 import ".."
 import "../services"
 
@@ -29,6 +28,9 @@ Scope {
             Component.onCompleted: { tIn.start(); keys.forceActiveFocus(); sel = Math.max(0, Missions.list.indexOf(Missions.current)) }
             NumberAnimation { id: tIn; target: win; property: "t"; from: 0; to: 1; duration: Theme.slow; easing.type: Easing.OutQuint }
             property int sel: 0
+            readonly property int pageSize: Math.max(1, Math.floor((win.width - 80) / 298))
+            readonly property int pageStart: Math.floor(sel / pageSize) * pageSize
+            onCountChanged: sel = Math.min(sel, count - 1)
             readonly property int count: Missions.list.length + 1
 
             Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.55 : 0.3); opacity: win.t }
@@ -56,23 +58,24 @@ Scope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 18
                     Repeater {
-                        model: Missions.list
+                        model: Missions.list.slice(win.pageStart, win.pageStart + win.pageSize)
                         delegate: MouseArea {
                             id: card
                             required property var modelData
                             required property int index
-                            readonly property bool on: win.sel === index
+                            readonly property int missionIndex: win.pageStart + index
+                            readonly property bool on: win.sel === missionIndex
                             readonly property var wins: Missions.windowsOf(modelData)
                             width: 280; height: 200
                             hoverEnabled: true
-                            onContainsMouseChanged: if (containsMouse) { win.sel = index; mv.shell.sound("hover") }
+                            onContainsMouseChanged: if (containsMouse) { win.sel = missionIndex; mv.shell.sound("hover") }
                             onClicked: { Missions.go(modelData); mv.open = false }
                             scale: on ? 1.04 : 1
                             Behavior on scale { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } }
                             Glass {
                                 anchors.fill: parent
                                 radius: Theme.id === "monolith" ? 0 : Theme.id === "vanguard" ? 3 : 24
-                                sx: (win.width - (Missions.list.length + 1) * 298) / 2 + card.index * 298; sy: win.height / 2 - 40
+                                sx: card.mapToItem(null, 0, 0).x; sy: card.mapToItem(null, 0, 0).y
                                 screenW: win.width; screenH: win.height
                                 glow: Theme.accent; glowAmount: card.on ? 0.5 : 0
                                 tint: 0.55
@@ -111,6 +114,7 @@ Scope {
                     }
                     // a new mission
                     Item {
+                        visible: Missions.list.length >= win.pageStart && Missions.list.length < win.pageStart + win.pageSize
                         width: 280; height: 200
                         readonly property bool on: win.sel === Missions.list.length
                         scale: on ? 1.04 : 1
@@ -120,7 +124,7 @@ Scope {
                             radius: Theme.id === "monolith" ? 0 : Theme.id === "vanguard" ? 3 : 24
                             color: "transparent"
                             border.width: 1.5
-                            border.color: parent.on ? Theme.accent : Qt.rgba(1, 1, 1, 0.22)
+                            border.color: parent.on ? Theme.accent : Theme.a(Theme.ink, 0.3)
                         }
                         Column {
                             anchors.centerIn: parent
@@ -131,9 +135,12 @@ Scope {
                                 id: newName
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
+                                clip: true
+                                readOnly: true
+                                activeFocusOnPress: false
                                 font.family: Theme.display; font.pixelSize: 17
                                 color: Theme.ink
-                                Text { anchors.fill: parent; horizontalAlignment: Text.AlignHCenter; visible: !newName.text; text: "Name a new mission"; font: newName.font; color: Theme.faint }
+                                Text { anchors.fill: parent; horizontalAlignment: Text.AlignHCenter; visible: !newName.text; text: "Name a new mission"; font: newName.font; color: Theme.dim }
                             }
                         }
                     }
@@ -148,7 +155,7 @@ Scope {
                     else if (e.key === Qt.Key_Left || e.key === Qt.Key_Backtab) { win.sel = (win.sel - 1 + win.count) % win.count; mv.shell.sound("select") }
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
                         if (win.sel < Missions.list.length) Missions.go(Missions.list[win.sel])
-                        else if (newName.text.trim()) Missions.begin(newName.text.trim(), "")
+                        else if (!Missions.begin(newName.text.trim(), "")) { e.accepted = true; return }
                         mv.open = false
                     } else if (e.key === Qt.Key_Delete && win.sel < Missions.list.length && Missions.list[win.sel].id !== 1) {
                         Missions.end(Missions.list[win.sel]); mv.shell.sound("close")

@@ -15,7 +15,7 @@ Scope {
     property var shell
     property bool open: false
     function toggle() { open = !open; shell.sound(open ? "open" : "close") }
-    readonly property string base: Quickshell.env("HOME") + "/src/martin/identity/themes/"
+    readonly property string base: Qt.resolvedUrl("../../../identity/themes/").toString().replace(/^file:\/\//, "")
     readonly property var realms: [
         { id: "halo", kname: "MartinOS-Halo", how: "Talk. Everything is a conversation.",
           lines: ["One floating halo is the whole interface", "Ask, open, or begin a mission in one line", "Liquid glass; the light rises when he speaks"] },
@@ -43,7 +43,7 @@ Scope {
             function apply(i) {
                 const r = pk.realms[i]
                 pk.shell.sound("launch")
-                Quickshell.execDetached([Quickshell.env("HOME") + "/src/martin/os/bin/martin-experience", r.id])
+                Quickshell.execDetached([Qt.resolvedUrl("../../bin/martin-experience").toString().replace(/^file:\/\//, ""), r.id])
                 pk.open = false
             }
 
@@ -183,6 +183,8 @@ Scope {
                 Text {
                     text: p.realm.id === "monolith" || p.realm.id === "vanguard" ? (p.tk.name || "").toUpperCase() : p.tk.name || ""
                     font.family: p.ty.display || "Geist"
+                    width: parent.width
+                    fontSizeMode: Text.Fit; minimumPixelSize: 20
                     font.pixelSize: p.realm.id === "monolith" ? 40 : p.realm.id === "vanguard" ? 30 : 34
                     font.weight: p.realm.id === "halo" ? Font.DemiBold : p.realm.id === "monolith" ? Font.Black : Font.Normal
                     font.letterSpacing: p.realm.id === "vanguard" ? 4 : p.realm.id === "halo" ? -0.8 : 0

@@ -43,11 +43,12 @@ ShellRoot {
 
     // ---- verbs every experience shares ------------------------------------------------------
     signal intentRequested()
-    function openIntent() { intentRequested() }
+    signal intentDismissed()
+    function openIntent() { missions.open = false; now.open = false; picker.open = false; intentRequested() }
     // one view at a time
-    function openMissions() { now.open = false; picker.open = false; missions.toggle() }
-    function openNow() { missions.open = false; picker.open = false; now.toggle() }
-    function openPicker() { missions.open = false; now.open = false; picker.toggle() }
+    function openMissions() { intentDismissed(); now.open = false; picker.open = false; missions.toggle() }
+    function openNow() { intentDismissed(); missions.open = false; picker.open = false; now.toggle() }
+    function openPicker() { intentDismissed(); missions.open = false; now.open = false; picker.toggle() }
     function lock() { Quickshell.execDetached(["loginctl", "lock-session"]) }
 
     Variants {
@@ -64,7 +65,7 @@ ShellRoot {
                             id: halo
                             modelData: perScreen.modelData
                             shell: sh
-                            Connections { target: sh; function onIntentRequested() { halo.intent ? halo.closeIntent() : halo.openIntent() } }
+                            Connections { target: sh; function onIntentRequested() { halo.intent ? halo.closeIntent() : halo.openIntent() } function onIntentDismissed() { halo.closeIntent() } }
                         }
                         Corners { screen: perScreen.modelData; shell: sh }
                     }
@@ -73,7 +74,7 @@ ShellRoot {
                     active: Theme.id === "monolith"
                     Scope {
                         Spine { id: spine; modelData: perScreen.modelData; shell: sh
-                                Connections { target: sh; function onIntentRequested() { spine.openIntent() } } }
+                                Connections { target: sh; function onIntentRequested() { spine.openIntent() } function onIntentDismissed() { spine.closeIntent() } } }
                         Subtitle { modelData: perScreen.modelData }
                         Corners { screen: perScreen.modelData; shell: sh; missionChip: false; nowChip: false }
                     }
@@ -81,12 +82,12 @@ ShellRoot {
                 LazyLoader {
                     active: Theme.id === "solace"
                     Calm { id: calm; screen: perScreen.modelData; shell: sh
-                           Connections { target: sh; function onIntentRequested() { calm.openIntent() } } }
+                           Connections { target: sh; function onIntentRequested() { calm.openIntent() } function onIntentDismissed() { calm.closeIntent() } } }
                 }
                 LazyLoader {
                     active: Theme.id === "vanguard"
                     Deck { id: deck; screen: perScreen.modelData; shell: sh
-                           Connections { target: sh; function onIntentRequested() { deck.openIntent() } } }
+                           Connections { target: sh; function onIntentRequested() { deck.openIntent() } function onIntentDismissed() { deck.closeIntent() } } }
                 }
             }
         }

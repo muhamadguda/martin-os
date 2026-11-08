@@ -22,13 +22,27 @@ Singleton {
     readonly property string currentName: current ? label(current) : "Home"
     // every workspace that is a mission (named) or holds windows, in creation order
     // (named workspaces get negative ids from Hyprland; special ones are scratch areas)
-    readonly property var list: Hyprland.workspaces.values
-        .filter(w => !String(w.name || "").startsWith("special"))
-        .sort((a, b) => {
-            const ra = a.id > 0 ? a.id : 1000 + ((meta[label(a)] || {}).created || 0) / 1e12
-            const rb = b.id > 0 ? b.id : 1000 + ((meta[label(b)] || {}).created || 0) / 1e12
-            return ra - rb
+    readonly property var list: {
+        const live = Hyprland.workspaces.values.filter(w => !String(w.name || "").startsWith("special:"))
+        // Hyprland removes empty, inactive workspaces; their saved goals remain reachable.
+        const saved = Object.keys(meta).filter(name => !live.some(w => w.name === name))
+            .map(name => ({ id: 0, name: name }))
+        return live.concat(saved).sort((a, b) => {
+            if (a.id > 0 && b.id > 0) return a.id - b.id
+            if (a.id > 0) return -1
+            if (b.id > 0) return 1
+            return ((meta[label(a)] || {}).created || 0) - ((meta[label(b)] || {}).created || 0)
         })
+    }
+    function preview(limit) {
+        const shown = list.slice(0, limit)
+        if (current && !shown.some(w => w.name === current.name) && !String(current.name).startsWith("special:"))
+            shown[shown.length ? shown.length - 1 : 0] = current
+        return shown
+    }
+    function selector(w) { return /^\d+$/.test(w.name) ? String(w.id) : "name:" + w.name }
+    function address(t) { return "address:0x" + String(t.address).replace(/^0x/, "") }
+    function validName(name) { return !!name && !/^\d+$/.test(name) && !/^special(?::|$)/.test(name) && !/[\n\r,;]/.test(name) }
 
     function label(w) {
         if (!w) return "Home"
@@ -36,31 +50,33 @@ Singleton {
         return /^\d+$/.test(n) ? (w.id === 1 ? "Home" : "Space " + n) : n
     }
     function windowsOf(w) {
-        return Hyprland.toplevels.values.filter(t => t.workspace && w && t.workspace.id === w.id)
+        return Hyprland.toplevels.values.filter(t => t.workspace && w && (w.id !== 0 && t.workspace.id === w.id))
     }
     function goalOf(w) { const e = meta[label(w)]; return e ? e.goal || "" : "" }
-    function go(w) { if (w) Hyprland.dispatch("workspace " + (/^\d+$/.test(w.name) ? w.id : "name:" + w.name)) }
+    function go(w) { if (w) Hyprland.dispatch("workspace " + selector(w)) }
     function begin(name, goal) {
         name = String(name || "").trim()
-        if (!name) return
+        if (!validName(name)) return false
         const mm = Object.assign({}, meta)
-        mm[name] = { goal: goal || "", created: Date.now() }
+        mm[name] = { goal: goal || (mm[name] || {}).goal || "", created: (mm[name] || {}).created || Date.now() }
         meta = mm
         save()
         Hyprland.dispatch("workspace name:" + name)
+        return true
     }
     function rename(w, name) {
-        if (!w || !name) return
+        name = String(name || "").trim()
+        if (!w || !validName(name) || meta[name]) return
         const old = label(w), mm = Object.assign({}, meta)
         if (mm[old]) { mm[name] = mm[old]; delete mm[old] }
         meta = mm; save()
-        Hyprland.dispatch("renameworkspace " + w.id + " " + name)
+        if (w.id !== 0) Hyprland.dispatch("renameworkspace " + w.id + " " + name)
     }
     function end(w) {           // close the mission: its windows go home, the name is forgotten
-        if (!w) return
-        windowsOf(w).forEach(t => Hyprland.dispatch("movetoworkspacesilent 1,address:0x" + t.address))
+        if (!w || w.id === 1) return
+        windowsOf(w).forEach(t => Hyprland.dispatch("movetoworkspacesilent 1," + address(t)))
         const mm = Object.assign({}, meta); delete mm[label(w)]; meta = mm; save()
         Hyprland.dispatch("workspace 1")
     }
-    function moveHere(toplevel) { if (toplevel && current) Hyprland.dispatch("movetoworkspacesilent " + current.id + ",address:0x" + toplevel.address) }
+    function moveHere(toplevel) { if (toplevel && current) Hyprland.dispatch("movetoworkspacesilent " + selector(current) + "," + address(toplevel)) }
 }

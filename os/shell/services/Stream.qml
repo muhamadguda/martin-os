@@ -30,6 +30,7 @@ Singleton {
             if (!l) continue
             let e
             try { e = JSON.parse(l) } catch (x) { continue }
+            if (!e || typeof e !== "object" || Array.isArray(e)) continue
             const ev = e.event
             if (!ev && e.heard !== undefined) {
                 out.push({ ts: e.ts, kind: "talk", title: e.heard, body: e.reply || "", ref: e.source || "voice" })
@@ -48,7 +49,10 @@ Singleton {
             }
         }
         const prev = events.length ? events[events.length - 1] : null
-        events = out.slice(-80)
+        events = out.slice(-80).map(e => Object.assign({}, e, {
+            ts: String(e.ts || ""), title: String(e.title || "Update"),
+            body: String(e.body || ""), ref: String(e.ref || "")
+        }))
         const last = events.length ? events[events.length - 1] : null
         if (last && prev && (last.ts !== prev.ts || last.title !== prev.title)) latest = last
     }
