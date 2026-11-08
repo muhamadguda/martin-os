@@ -48,7 +48,8 @@ ShellRoot {
     function openMissions() { now.open = false; picker.open = false; missions.toggle() }
     function openNow() { missions.open = false; picker.open = false; now.toggle() }
     function openPicker() { missions.open = false; now.open = false; picker.toggle() }
-    function lock() { Quickshell.execDetached(["loginctl", "lock-session"]) }
+    function lock() { locker.request() }
+    Lock { id: locker }
 
     Variants {
         model: Quickshell.screens
