@@ -7,6 +7,7 @@ Singleton {
     property var items:[]
     property var groups:[]
     property string version:"missing"
+    property var controlGeometry: ({})
     property bool rail:true
     property bool watching:false
     property string message:""

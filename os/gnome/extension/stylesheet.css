@@ -1,0 +1,26 @@
+.martin-indicator { spacing: 7px; }
+.martin-orb { width: 64px; height: 64px; border-radius: 32px; font-size: 38px; color: #ffe4c4; background-color: #30231e; border: 2px solid #e66100; box-shadow: 0 0 18px 4px rgba(230,97,0,0.35); }
+.martin-orb:hover, .martin-orb:focus { background-color: #704124; border-color: #ffe4c4; }
+.martin-actions { spacing: 12px; }
+.martin-dialog { width: 620px; padding: 30px; }
+.martin-dialog .martin-title { font-size: 30px; font-weight: 700; }
+.martin-dialog .martin-subtitle { font-size: 15px; padding-bottom: 4px; }
+.martin-dialog .martin-field-label { font-weight: 600; padding-top: 18px; padding-bottom: 8px; }
+.martin-dialog .martin-entry { padding: 12px; }
+.martin-dialog .martin-status { padding-top: 16px; font-size: 13px; }
+.martin-dialog .martin-parked { padding: 10px; border-radius: 8px; text-align: left; }
+.martin-dialog .martin-parked:focus, .martin-dialog .martin-parked:hover { background-color: rgba(128,128,128,0.18); }
+.martin-forge { background-color: #24211f; color: #e5dfd8; border-top: 3px solid #e66100; }
+.martin-atlas { background-color: #f4f2ec; color: #242c32; border-top: 3px solid #218c9a; }
+.martin-tide { background-color: #233842; color: #e1e8eb; border-top: 3px solid #9ebbc7; }
+.martin-atlas .martin-entry { background-color: #ffffff; color: #242c32; }
+
+.martin-dialog .modal-dialog-content-box { spacing: 12px; }
+.martin-forge .martin-entry, .martin-atlas .martin-entry, .martin-tide .martin-entry { border: 1px solid rgba(128,128,128,0.4); }
+.martin-atlas .martin-subtitle { color: #626b6e; }
+.martin-forge .modal-dialog-button:default { background-color: #e66100; color: #ffffff; }
+.martin-atlas .modal-dialog-button:default { background-color: #147b86; color: #ffffff; }
+.martin-tide .modal-dialog-button:default { background-color: #9ebbc7; color: #192a35; }
+.martin-dialog .modal-dialog-button:default:focus { border: 2px solid white; }
+
+.martin-forge .martin-subtitle, .martin-tide .martin-subtitle { color: #b8bab8; }

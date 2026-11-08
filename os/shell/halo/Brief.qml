@@ -162,7 +162,7 @@ Column {
                 id: fa
                 width: 44; height: 44
                 hoverEnabled: true
-                onClicked: { br.shell.sound("launch"); Apps.launch(modelData); br.done() }
+                onClicked: { const app=modelData; br.shell.sound("launch"); br.done(); Apps.launch(app) }
                 Rectangle { anchors.fill: parent; radius: 12; color: fa.containsMouse ? Theme.a(Theme.ink, 0.10) : "transparent"; Behavior on color { ColorAnimation { duration: Theme.fast } } }
                 IconImage { anchors.centerIn: parent; implicitSize: 30; source: Quickshell.iconPath(modelData.icon, "application-x-executable") }
                 GlassTip { text: modelData.name; shown: fa.containsMouse; anchors.horizontalCenter: parent.horizontalCenter; y: -height - 6 }

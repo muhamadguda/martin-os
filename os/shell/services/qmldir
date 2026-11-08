@@ -17,3 +17,8 @@ singleton UiPreferences 1.0 UiPreferences.qml
 singleton ResourceSearch 1.0 ResourceSearch.qml
 singleton Routines 1.0 Routines.qml
 singleton StagingShelf 1.0 StagingShelf.qml
+
+singleton CaptureAccess 1.0 CaptureAccess.qml
+
+singleton DesktopModes 1.0 DesktopModes.qml
+singleton Presentation 1.0 Presentation.qml

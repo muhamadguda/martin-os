@@ -10,7 +10,7 @@ Rectangle {
     readonly property bool hovered: mouse.containsMouse
     signal clicked()
     implicitWidth: label.implicitWidth+28; implicitHeight: Math.max(40,label.implicitHeight+20)
-    radius: Theme.id === "monolith" || Theme.id === "vanguard" ? 2 : 12
+    radius: Theme.corner("button", 12)
     color: primary ? (mouse.containsMouse ? Qt.darker(Theme.accent, 1.08) : Theme.accent) : mouse.containsMouse ? Theme.surface2 : Theme.surface
     border.width: 1; border.color: activeFocus || mouse.containsMouse ? Theme.accent : Theme.a(Theme.accent,0.45)
     opacity: enabled ? 1 : 0.5
@@ -38,6 +38,8 @@ Rectangle {
     Rectangle { x:button.radius; y:1; width:Math.max(0,parent.width-button.radius*2); height:1; color:Theme.a(button.primary ? Theme.accentInk : Theme.ink,0.09) }
     Text {
         id: label; anchors.centerIn: parent
+        width: Math.min(implicitWidth, Math.max(0, button.width-28)); elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: button.text; font.family: Theme.ui; font.pixelSize: Theme.font(13)
         color: button.primary ? Theme.accentInk : Theme.accent
     }

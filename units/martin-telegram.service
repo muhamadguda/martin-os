@@ -8,7 +8,9 @@ Type=simple
 Environment=PYTHONUNBUFFERED=1 PYTHONPATH=%h/src/martin
 ExecStart=%h/.local/share/martin/venv/bin/python -m martin.telegram_bridge serve
 Restart=always
-RestartSec=5
+RestartSec=10
+RestartSteps=6
+RestartMaxDelaySec=300
 Nice=5
 CPUWeight=50
 

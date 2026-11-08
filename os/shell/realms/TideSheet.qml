@@ -67,6 +67,7 @@ Scope {
                 }
                 Loader {id:content;anchors {left:parent.left;right:parent.right;top:tabs.bottom;topMargin:28;bottom:footer.top;bottomMargin:24} sourceComponent:tide.mode==="missions" ? missionsPage : tide.mode==="windows" ? windowsPage : tide.mode==="apps" ? appsPage : controlsPage}
                 Flow {id:footer;anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:24
+                    DetailLink {text:"Staging shelf";onClicked:tide.shell.openShelf()}
                     DetailLink {text:"Clipboard";onClicked:tide.shell.openDeskTools("clipboard")}
                     DetailLink {text:"Screenshot";onClicked:tide.shell.openDeskTools("capture")}
                     DetailLink {text:"Another realm";onClicked:tide.shell.openPicker()}

@@ -122,7 +122,7 @@ PanelWindow {
             id: day
             x: 0; width: parent.width
             y: keys.y + keys.height + 26
-            height: Math.max(0, parent.height - y - 80)
+            height: Math.max(0, parent.height - y - 126)
             readonly property real t0: 6 * 60
             readonly property real t1: 24 * 60
             function yAt(mins) { return Math.max(0, Math.min(1, (mins - t0) / (t1 - t0))) * height }
@@ -186,9 +186,13 @@ PanelWindow {
             }
         }
 
+        CaptureAccessControl {shell:sp.shell;compact:true;x:(sp.rail-width)/2;anchors.bottom:shelf.top;anchors.bottomMargin:6}
+        ShelfControl { id:shelf; shell:sp.shell; compact:true; x:(sp.rail-width)/2; anchors.bottom:seat.top; anchors.bottomMargin:10 }
+
         // ---------------- the orb, bottom-left ----------------
         OrbSeat {
             id: seat
+            shelfTarget:shelf
             x: (sp.rail - size) / 2
             anchors.bottom: parent.bottom; anchors.bottomMargin: 14
             size: 42

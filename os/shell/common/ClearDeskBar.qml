@@ -15,7 +15,7 @@ Scope {
         exclusionMode:ExclusionMode.Ignore;color:"transparent"
         WlrLayershell.layer:WlrLayer.Overlay;WlrLayershell.namespace:"martin-clear-desk"
         WlrLayershell.keyboardFocus:WlrKeyboardFocus.None
-        Rectangle {anchors.fill:parent;radius:Theme.upper ? 2 : 14;color:Theme.bg;border.width:1;border.color:Theme.accent}
+        Rectangle {anchors.fill:parent;radius:Theme.corner("dialog",14);color:Theme.bg;border.width:1;border.color:Theme.accent}
         Row {
             id:controls;anchors.centerIn:parent;spacing:10
             Column {

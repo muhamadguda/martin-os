@@ -1,0 +1,60 @@
+# Martin OS for GNOME 50: three realms and a pass/fail critique checklist
+
+Each realm changes how the desktop behaves, not just its colour. A realm switch writes only native GNOME settings: light/dark, accent colour, wallpaper and notification banners. Shell chrome is never restyled.
+
+## Realm identities
+
+**1. Forge: deep work**
+- **Scheme and accent:** forced dark, GNOME **orange** accent.
+- **Palette:** basalt `#1C1B1A`, slag `#3A3634`, ember `#E66100`, ash `#C9C2BA`.
+- **Wallpaper:** flat basalt field with three warm, slightly tilted rock layers in the lower 35%. A thin ember seam runs through one layer, off-centre to the left. The top 60% stays nearly empty so workspace thumbnails read cleanly. The light variant uses limestone layers with a rust seam.
+- **Behaviour:** notification banners off. The intent panel shows only the current intent.
+
+**2. Atlas: planning and research**
+- **Scheme and accent:** forced light, GNOME **teal** accent.
+- **Palette:** paper `#F4F2EC`, ink `#23212D`, teal `#2190A4`, survey red `#C01C28` (used once).
+- **Wallpaper:** sparse topographic contour lines (0.75px, ink at 18% opacity) rising to a summit in the right third. One small survey-red triangle marks the summit. The dark variant is navy with pale contours.
+- **Behaviour:** banners on. The panel shows the intent plus the next step.
+
+**3. Tide: admin, messages, wind-down**
+- **Scheme and accent:** follows the system light/dark setting, GNOME **slate** accent.
+- **Palette:** fog `#DCE1E4`, slate `#6F8396`, deep water `#1F2A33`, moon `#F1EEE6`.
+- **Wallpaper:** two flat colour fields split by one long, low curve, with a single moon disc above it. No texture and no gradients. It is the calmest of the three.
+- **Behaviour:** banners on. The panel shows recent missions, so you can close loops.
+
+**Typography:** Adwaita Sans and Adwaita Mono only. The extension never changes `font-name` or text scaling, because those belong to the user and to accessibility settings. Identity in the panel comes from type hierarchy alone: medium weight for the intent, regular weight for the next step, tabular figures for any time.
+
+## Intent / mission panel
+
+1. **Top bar:** one panel indicator showing a small realm glyph and the intent, cut off at about 28 characters. If no intent is set, only the glyph shows. There are no timers, progress bars or live counters.
+2. **Menu (click or keyboard):** an editable intent field, a "Next step" line, and the actions **Done**, **Park** and **Swap**. Swap shows the 3 most recent parked missions.
+3. **Done** gives one native on-screen message ("Intent closed") and nothing else.
+4. **Storage:** missions live in a small JSON file under `~/.local/state/martin-gnome/`. If the Hyprland Martin's mission store exists, it is only read, never written. The Hyprland setup stays untouched.
+5. **Accessibility:** every control has an accessible name, Esc closes the menu, and there is a setting to hide the indicator completely.
+
+## Realm switcher
+
+1. **Quick Settings:** a native toggle with a dropdown titled "Realm · Forge" listing the three realms. Turning the toggle off returns you to your own saved settings.
+2. **Keyboard:** `Super+Alt+R` cycles realms (it can be rebound), and the native on-screen display confirms the realm name.
+3. **Apply:** one atomic write of colour scheme, accent, both wallpaper paths and the banners setting. The settings in place before the first switch are saved first.
+4. **No auto-switching** by time of day or by app. You choose the realm every time.
+
+## Hard critique criteria (pass/fail)
+
+**Native integrity**
+1. Disabling the extension restores your exact prior settings, checked by diffing `gsettings` output.
+2. No changes to Shell internals and no global stylesheet overrides. The extension styles only the actors it adds. Hard budget: under 600 lines of code.
+3. The overview, dash, workspaces, notifications, Quick Settings and the Settings app behave the same as stock GNOME with the extension on.
+4. A keyboard-only run passes: open the realm switcher, change realm, edit the intent, mark it Done, with no mouse.
+5. High contrast, large text, reduce motion and the Orca screen reader all work. Contrast passes WCAG AA wherever the extension adds its own text.
+
+**Design quality**
+1. **Grayscale test:** the three wallpapers are distinguishable as 64px grayscale thumbnails. If two look alike, redesign one.
+2. **Quiet zones:** the top 48px and the lower-centre dash area of each wallpaper have little detail, so overview thumbnails and the dash stay readable.
+3. **SVG budget:** each file under 60 KB, no filters or embedded images, no text, and it renders in under 50ms.
+4. **No generic UI:** no frosted glass, no card grids, no glowing accents. If it would look at home on a SaaS landing page, it fails.
+5. **Behaviour test:** remove the colours and each realm still has a different notification and panel behaviour. If not, it is a theme, not a realm.
+
+**Parked tangent:** realms could also map to workspace counts. Worth exploring later, but it risks fighting GNOME's dynamic workspaces.
+
+**Next step:** sketch the Forge wallpaper as a dark/light SVG pair (about 45 min) and run the grayscale and quiet-zone checks before drawing the other two.

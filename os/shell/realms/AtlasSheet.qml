@@ -78,6 +78,7 @@ Scope {
                 }
                 Flow {
                     id:footer;anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:20
+                    DetailLink {text:"Staging shelf";onClicked:atlas.shell.openShelf()}
                     DetailLink { text:"Clipboard";onClicked:atlas.shell.openDeskTools("clipboard") }
                     DetailLink { text:"Screenshot";onClicked:atlas.shell.openDeskTools("capture") }
                     DetailLink { text:"Change realm";onClicked:atlas.shell.openPicker() }
@@ -102,7 +103,8 @@ Scope {
                 Item {
                     id:map
                     focus:true;Component.onCompleted: { if(atlas.creating)Qt.callLater(()=> {if(nameField)nameField.forceActiveFocus()});else forceActiveFocus() }
-                    readonly property bool compact:width<900
+                    // The spatial map needs room for three rows of destination cards.
+                    readonly property bool compact:width<900 || height<560
                     readonly property int index:Math.max(0,atlas.places.indexOf(atlas.selected))
                     function choose(i) {const place=atlas.places[Math.max(0,Math.min(atlas.places.length-1,i))];if(place){atlas.selectedName=Missions.label(place);atlas.creating=false;atlas.confirm=""}}
                     Keys.onPressed:event=> {
@@ -146,6 +148,7 @@ Scope {
                             Item {
                                 id:chart;visible:!map.compact;width:parent.width;height:Math.max(80,territory.height-y-newPlace.height-44)
                                 readonly property int page:Math.floor(map.index/6)
+                                readonly property real navigationSpace:Math.max(previousMap.height,nextMap.height)+16
                                 Canvas {
                                     id:paths;anchors.fill:parent
                                     onWidthChanged:requestPaint();onHeightChanged:requestPaint()
@@ -161,7 +164,7 @@ Scope {
                                         width:Math.min(240,chart.width*.43);height:106;radius:12
                                         readonly property var stored:atlas.desktop.positions[name]
                                         x:Math.max(0,Math.min(chart.width-width,(stored ? stored.x : [0.02,.55,.05,.58,.02,.55][index])*chart.width))
-                                        y:Math.max(0,Math.min(chart.height-height-38,(stored ? stored.y : [0.02,.12,.36,.46,.70,.80][index])*(chart.height-50)))
+                                        y:Math.max(0,Math.min(chart.height-height-chart.navigationSpace,stored ? stored.y*(chart.height-50) : Math.floor(index/2)*(chart.height-height-chart.navigationSpace)/2))
                                         color:chosen ? Theme.a(Theme.accent,.14) : Theme.surface;border.width:chosen ? 2 : 1;border.color:chosen ? Theme.accent : Theme.a(Theme.line,.2)
                                         onXChanged:paths.requestPaint();onYChanged:paths.requestPaint()
                                         Column { x:14;y:14;width:parent.width-28;spacing:8
@@ -171,7 +174,7 @@ Scope {
                                         }
                                         MouseArea {
                                             id:move;anchors.fill:parent;hoverEnabled:true;cursorShape:pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                            drag.target:node;drag.minimumX:0;drag.maximumX:chart.width-node.width;drag.minimumY:0;drag.maximumY:Math.max(0,chart.height-node.height-38)
+                                            drag.target:node;drag.minimumX:0;drag.maximumX:chart.width-node.width;drag.minimumY:0;drag.maximumY:Math.max(0,chart.height-node.height-chart.navigationSpace)
                                             property real sx:0;property real sy:0
                                             onPressed: {sx=node.x;sy=node.y}
                                             onReleased: {if(Math.abs(node.x-sx)+Math.abs(node.y-sy)>5)atlas.desktop.place(node.name,node.x/chart.width,node.y/(chart.height-50));else {atlas.selectedName=node.name;atlas.creating=false;atlas.confirm="";atlas.error=""}}
@@ -258,7 +261,13 @@ Scope {
                         interval:150;repeat:true;running:Quickshell.env("MARTIN_OS_TEST")==="1"
                         onTriggered: {
                             const point=item=> {const p=item.mapToItem(null,item.width/2,item.height/2);return {x:p.x,y:p.y}}
-                            atlas.navigationGeometry={page:chart.page,pages:Math.max(1,Math.ceil(atlas.places.length/6)),next:point(nextMap),previous:point(previousMap),names:atlas.places.slice(chart.page*6,chart.page*6+6).map(w=>Missions.label(w))}
+                            const box=item=>{const p=item.mapToItem(null,0,0);return {x:p.x,y:p.y,width:item.width,height:item.height}}
+                            const cards=[]
+                            for(let i=0;i<(map.compact ? routes.count : nodes.count);i++){
+                                const card=map.compact ? routes.itemAtIndex(i) : nodes.itemAt(i)
+                                if(card)cards.push(Object.assign(box(card),{name:Missions.label(card.modelData)}))
+                            }
+                            atlas.navigationGeometry={compact:map.compact,count:atlas.places.length,viewport:box(map.compact ? routes : chart),cards:cards,navigationControls:[box(previousMap),box(nextMap)],selected:atlas.selectedName,page:chart.page,pages:Math.max(1,Math.ceil(atlas.places.length/6)),next:point(nextMap),previous:point(previousMap),names:atlas.places.slice(chart.page*6,chart.page*6+6).map(w=>Missions.label(w))}
                             atlas.testGeometry={name:point(nameField),goal:point(goalField),create:point(savePlace),close:point(closePlace),closeConfirm:point(closeConfirm),error:atlas.error,creating:atlas.creating,mode:atlas.mode,selectedName:atlas.selectedName,confirm:atlas.confirm,places:atlas.places.length}
                         }
                     }

@@ -1,0 +1,8 @@
+{
+  "uuid": "martin-gnome@martin.local",
+  "name": "Martin Realms",
+  "description": "Three live realms and a Martin intent panel alongside native GNOME.",
+  "shell-version": ["50"],
+  "settings-schema": "org.martin.gnome",
+  "version": 1
+}

@@ -48,6 +48,7 @@ Item {
                 }
                 ActionButton { visible:!editor.host.creating && !!editor.host.selected;text:editor.host.selectedName===Missions.currentName ? "Return here" : "Travel here";onClicked:editor.host.travel(editor.host.selected) }
             }
+            ActionButton {visible:!editor.host.creating && !!editor.host.selected;text:Missions.folderOf(editor.host.selected) ? "Browse mission folder" : "Link mission folder";onClicked:editor.host.shell.openMissionFolder(editor.host.selected)}
             Text { visible:!editor.host.creating;text:"OPEN WINDOWS";font.family:Theme.mono;font.pixelSize:Theme.font(10);color:Theme.accent }
             Repeater {
                 model:editor.host.creating ? [] : Missions.windowsOf(editor.host.selected)

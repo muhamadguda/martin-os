@@ -509,6 +509,7 @@ Scope {
                     Link { text: "Restart"; onClicked: sky.confirm = "reboot" }
                     Link { text: "Shut down"; onClicked: sky.confirm = "poweroff" }
                     Text { text: "·"; color: Theme.faint; font.pixelSize: Theme.font(13) }
+                    Link { text: "Staging shelf"; onClicked: sky.shell.openShelf() }
                     Link { text: "Clipboard"; onClicked: sky.shell.openDeskTools("clipboard") }
                     Link { text: "Screenshot"; onClicked: sky.shell.openDeskTools("capture") }
                     Link { text: "Change realm"; onClicked: sky.shell.openPicker() }

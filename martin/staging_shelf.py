@@ -112,7 +112,7 @@ def handle(request):
                         text='Opening staged item.'
                     else:
                         content='\r\n'.join(Path(i['path']).as_uri() for i in chosen)+'\r\n'
-                        subprocess.run(['wl-copy','--type','text/uri-list'],input=content,text=True,check=True,timeout=3)
+                        subprocess.run(['wl-copy','--type','text/uri-list'],input=content,text=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=3)
                         text='Copied file references. Paste them in another app.'
             else:raise ValueError('Unknown shelf action.')
             state['version']=uuid.uuid4().hex;W.write(path,state)

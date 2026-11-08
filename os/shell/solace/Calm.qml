@@ -97,14 +97,18 @@ Scope {
     PanelWindow {
         id: corner
         screen: calm.screen
-        anchors { bottom: true; left: true }
-        margins { left: 16; bottom: 16 }
-        implicitWidth: 48; implicitHeight: 48
-        exclusiveZone: 0
+        anchors { bottom: true; left: true; right: true }
+        margins { bottom: 16 }
+        implicitHeight: 48
+        mask: Region { x:16; y:0; width:54+shelf.width+(captureControl.visible ? captureControl.width+8 : 0); height:48 }
+        exclusiveZone: 72
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "martin-corner"
-        OrbSeat { id: seat; originX:16;originY:corner.screen.height-corner.height-16;x:5;anchors.verticalCenter:parent.verticalCenter; size: 38; onActivated:calm.shell.openIntent(); onTalk: { calm.shell.dismiss(); Brain.listen() } }
+        OrbSeat { id: seat; shelfTarget:shelf; originX:0;originY:corner.screen.height-corner.height-16;x:21;anchors.verticalCenter:parent.verticalCenter; size: 38; onActivated:calm.shell.openIntent(); onTalk: { calm.shell.dismiss(); Brain.listen() } }
+
+        CaptureAccessControl {id:captureControl;shell:calm.shell;x:shelf.x+shelf.width+8;anchors.verticalCenter:parent.verticalCenter}
+        ShelfControl { id:shelf; shell:calm.shell; x:70; anchors.verticalCenter:parent.verticalCenter }
 
         Timer {
             interval: 3000; running: true; repeat: true; triggeredOnStart: true

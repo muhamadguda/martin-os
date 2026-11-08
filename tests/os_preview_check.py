@@ -98,8 +98,28 @@ if args.mission_pagination:
         seen=set()
         f=json.loads(ipc('navigationForm'));pages=f['pages']
         assert pages>1,(name,f)
+        if f.get('compact'):
+            # Exercise the actual list, including destinations initially below the viewport.
+            for _ in range(f['count']):run(['wtype','-k','Up'])
+            for _ in range(f['count']):
+                run(['wtype','-k','Down']);time.sleep(.25)
+                f=json.loads(ipc('navigationForm'));seen.add(f['selected'])
+                card=next(c for c in f['cards'] if c['name']==f['selected'])
+                viewport=f['viewport']
+                assert card['y']>=viewport['y']-1 and card['y']+card['height']<=viewport['y']+viewport['height']+1,(name,card,viewport)
+                cards=sorted(f['cards'],key=lambda c:c['y'])
+                assert all(a['y']+a['height']<=b['y'] for a,b in zip(cards,cards[1:])),(name,cards)
+            assert all('Page mission '+str(i).zfill(2) in seen for i in range(1,21)),(name,seen)
+            capture(name+'-compact-list');ipc('dismiss')
+            print('PASS compact mission list',name,'20 destinations reachable without overlapping cards',flush=True)
+            continue
         for page in range(pages):
             f=json.loads(ipc('navigationForm'));assert f['page']==page,(name,page,f)
+            if 'cards' in f:
+                boxes=f['cards']+f.get('navigationControls',[])
+                for i,a in enumerate(boxes):
+                    for b in boxes[i+1:]:
+                        assert a['x']+a['width']<=b['x'] or b['x']+b['width']<=a['x'] or a['y']+a['height']<=b['y'] or b['y']+b['height']<=a['y'],(name,page,a,b)
             seen.update(f['names']);capture(name+'-page-'+str(page+1))
             if page+1<pages:pointer('click',f['next']['x'],f['next']['y']);time.sleep(.4)
         assert all('Page mission '+str(i).zfill(2) in seen for i in range(1,21)),(name,seen)
@@ -208,7 +228,7 @@ if args.desk_tools:
             time.sleep(0.1)
         raise AssertionError(state)
     def copy_text(value):
-        subprocess.run(['wl-copy','--type','text/plain'],input=value,text=True,env=env,check=True,timeout=5)
+        subprocess.run(['wl-copy','--type','text/plain'],input=value,text=True,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=5)
     ipc('clipboard');time.sleep(0.5)
     initial=form()
     if initial['entries']:pointer('click',initial['clear']['x'],initial['clear']['y'])

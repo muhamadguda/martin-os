@@ -1,0 +1,22 @@
+**Verdict:** It looks clean and native, but generic. The three themes differ only in wallpaper and one word in the panel, and the Atlas dialog has no clear primary action.
+
+**Fixes, highest impact first (about 2 hours total):**
+
+1. **Give Atlas one primary button (10 min).** All four buttons are the same grey pill, so nothing tells you which one to press. Make "Save intent" the only button in the teal accent color and keep the other three plain. Put Close on the far left, or rely on Esc, so Park and Ask Martin don't look as important as Save.
+2. **Show the saved intent in the panel (30 min).** "△ Atlas" names the theme, which tells you nothing useful. After saving, show the intent itself, cut to about 24 characters, like "△ Write the spec". Move the theme name to the tooltip or menu. This is the biggest usefulness win, because the intent stays visible all day.
+3. **Use the theme color in the interface (30 min).** Forge's orange and Tide's pale blue only show up in the wallpaper. Apply each theme's accent to the panel symbol, the focus ring, the dialog's top stripe and the primary button. Right now Atlas teal appears only on the focus ring and the thin top stripe.
+4. **Replace the text-character panel symbols (20 min).** △ and ≈ are typed characters. They look thinner and smaller than the solid Wi-Fi and Bluetooth icons next to them, and ≈ reads as a typo. ◆ already works. Make 16px symbolic SVGs that match the weight of the native icons.
+5. **Tighten Atlas spacing and text (20 min).**
+   - The subtitle is the same size and color as the body text. Dim it to about 70%.
+   - The gap under the subtitle (about 75px) is bigger than the gap between groups. Cut it to about 24px.
+   - The empty "One next step" field has no border on the cream background, so it barely reads as a field. Add a 1px border.
+   - The "Enter saves…" line should be smaller, dimmer caption text.
+
+**Wallpapers:**
+- **Forge:** The ridge with an orange line is the strongest idea. But the line is about 1px and the top 60% of the screen is empty. Make the line 2–3px with a soft glow, and add a bit more contrast between the rock layers.
+- **Tide:** The moon is a flat grey disc that looks like a button. The four even lines look like placeholder text or a menu icon. Give the moon a soft halo, and fade the lines out as they go down so they read as reflection on water.
+- **Atlas:** The contour rings are the most distinctive of the three, so there's nothing to change here.
+
+**Typography:** Everything uses the default GNOME font at default sizes, so nothing gives the extension its own type identity. You could give the Atlas title alone a distinctive weight or letter spacing for each theme, and leave everything else native.
+
+**Next step:** Do #1 and #2 together, about 40 minutes. Those two change the most for daily use.

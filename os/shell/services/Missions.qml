@@ -58,6 +58,8 @@ Singleton {
     function windowsOf(w) {
         return Hyprland.toplevels.values.filter(t => t.workspace && w && (w.id !== 0 && t.workspace.id === w.id))
     }
+    function folderOf(w) {const e=meta[label(w)];return e && typeof e.folder==="string" ? e.folder : ""}
+    function setFolder(w,path) {if(!w)return false;const name=label(w),mm=Object.assign({},meta);mm[name]=Object.assign({},mm[name] || {},{folder:path,created:(mm[name] || {}).created || Date.now()});meta=mm;save();return true}
     function goalOf(w) { const e = meta[label(w)]; return e ? e.goal || "" : "" }
     function go(w) { if (w) Hyprland.dispatch("workspace " + selector(w)) }
     function resume(w) { if(w)WindowMode.continueMission(w) }
@@ -65,7 +67,7 @@ Singleton {
         name = String(name || "").trim()
         if (!validName(name)) return false
         const mm = Object.assign({}, meta)
-        mm[name] = { goal: goal || (mm[name] || {}).goal || "", created: (mm[name] || {}).created || Date.now() }
+        mm[name] = Object.assign({},mm[name] || {},{ goal: goal || (mm[name] || {}).goal || "", created: (mm[name] || {}).created || Date.now() })
         meta = mm
         save()
         Hyprland.dispatch("workspace name:" + name)

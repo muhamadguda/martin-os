@@ -92,6 +92,7 @@ PanelWindow {
             height: win.restH
             OrbSeat {
                 id: seat
+                shelfTarget:shelf
                 originX:(win.screen.width-win.width)/2;originY:win.screen.height-win.height
                 x: 7; anchors.verticalCenter: parent.verticalCenter
                 size: 40
@@ -142,6 +143,8 @@ PanelWindow {
                     font.features: { "tnum": 1 }
                     color: Theme.dim
                 }
+                CaptureAccessControl {shell:win.shell;anchors.verticalCenter:parent.verticalCenter}
+                ShelfControl { id:shelf; shell:win.shell; anchors.verticalCenter:parent.verticalCenter }
             }
             // live: header (what state) + waveform
             Row {

@@ -44,7 +44,7 @@ Scope {
         Rectangle {anchors.fill:parent;color:Theme.a(Theme.bg,.72)}
         MouseArea {anchors.fill:parent;onClicked:peek.open=false}
         Rectangle {
-            id:pane;anchors.centerIn:parent;width:Math.min(1100,parent.width-48);height:parent.height-48;color:Theme.bg;radius:Theme.upper ? 2 : 20;border.width:1;border.color:Theme.a(Theme.line,.35);focus:true
+            id:pane;anchors.centerIn:parent;width:Math.min(1100,parent.width-48);height:parent.height-48;color:Theme.bg;radius:Theme.corner("dialog",20);border.width:1;border.color:Theme.a(Theme.line,.35);focus:true
             MouseArea {anchors.fill:parent}
             Keys.onEscapePressed:peek.open=false
             Keys.onSpacePressed:event=>{if(peek.data.media && !path.activeFocus){player.playbackState===MediaPlayer.PlayingState ? player.pause() : player.play();event.accepted=true}}
@@ -54,7 +54,7 @@ Scope {
                     ActionButton {id:back;text:"Return";onClicked:peek.open=false}
                 }
                 Row {width:parent.width;spacing:8
-                    Rectangle {width:parent.width-inspect.width-8;height:42;color:Theme.view;radius:8;border.width:1;border.color:Theme.a(Theme.line,.3)
+                    Rectangle {width:parent.width-inspect.width-8;height:42;color:Theme.view;radius:Theme.corner("field",8);border.width:1;border.color:Theme.a(Theme.line,.3)
                         TextInput {id:path;anchors.fill:parent;anchors.margins:10;maximumLength:4096;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.ink;clip:true;activeFocusOnTab:true;Accessible.name:"Local file path";Keys.onReturnPressed:peek.inspectPath();Keys.onEscapePressed:peek.open=false
                             Text {visible:!path.text;text:"Drop a file, or enter its absolute path…";font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.dim}
                         }
@@ -64,7 +64,7 @@ Scope {
                 Text {width:parent.width;visible:!!peek.data.name;text:(peek.data.kind || "")+" · "+(peek.data.bytes || 0).toLocaleString()+" bytes · "+(peek.data.mime || "");font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim;elide:Text.ElideRight}
                 Text {width:parent.width;visible:peek.message!=="" || peek.busy || !!peek.data.truncated;text:peek.busy ? "Preparing preview…" : peek.message || "This preview is limited. Open the default app for all content.";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.accent}
             }
-            Rectangle {id:view;x:24;y:header.y+header.height+16;width:parent.width-48;height:footer.y-y-16;color:Theme.view;radius:8;clip:true
+            Rectangle {id:view;x:24;y:header.y+header.height+16;width:parent.width-48;height:footer.y-y-16;color:Theme.view;radius:Theme.corner("field",8);clip:true
                 Image {id:image;anchors.fill:parent;anchors.margins:8;source:peek.open ? peek.data.image || "" : "";sourceSize:Qt.size(1600,1600);fillMode:Image.PreserveAspectFit;asynchronous:true;cache:false;visible:!!peek.data.image;onStatusChanged:if(status===Image.Error)peek.message="The image preview could not be decoded."}
                 Flickable {id:scroll;anchors.fill:parent;anchors.margins:16;visible:!!peek.data.body;contentHeight:body.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds;Controls.ScrollBar.vertical:SurfaceScrollBar {}
                     TextEdit {id:body;width:scroll.width-12;text:peek.data.body || "";textFormat:TextEdit.PlainText;font.family:Theme.mono;font.pixelSize:Theme.font(13);color:Theme.ink;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;Keys.onEscapePressed:peek.open=false}

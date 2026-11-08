@@ -5,6 +5,16 @@ MindStudio comparison and make MARTIN the best agentic OS there is — an *exper
 Work continues across session limits: whoever picks this up reads this file first,
 takes the next open item, and ticks it off with the commit hash.
 
+Latest experience audit checkpoint: [realm visual audit](REALM-VISUAL-AUDIT.md)
+(9 October 2026, complete). Read it for verified layouts, saved evidence and
+the next queued capability before repeating the compact-screen checks.
+
+Latest capability continuation (9 October 2026): capabilities #12–20 are
+implemented; the 20-capability queue is complete. Native isolated checks cover
+all seven realms, with both screen sizes for the shared desktop tools and Device
+dock. Hardware-only validation limits and saved evidence are recorded in
+[OS capabilities](OS-CAPABILITIES.md). Existing unrelated changes remain preserved.
+
 Owners: **claude** works in `~/src/martin` on branch `martin-os`. **codex** works in git
 worktrees under `~/src/martin-wt/<task>` on branches `codex/<task>`, fed by the queue in
 `~/.local/share/martin/codex-queue/` (see `tools/codex-queue.sh`); claude reviews, merges

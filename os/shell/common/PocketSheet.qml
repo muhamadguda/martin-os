@@ -23,7 +23,7 @@ Scope {
         exclusionMode:ExclusionMode.Ignore
         WlrLayershell.layer:WlrLayer.Overlay;WlrLayershell.namespace:"martin-pockets"
         WlrLayershell.keyboardFocus:sheet.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        Rectangle {anchors.fill:parent;color:Theme.a(Theme.bg,.97)}
+        Rectangle {anchors.fill:parent;color:Theme.bg}
         RealmBackdrop {anchors.fill:parent;opacity:.22}
         Item {
             anchors.fill:parent;anchors.margins:32
@@ -44,11 +44,11 @@ Scope {
                     id:body;width:scroll.width-12;spacing:16
                     Text {width:parent.width;visible:text!=="";text:Pockets.message;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.accent;wrapMode:Text.WordWrap}
                     Rectangle {
-                        width:parent.width;height:editor.implicitHeight+32;radius:Theme.upper ? 2 : 16;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
+                        width:parent.width;height:editor.implicitHeight+32;radius:Theme.corner("dialog",16);color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
                         Column {
                             id:editor;x:16;y:16;width:parent.width-32;spacing:12
                             Text {text:sheet.editingId ? "Edit pocket" : "Create a pocket";font.family:Theme.display;font.pixelSize:Theme.font(22);color:Theme.ink}
-                            Rectangle {width:parent.width;height:48;radius:8;color:Theme.view;border.width:1;border.color:name.activeFocus ? Theme.accent : Theme.a(Theme.line,.3)
+                            Rectangle {width:parent.width;height:48;radius:Theme.corner("field",8);color:Theme.view;border.width:1;border.color:name.activeFocus ? Theme.accent : Theme.a(Theme.line,.3)
                                 TextInput {id:name;anchors.fill:parent;anchors.margins:12;font.family:Theme.ui;font.pixelSize:Theme.font(14);color:Theme.ink;maximumLength:40;clip:true;activeFocusOnTab:true;enabled:!Pockets.busy;Accessible.name:"Pocket name"
                                     Text {anchors.verticalCenter:parent.verticalCenter;visible:!name.text;text:"Name, e.g. Terminal or Notes";font.family:Theme.ui;font.pixelSize:Theme.font(14);color:Theme.dim}
                                     Keys.onEscapePressed:sheet.open=false
@@ -66,7 +66,7 @@ Scope {
                         }
                     }
                     Repeater {model:Pockets.items
-                        delegate:Rectangle {id:card;required property var modelData;width:body.width;height:actions.implicitHeight+32;radius:Theme.upper ? 2 : 16;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
+                        delegate:Rectangle {id:card;required property var modelData;width:body.width;height:actions.implicitHeight+32;radius:Theme.corner("dialog",16);color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
                             Column {id:actions;x:16;y:16;width:parent.width-32;spacing:10
                                 Text {width:parent.width;text:card.modelData.name;font.family:Theme.display;font.pixelSize:Theme.font(22);color:Theme.ink;wrapMode:Text.WordWrap}
                                 Text {width:parent.width;text:card.modelData.title+(card.modelData.available ? (card.modelData.shown ? " · On your desk" : " · Put away") : "");font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.soft;wrapMode:Text.WordWrap}

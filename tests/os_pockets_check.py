@@ -64,7 +64,8 @@ def rail_click():
         if matches:break
         time.sleep(.1)
     panel=matches[0]
-    point(dict(x=panel['x']+panel['w']/2,y=panel['y']+54))
+    f=wait(lambda f:len(f.get('rail',[]))>0)
+    point(dict(x=panel['x']+f['rail'][0]['x'],y=panel['y']+f['rail'][0]['y']))
 
 
 procs=[]
@@ -113,10 +114,23 @@ try:
     rail_click();wait(lambda f:not f['items'][0]['shown']);ipc('windows');time.sleep(.4)
     windowform=json.loads(ipc('windowForm'));assert 'address:'+a not in windowform.get('order',[])
     ipc('dismiss')
+    tiled=subprocess.Popen(['foot','--app-id=martin-pocket-clearance-qa','--title=Pocket clearance','-e','sleep','300'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    procs.append(tiled)
+    time.sleep(.6)
     for realm in ['halo','monolith','solace','vanguard','atlas','tide','observatory']:
-        shutil.copy2(ROOT/'identity/themes'/realm/'shell/theme.json',home/'.config/martin/os/theme.json')
-        ipc('pockets');time.sleep(.5);assert form()['open'];run(['grim',str(out/(realm+'.png'))]);ipc('dismiss')
-    print('PASS parked-window filtering and seven realm sheets',flush=True)
+        for src,dst in [('shell/theme.json','theme.json'),('hypr/theme.conf','hypr-theme.conf')]:
+            shutil.copy2(ROOT/'identity/themes'/realm/src,home/'.config/martin/os'/dst)
+        run(['hyprctl','reload']);time.sleep(1)
+        layers=json.loads(run(['hyprctl','layers','-j']))
+        panel=next(l for o in layers.values() for g in o['levels'].values() for l in g if l['namespace']=='martin-pocket-rail')
+        client=next(c for c in json.loads(run(['hyprctl','clients','-j'])) if c['pid']==tiled.pid)
+        assert client['at'][0]+client['size'][0]<=panel['x'],(realm,client,panel)
+        run(['grim',str(out/(realm+'-rail.png'))])
+        rail_click();wait(lambda f:f['items'][0]['shown'])
+        rail_click();wait(lambda f:not f['items'][0]['shown'])
+        ipc('pockets');time.sleep(1);assert form()['open'];run(['grim',str(out/(realm+'.png'))]);ipc('dismiss')
+    tiled.terminate();tiled.wait(timeout=3)
+    print('PASS seven realms: rail outside tiled app, actual pull-out/park clicks, themed sheets',flush=True)
     request('release',id=item['id']);wait(lambda f:not f['items']);time.sleep(.4)
     assert clients()[a]['workspace']['name']=='Pocket destination'
     assert len(clients())==2

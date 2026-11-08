@@ -80,7 +80,7 @@ Scope {
             id: callsign
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            OrbSeat { anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated:deck.shell.openIntent(); onTalk: { deck.shell.dismiss(); Brain.listen() } }
+            OrbSeat { shelfTarget:shelf; anchors.verticalCenter: parent.verticalCenter; size: 30; onActivated:deck.shell.openIntent(); onTalk: { deck.shell.dismiss(); Brain.listen() } }
 
             Column {
                 anchors.verticalCenter: parent.verticalCenter
@@ -101,6 +101,8 @@ Scope {
             anchors.right: clock.left; anchors.rightMargin: 26
             anchors.verticalCenter: parent.verticalCenter
             spacing: 22
+            CaptureAccessControl {shell:deck.shell;compact:true;anchors.verticalCenter:parent.verticalCenter}
+            ShelfControl { id:shelf; shell:deck.shell; compact:true; anchors.verticalCenter:parent.verticalCenter }
             Channel { label: "BRAIN"; value: String(Brain.link.brain || "-").toUpperCase() + (Brain.online ? " ●" : " ○"); tint: Brain.online ? deck.amber : Theme.dim }
             Channel { label: "JOBS"; value: Now.pad(Brain.jobs.length) }
             Channel { label: "WAITING"; value: Now.pad(Brain.waiting.length); tint: Brain.waiting.length ? deck.alert : Theme.dim; blink: Brain.waiting.length > 0 }

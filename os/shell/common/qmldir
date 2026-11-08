@@ -63,5 +63,26 @@ DisplaySetupSheet 1.0 DisplaySetupSheet.qml
 DisplayTrialBar 1.0 DisplayTrialBar.qml
 DesktopMap 1.0 DesktopMap.qml
 StagingShelfSheet 1.0 StagingShelfSheet.qml
-StagingShelfEdge 1.0 StagingShelfEdge.qml
+ShelfControl 1.0 ShelfControl.qml
 FilePeek 1.0 FilePeek.qml
+FileOperationReview 1.0 FileOperationReview.qml
+
+MissionFolderPortal 1.0 MissionFolderPortal.qml
+
+CaptureStudio 1.0 CaptureStudio.qml
+
+AudioPatchbay 1.0 AudioPatchbay.qml
+
+DeviceDock 1.0 DeviceDock.qml
+
+NetworkProfiles 1.0 NetworkProfiles.qml
+
+CaptureAccessPanel 1.0 CaptureAccessPanel.qml
+
+PhoneCompanion 1.0 PhoneCompanion.qml
+
+PresentationSeat 1.0 PresentationSeat.qml
+
+DesktopTools 1.0 DesktopTools.qml
+
+CaptureAccessControl 1.0 CaptureAccessControl.qml

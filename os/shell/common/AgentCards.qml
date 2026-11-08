@@ -13,7 +13,7 @@ Column {
     property real screenH: 864
     property real originX: 0
     property real originY: 0
-    visible: !shell || (!shell.agentWorkOpen && !shell.notificationsOpen && !shell.readingOpen && !shell.resourceOpen && !shell.parametersOpen && !shell.resultsOpen && !shell.memoryOpen && !shell.routinesOpen && !shell.bundlesOpen && !shell.pocketsOpen && !shell.peekOpen && !shell.shelfOpen && !shell.mapOpen && !shell.displaysOpen)
+    visible: !Presentation.active && (!shell || !shell.desktopSheetOpen)
     spacing: 10
 
     // transient events
@@ -22,7 +22,7 @@ Column {
         target: Stream
         function onLatestChanged() {
             const e = Stream.latest
-            if (!e || e.kind === "talk") return
+            if (!e || e.kind === "talk" || Presentation.active) return
             ac.shown = ac.shown.concat([e]).slice(-3)
             ac.shell.sound(e.kind === "alert" ? "ask" : "window-open")
             expire.restart()
@@ -32,7 +32,7 @@ Column {
         target: Notifs
         function onLatestChanged() {
             const e = Notifs.latest
-            if (!e || Notifs.quiet) return
+            if (!e || Notifs.quiet || Presentation.active) return
             ac.shown = ac.shown.filter(item=>item.kind!=="notify" || item.appKey!==e.appKey).concat([e]).slice(-3)
             ac.shell.sound("focus")
             expire.restart()

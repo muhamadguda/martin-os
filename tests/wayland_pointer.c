@@ -35,7 +35,7 @@ int main(int argc,char **argv) {
     struct timespec now;clock_gettime(CLOCK_MONOTONIC,&now);uint32_t ms=(uint32_t)(now.tv_sec*1000+now.tv_nsec/1000000);
     if(strcmp(argv[1],"click-current"))wl_proxy_marshal_flags(pointer,1,NULL,1,0,ms,(uint32_t)atoi(argv[2]),(uint32_t)atoi(argv[3]),(uint32_t)atoi(argv[4]),(uint32_t)atoi(argv[5]));
     wl_proxy_marshal_flags(pointer,4,NULL,1,0);wl_display_roundtrip(connection);usleep(60000);
-    if(!strcmp(argv[1],"click-current") || !strcmp(argv[1],"click") || !strcmp(argv[1],"drag-slow") || !strcmp(argv[1],"drag") || !strcmp(argv[1],"right") || !strcmp(argv[1],"middle") || !strcmp(argv[1],"double")) {
+    if(!strcmp(argv[1],"click-current") || !strcmp(argv[1],"click") || !strcmp(argv[1],"click-settled") || !strcmp(argv[1],"drag-slow") || !strcmp(argv[1],"drag") || !strcmp(argv[1],"right") || !strcmp(argv[1],"middle") || !strcmp(argv[1],"double")) {
         uint32_t button=!strcmp(argv[1],"right")?0x111u:!strcmp(argv[1],"middle")?0x112u:0x110u;
         wl_proxy_marshal_flags(pointer,2,NULL,1,0,ms+60,button,1u);wl_proxy_marshal_flags(pointer,4,NULL,1,0);wl_display_roundtrip(connection);usleep(60000);
         if((!strcmp(argv[1],"drag") || !strcmp(argv[1],"drag-slow")) && argc==8) {
@@ -53,6 +53,8 @@ int main(int argc,char **argv) {
         wl_proxy_marshal_flags(pointer,2,NULL,1,0,ms+180,0x110u,1u);wl_proxy_marshal_flags(pointer,4,NULL,1,0);wl_display_roundtrip(connection);usleep(60000);
         wl_proxy_marshal_flags(pointer,2,NULL,1,0,ms+240,0x110u,0u);wl_proxy_marshal_flags(pointer,4,NULL,1,0);wl_display_roundtrip(connection);usleep(60000);
     }
+    /* Keep the device alive until Qt consumes its release/tap event. */
+    if(!strcmp(argv[1],"click-settled"))usleep(1000000);
     wl_proxy_marshal_flags(pointer,8,NULL,1,WL_MARSHAL_FLAG_DESTROY);
     wl_proxy_marshal_flags(manager,1,NULL,1,WL_MARSHAL_FLAG_DESTROY);
     wl_display_roundtrip(connection);wl_registry_destroy(registry);wl_display_disconnect(connection);return 0;

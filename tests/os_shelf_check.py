@@ -53,7 +53,7 @@ files=runtime.parent/'shelf-fixtures';files.mkdir(exist_ok=True)
 first=files/'A file #1.txt';second=files/'مرحبا.txt';first.write_text('original one');second.write_text('original two')
 digests={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in [first,second]}
 received=runtime.parent/'shelf-drop.txt';received.unlink(missing_ok=True)
-out=Path.home()/'diagnostics/martin-staging-shelf';out.mkdir(parents=True,exist_ok=True)
+out=runtime.parent/'shelf-captures';out.mkdir(parents=True,exist_ok=True)
 try:
     ipc('dismiss');run(['hyprctl','dispatch','workspace','name:Shelf QA']);ipc('freeWindows')
     apps.append(subprocess.Popen(['/tmp/martin-file-drag',str(first)],env=env,stdout=subprocess.DEVNULL,stderr=(runtime.parent/'shelf-source.log').open('w')))
@@ -68,7 +68,7 @@ try:
     f=wait(lambda f:len(f['items'])==1 and not f['busy'])
     assert f['items'][0]['path']==str(first)
     print('PASS real external file drag stages a reference',flush=True)
-    subprocess.run(['wl-copy','--type','text/uri-list'],input=first.as_uri()+'\r\n'+second.as_uri()+'\r\n',text=True,env=env,check=True,timeout=5)
+    subprocess.run(['wl-copy','--type','text/uri-list'],input=first.as_uri()+'\r\n'+second.as_uri()+'\r\n',text=True,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=5)
     pointer(global_point(form()['paste']));f=wait(lambda f:len(f['items'])==2 and not f['busy'])
     ids=[row['id'] for row in f['files']]
     for id in ids:
@@ -92,12 +92,17 @@ try:
         shutil.copy2(ROOT/'identity/themes'/realm/'shell/theme.json',home/'.config/martin/os/theme.json')
         ipc('stagingShelf');time.sleep(.5);assert form()['open'];run(['grim','-o','MARTIN-QA',str(out/(realm+'.png'))])
     print('PASS seven realm shelf captures',flush=True)
-    # Re-stage through the persistent edge target while the manager is closed.
-    request('remove',ids=[i['id'] for i in form()['items']]);ipc('dismiss');time.sleep(.4)
-    layers=json.loads(run(['hyprctl','layers','-j']));edge=next(l for o in layers.values() for g in o['levels'].values() for l in g if l['namespace']=='martin-staging-edge')
-    pointer(dict(x=source['at'][0]+120,y=source['at'][1]+50),'drag-slow',dict(x=edge['x']+edge['w']/2,y=edge['y']+edge['h']/2))
-    wait(lambda f:f['open'] and len(f['items'])==1)
-    print('PASS actual edge drop opens the populated shelf',flush=True)
+    # Native drags must reach the integrated target in every panel geometry.
+    for realm in ['halo','monolith','solace','vanguard','atlas','tide','observatory']:
+        request('remove',ids=[i['id'] for i in form()['items']]);ipc('dismiss')
+        shutil.copy2(ROOT/'identity/themes'/realm/'shell/theme.json',home/'.config/martin/os/theme.json')
+        time.sleep(1)
+        source=next(c for c in clients() if c['initialClass']=='martin-file-drag-qa')
+        control=form()['control'];assert control['realm']==realm
+        layers=json.loads(run(['hyprctl','layers','-j']));edge=next(l for o in layers.values() for g in o['levels'].values() for l in g if l['namespace']==control['namespace'])
+        pointer(dict(x=source['at'][0]+120,y=source['at'][1]+50),'drag-slow',dict(x=edge['x']+control['x']+control['width']/2,y=edge['y']+control['y']+control['height']/2))
+        wait(lambda f:f['open'] and len(f['items'])==1)
+        print('PASS',realm,'native drop opens the populated shelf',flush=True)
     run(['quickshell','kill','-p',str(ROOT/'os/shell')])
     subprocess.Popen(['quickshell','-p',str(ROOT/'os/shell')],env=env,stdout=(runtime.parent/'shelf-restart.log').open('w'),stderr=subprocess.STDOUT,start_new_session=True)
     time.sleep(1);ipc('stagingShelf');f=wait(lambda f:f['open'] and len(f['items'])==1 and not f['loading'])

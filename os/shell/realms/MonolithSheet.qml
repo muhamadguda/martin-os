@@ -63,6 +63,7 @@ Scope {
                 }
                 Loader {id:content;anchors {left:parent.left;right:parent.right;top:tabs.bottom;topMargin:28;bottom:footer.top;bottomMargin:24} sourceComponent:monolith.mode==="missions" ? missionsPage : monolith.mode==="windows" ? windowsPage : monolith.mode==="apps" ? appsPage : controlsPage}
                 Flow {id:footer;anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:24
+                    DetailLink {text:"Staging shelf";onClicked:monolith.shell.openShelf()}
                     DetailLink {text:"Clipboard";onClicked:monolith.shell.openDeskTools("clipboard")}
                     DetailLink {text:"Screenshot";onClicked:monolith.shell.openDeskTools("capture")}
                     DetailLink {text:"Another realm";onClicked:monolith.shell.openPicker()}

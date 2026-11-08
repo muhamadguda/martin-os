@@ -64,6 +64,12 @@ Singleton {
     readonly property int base:timing("base",220)
     readonly property int slow:timing("slow",380)
 
+    // Geometry is independent of typography: uppercase realms can still be rounded.
+    function corner(kind, fallback) {
+        const value = t.shape ? t.shape[kind] : undefined
+        return typeof value === "number" && value >= 0 ? value : fallback
+    }
+
     function a(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
     function label(s) { return upper ? String(s).toUpperCase() : s }
 }

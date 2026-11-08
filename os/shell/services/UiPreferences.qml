@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 Singleton {
     id:prefs
+    property bool loaded:false
     property bool reducedMotion:false
     property real textScale:1
     property string receipt:""
@@ -19,9 +20,9 @@ Singleton {
     FileView {
         id:saved;path:Quickshell.env("HOME")+"/.config/martin/os/ui-preferences.json"
         watchChanges:true;atomicWrites:true;blockWrites:false;blockLoading:false;printErrors:false
-        onLoadFailed:error=>{if(error!==FileViewError.FileNotFound)prefs.receipt="Could not read saved preferences. Keeping your current view."}
+        onLoadFailed:error=>{prefs.loaded=true;if(error!==FileViewError.FileNotFound)prefs.receipt="Could not read saved preferences. Keeping your current view."}
         onFileChanged:reload()
-        onLoaded:{try{prefs.apply(JSON.parse(text()));if(prefs.receipt.startsWith("Settings file is invalid"))prefs.receipt="Preferences loaded."}catch(e){prefs.receipt="Settings file is invalid. Keeping your current preferences."}}
+        onLoaded:{prefs.loaded=true;try{prefs.apply(JSON.parse(text()));if(prefs.receipt.startsWith("Settings file is invalid"))prefs.receipt="Preferences loaded."}catch(e){prefs.receipt="Settings file is invalid. Keeping your current preferences."}}
         onSaved:prefs.receipt="Preferences saved."
         onSaveFailed:prefs.receipt="Could not save preferences. Your current view still uses this choice."
     }

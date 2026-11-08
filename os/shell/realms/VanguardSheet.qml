@@ -67,6 +67,7 @@ Scope {
                 }
                 Loader {id:content;anchors {left:parent.left;right:parent.right;top:tabs.bottom;topMargin:28;bottom:footer.top;bottomMargin:24} sourceComponent:vanguard.mode==="missions" ? missionsPage : vanguard.mode==="windows" ? windowsPage : vanguard.mode==="apps" ? appsPage : controlsPage}
                 Flow {id:footer;anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:24
+                    DetailLink {text:"Staging shelf";onClicked:vanguard.shell.openShelf()}
                     DetailLink {text:"Clipboard";onClicked:vanguard.shell.openDeskTools("clipboard")}
                     DetailLink {text:"Screenshot";onClicked:vanguard.shell.openDeskTools("capture")}
                     DetailLink {text:"Another realm";onClicked:vanguard.shell.openPicker()}

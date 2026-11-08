@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import Quickshell
+import Quickshell.Io
 import ".."
 import "../services"
 
@@ -29,14 +30,40 @@ MouseArea {
     onClicked: m => { Brain.testGesture="click:"+m.button; if (m.button === Qt.RightButton) { clickDelay.stop(); seat.talk() } else if (m.button === Qt.MiddleButton) { clickDelay.stop(); Brain.cancel(); seat.stopped() } else clickDelay.restart() }
     onDoubleClicked: m => { Brain.testGesture="double"; if (m.button === Qt.LeftButton) { clickDelay.stop(); seat.talk() } }
     Keys.onPressed: event => { if (event.key === Qt.Key_V) { seat.talk(); event.accepted=true } else if (event.key === Qt.Key_Escape) { Brain.cancel(); event.accepted=true } }
+    property var shelfTarget:null
     property bool fileOver:false
+    // Qt's native Wayland drag events can report the layer surface's centre.
+    // Query the compositor while dragging and once on release to route accurately.
+    property var droppedFiles:[]
+    property bool nativeDragging:false
+    function clearFileHover(){fileOver=false;if(shelfTarget)shelfTarget.fileOver=false}
+    function queryFilePointer(){if(!filePointer.running){filePointer.delivering=droppedFiles.length>0;filePointer.running=true}}
+    function routeFilePointer(point){
+        const window=seat.Window.window, screen=window ? window.screen : null
+        const x=point.x-(screen ? screen.x : 0)-originX, y=point.y-(screen ? screen.y : 0)-originY
+        function over(item){if(!item || !item.visible)return false;const p=item.mapFromItem(fileDrop,x,y);return p.x>=0 && p.y>=0 && p.x<item.width && p.y<item.height}
+        const shelf=over(shelfTarget), orb=over(seat)
+        if(filePointer.delivering){
+            const urls=droppedFiles;droppedFiles=[];clearFileHover()
+            if(shelf)shelfTarget.stage(urls)
+            else if(orb && urls.length===1){clickDelay.stop();Brain.fileDropped(urls[0])}
+        }else if(nativeDragging){fileOver=orb;if(shelfTarget)shelfTarget.fileOver=shelf}
+    }
+    Process {
+        id:filePointer;property bool delivering:false;command:["hyprctl","cursorpos","-j"]
+        stdout:StdioCollector {onStreamFinished:{try{seat.routeFilePointer(JSON.parse(text))}catch(e){seat.droppedFiles=[];seat.clearFileHover()}}}
+        onExited:if(seat.droppedFiles.length)Qt.callLater(()=>seat.queryFilePointer())
+    }
+    Timer {interval:80;repeat:true;running:seat.nativeDragging;onTriggered:seat.queryFilePointer()}
     DropArea {
         id:fileDrop;parent:seat.Window.window ? seat.Window.window.contentItem : seat;anchors.fill:parent
-        function over(x,y){const p=seat.mapFromItem(fileDrop,x,y);return p.x>=0 && p.y>=0 && p.x<seat.width && p.y<seat.height}
-        onEntered:drag=>{drag.accepted=drag.hasUrls && drag.urls.length===1;seat.fileOver=drag.accepted && over(drag.x,drag.y)}
-        onPositionChanged:drag=>seat.fileOver=over(drag.x,drag.y)
-        onExited:seat.fileOver=false
-        onDropped:drop=>{seat.fileOver=false;if(drop.hasUrls && drop.urls.length===1){drop.acceptProposedAction();clickDelay.stop();Brain.fileDropped(String(drop.urls[0]))}else drop.accepted=false}
+        onEntered:drag=>{drag.accepted=drag.hasUrls && drag.urls.length>0;if(drag.accepted){seat.nativeDragging=true;seat.queryFilePointer()}}
+        onExited:{seat.nativeDragging=false;seat.clearFileHover()}
+        onDropped:drop=>{
+            seat.nativeDragging=false;seat.clearFileHover()
+            if(drop.hasUrls && drop.urls.length){seat.droppedFiles=drop.urls.map(url=>String(url));drop.accept(Qt.CopyAction);seat.queryFilePointer()}
+            else drop.accepted=false
+        }
     }
     Rectangle {anchors.fill:parent;radius:width/2;color:Theme.a(Theme.accent,.18);border.width:2;border.color:Theme.accent;visible:seat.fileOver}
     readonly property color tint: Brain.state === "thinking" ? Theme.accent2 : Theme.accent

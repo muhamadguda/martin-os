@@ -36,7 +36,7 @@ Scope {
         exclusionMode:ExclusionMode.Ignore
         WlrLayershell.layer:WlrLayer.Overlay;WlrLayershell.namespace:"martin-desktop-map"
         WlrLayershell.keyboardFocus:map.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        Rectangle {anchors.fill:parent;color:Theme.a(Theme.bg,.98)}
+        Rectangle {anchors.fill:parent;color:Theme.bg}
         RealmBackdrop {anchors.fill:parent;opacity:.15}
         Item {
             id:content;anchors.fill:parent;anchors.margins:28;focus:true
@@ -46,7 +46,7 @@ Scope {
                     Text {text:"Desktop map";font.family:Theme.display;font.pixelSize:Theme.font(30);color:Theme.ink}
                     Text {width:parent.width;text:"Your displays, missions and window positions. Select an app or drag it to another mission.";wrapMode:Text.WordWrap;font.family:Theme.ui;font.pixelSize:Theme.font(12);color:Theme.soft}
                 }
-                Rectangle {id:searchBox;width:260;height:42;color:Theme.surface;radius:8;border.width:1;border.color:Theme.a(Theme.line,.3)
+                Rectangle {id:searchBox;width:260;height:42;color:Theme.surface;radius:Theme.corner("field",8);border.width:1;border.color:Theme.a(Theme.line,.3)
                     TextInput {id:find;anchors.fill:parent;anchors.margins:10;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(13);clip:true;activeFocusOnTab:true;Accessible.name:"Find a mission or window";text:map.search;onTextEdited:map.search=text;Keys.onEscapePressed:map.open=false
                         Text {visible:!find.text;text:"Find a place or app…";color:Theme.dim;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
                     }
@@ -58,7 +58,7 @@ Scope {
                 contentHeight:body.implicitHeight;clip:true;boundsBehavior:Flickable.StopAtBounds
                 Controls.ScrollBar.vertical:SurfaceScrollBar {}
                 Column {id:body;width:scroll.width-12;spacing:16
-                    Rectangle {width:parent.width;height:146;radius:Theme.upper ? 2 : 14;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
+                    Rectangle {width:parent.width;height:146;radius:Theme.corner("dialog",14);color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
                         Text {x:16;y:12;text:"Connected displays";color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(13)}
                         Item {id:physical;x:16;y:38;width:parent.width-32;height:92
                             readonly property real minX:map.screens.length ? Math.min(...map.screens.map(m=>m.x)) : 0
@@ -84,7 +84,7 @@ Scope {
                             delegate:Rectangle {id:card;required property var modelData;required property int index
                                 readonly property var monitor:map.monitorFor(modelData)
                                 readonly property var wins:Missions.windowsOf(modelData).filter(t=>!String(t.workspace.name).startsWith("special:"))
-                                width:(cards.width-(cards.columns-1)*cards.spacing)/cards.columns;height:310;radius:Theme.upper ? 2 : 14;color:drop.containsDrag ? Theme.a(Theme.accent,.15) : Theme.surface;border.width:Missions.current && Missions.current.name===modelData.name ? 2 : 1;border.color:drop.containsDrag ? Theme.accent : Theme.a(Theme.line,.35)
+                                width:(cards.width-(cards.columns-1)*cards.spacing)/cards.columns;height:310;radius:Theme.corner("dialog",14);color:drop.containsDrag ? Theme.a(Theme.accent,.15) : Theme.surface;border.width:Missions.current && Missions.current.name===modelData.name ? 2 : 1;border.color:drop.containsDrag ? Theme.accent : Theme.a(Theme.line,.35)
                                 Text {x:14;y:12;width:parent.width-28;text:Missions.label(card.modelData);font.family:Theme.display;font.pixelSize:Theme.font(20);color:Theme.ink;elide:Text.ElideRight}
                                 Text {x:14;y:40;width:parent.width-28;text:card.monitor.name+" · "+card.wins.length+" apps";font.family:Theme.ui;font.pixelSize:Theme.font(11);color:Theme.dim;elide:Text.ElideRight}
                                 Rectangle {id:desk;x:14;y:66;width:parent.width-28;height:174;color:Theme.view;radius:6;clip:true
@@ -128,11 +128,11 @@ Scope {
                     }
                 }
             }
-            Rectangle {id:ghost;width:140;height:60;visible:map.dragging;z:100;color:Theme.surface;radius:8;border.width:2;border.color:Theme.accent;opacity:.95
+            Rectangle {id:ghost;width:140;height:60;visible:map.dragging;z:100;color:Theme.surface;radius:Theme.corner("field",8);border.width:2;border.color:Theme.accent;opacity:.95
                 Drag.active:map.dragging;Drag.source:map;Drag.keys:["desktop-map-window"];Drag.hotSpot.x:70;Drag.hotSpot.y:30
                 Text {anchors.centerIn:parent;width:parent.width-14;text:map.dragged ? map.dragged.title : "";elide:Text.ElideRight;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(12)}
             }
         }
-        Timer {interval:150;repeat:true;running:map.open && Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:{const rows=[];for(let i=0;i<missions.count;i++)rows.push(missions.itemAt(i).points());map.testGeometry={missions:rows,selected:map.selected,search:map.search}}}
+        Timer {interval:150;repeat:true;running:map.open && Quickshell.env("MARTIN_OS_TEST")==="1";onTriggered:{const rows=[];for(let i=0;i<missions.count;i++)rows.push(missions.itemAt(i).points());const p=find.mapToItem(null,find.width/2,find.height/2);map.testGeometry={missions:rows,selected:map.selected,search:map.search,find:{x:p.x,y:p.y}}}}
     }
 }

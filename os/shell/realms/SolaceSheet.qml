@@ -66,6 +66,7 @@ Scope {
                 }
                 Loader {id:content;anchors {left:parent.left;right:parent.right;top:tabs.bottom;topMargin:28;bottom:footer.top;bottomMargin:24} sourceComponent:solace.mode==="missions" ? missionsPage : solace.mode==="windows" ? windowsPage : solace.mode==="apps" ? appsPage : controlsPage}
                 Flow {id:footer;anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:24
+                    DetailLink {text:"Staging shelf";onClicked:solace.shell.openShelf()}
                     DetailLink {text:"Clipboard";onClicked:solace.shell.openDeskTools("clipboard")}
                     DetailLink {text:"Screenshot";onClicked:solace.shell.openDeskTools("capture")}
                     DetailLink {text:"Another realm";onClicked:solace.shell.openPicker()}

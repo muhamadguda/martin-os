@@ -93,8 +93,11 @@ class Telegram:
 
     def __init__(self, token: str):
         self.token = token
+        self.blocked: dict[str, float] = {}     # method -> time before which Telegram asked us not to call it again
 
     def call(self, method: str, params: dict | None = None, timeout: float = 35):
+        if time.time() < self.blocked.get(method, 0):
+            raise RuntimeError(f"telegram {method}: rate limited, holding off")
         req = urllib.request.Request(f"{API}/bot{self.token}/{method}", data=json.dumps(params or {}).encode(),
                                      headers={"Content-Type": "application/json"})
         try:
@@ -108,6 +111,9 @@ class Telegram:
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise RuntimeError(redact(f"telegram {method}: {e}", self.token)) from None
         if not out.get("ok"):
+            wait = (out.get("parameters") or {}).get("retry_after")
+            if wait:                                    # honour Telegram's 429: never hammer a limited method
+                self.blocked[method] = time.time() + float(wait) + 5
             raise RuntimeError(f"telegram {method}: {out.get('description', 'error')}")
         return out["result"]
 
@@ -171,7 +177,7 @@ def new_code(data: dict) -> str:
 
 STATUS = {"online": ("\U0001F7E2", "Online"), "work": ("\U0001F4BC", "On shift"), "working": ("\u2699\ufe0f", "Working"), "call": ("\U0001F4DE", "On a call"),
           "busy": ("\U0001F534", "Busy"), "away": ("\U0001F319", "Away"), "offline": ("\u26AB", "Offline")}
-PROFILE_EVERY = 45          # seconds between profile-line updates (Telegram rate limits these)
+PROFILE_EVERY = 300         # seconds between profile-line updates (Telegram rate limits these)
 CARD_REFRESH = 20 * 60      # the pinned card re-stamps itself at least this often, so you can see I'm alive
 
 
@@ -437,6 +443,10 @@ class Bridge:
                                       f"martin channel approve {code}\n\n(The code is good for 10 minutes.)")
             return
         text = (msg.get("text") or "").strip()
+        from martin import wakeup
+        forwarded_wake = bool(msg.get("forward_origin") or msg.get("forward_from") or msg.get("forward_date"))
+        if not forwarded_wake and wakeup.is_awake(text) and wakeup.acknowledge(store, chat):
+            return await self.send(chat, "Wake-up cancelled. You're awake.")
         self.asker = chat
         self.last_msg = (chat, msg.get("message_id"))
         if not text.startswith("/"):
@@ -512,6 +522,9 @@ class Bridge:
         await self.ask(chat, note + clean, "a group chat message")
 
     async def ask(self, chat, text: str, untrusted=None):
+        from martin import wakeup
+        if not untrusted and wakeup.is_awake(text) and wakeup.acknowledge(store, chat):
+            return await self.send(chat, "Wake-up cancelled. You're awake.")
         if not self.daemon_ok:
             return await self.send(chat, "I can't reach my own brain right now. Is the laptop awake? I'll keep trying.")
         self.typing_until = time.time() + 150
@@ -647,6 +660,10 @@ class Bridge:
         if not allowed:
             return
         chat = cb.get("message", {}).get("chat", {}).get("id") or self.asker
+        if data == "wake:20261006:awake":
+            from martin import wakeup
+            wakeup.acknowledge(store, chat)
+            return await self.send(chat, "Wake-up cancelled. You're awake.")
         if data.startswith("c:"):                       # c:<confirm id>:y|n
             _, cid, ans = data.split(":", 2)
             await self.to_daemon({"cmd": "confirm_answer", "id": cid, "ok": ans == "y"})
@@ -824,14 +841,22 @@ def _menu():
 
 def configure_profile(tg: "Telegram"):
     """The bot's menu and description, set from here so it never drifts from what the bridge understands."""
+    with store() as d:
+        done = dict(d.get("profile_sent", {}))
     for method, params in (("setMyName", {"name": "MARTIN"}),
                            ("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in _menu()]}),
                            ("setMyDescription", {"description": DESCRIPTION}),
                            ("setMyShortDescription", {"short_description": SHORT})):
+        sig = json.dumps(params, sort_keys=True)
+        if done.get(method) == sig:                     # unchanged since last time: a restart must not re-send it
+            continue
         try:
             tg.call(method, params, 15)
         except RuntimeError as e:
             print("telegram profile:", e, flush=True)
+            continue
+        with store() as d:
+            d.setdefault("profile_sent", {})[method] = sig
 
 
 # ---- inbound webhooks: scripts, CI and other services can reach MARTIN (OpenClaw's /hooks) ----
@@ -935,7 +960,8 @@ async def serve():
     stop = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
     asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stop.set)
-    tasks = [asyncio.create_task(c) for c in (b.poll_loop(), b.ws_loop(), b.typing_loop(), b.remind_loop(), b.alarm_loop(), hook_server(b))]
+    from martin import wakeup
+    tasks = [asyncio.create_task(c) for c in (wakeup.loop(b, store), b.poll_loop(), b.ws_loop(), b.typing_loop(), b.remind_loop(), b.alarm_loop(), hook_server(b))]
     await stop.wait()
     with contextlib.suppress(Exception):                   # leaving: say so before going quiet
         await asyncio.wait_for(b.apply_presence({"status": "offline", "detail": "MARTIN's Telegram link is restarting or the laptop is shutting down"}, force=True), 8)
@@ -948,6 +974,21 @@ async def serve():
 def cli(argv: list[str]) -> int:
     cmd = argv[0] if argv else "status"
     rest = argv[1:]
+    if cmd == "wakeup":
+        from martin import wakeup
+        action = rest[0] if rest else 'status'
+        if action == 'schedule':
+            print(json.dumps(wakeup.schedule(store), indent=2))
+        elif action == 'status':
+            # A read-only query must not acquire the writable store lock.
+            print(json.dumps(json.loads(STORE.read_text()).get(wakeup.KEY), indent=2))
+        elif action == 'awake':
+            with store() as d:
+                chat = (d.get(wakeup.KEY) or {}).get('chat')
+            print(json.dumps({'cancelled': wakeup.acknowledge(store, chat)}))
+        else:
+            raise ValueError('Use wakeup schedule|status|awake')
+        return 0
     if cmd == "token":
         token = sys.stdin.read().strip()
         if not re.fullmatch(r"\d+:[\w-]{20,}", token):

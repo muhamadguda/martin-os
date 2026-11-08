@@ -60,6 +60,7 @@ Scope {
                 }
                 Loader {id:content;anchors {left:parent.left;right:parent.right;top:tabs.bottom;topMargin:28;bottom:footer.top;bottomMargin:24} sourceComponent:halo.mode==="missions" ? missionsPage : halo.mode==="windows" ? windowsPage : halo.mode==="apps" ? appsPage : controlsPage}
                 Flow {id:footer;anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;spacing:24
+                    DetailLink {text:"Staging shelf";onClicked:halo.shell.openShelf()}
                     DetailLink {text:"Clipboard";onClicked:halo.shell.openDeskTools("clipboard")}
                     DetailLink {text:"Screenshot";onClicked:halo.shell.openDeskTools("capture")}
                     DetailLink {text:"Another realm";onClicked:halo.shell.openPicker()}

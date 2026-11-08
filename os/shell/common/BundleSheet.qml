@@ -27,7 +27,7 @@ Scope {
         exclusionMode:ExclusionMode.Ignore;color:"transparent"
         WlrLayershell.layer:WlrLayer.Overlay;WlrLayershell.namespace:"martin-bundles"
         WlrLayershell.keyboardFocus:sheet.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        Rectangle {anchors.fill:parent;color:Theme.a(Theme.bg,.97)}
+        Rectangle {anchors.fill:parent;color:Theme.bg}
         RealmBackdrop {anchors.fill:parent;opacity:.22}
         Item {
             id:pane;anchors.fill:parent;anchors.margins:32
@@ -49,12 +49,12 @@ Scope {
                     id:body;width:scroll.width-12;spacing:18
                     Text {width:parent.width;text:WindowBundles.busy ? "Checking windows…" : WindowBundles.message;font.family:Theme.ui;font.pixelSize:Theme.font(13);color:Theme.accent;wrapMode:Text.WordWrap;visible:text!==""}
                     Rectangle {
-                        width:parent.width;height:editor.implicitHeight+32;radius:Theme.upper ? 2 : 16;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
+                        width:parent.width;height:editor.implicitHeight+32;radius:Theme.corner("dialog",16);color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
                         Column {
                             id:editor;x:16;y:16;width:parent.width-32;spacing:12
                             Text {text:sheet.editingId ? "Edit bundle" : "Create a bundle";font.family:Theme.display;font.pixelSize:Theme.font(22);color:Theme.ink}
                             Rectangle {
-                                width:parent.width;height:48;radius:8;color:Theme.view;border.width:1;border.color:name.activeFocus ? Theme.accent : Theme.a(Theme.line,.3)
+                                width:parent.width;height:48;radius:Theme.corner("field",8);color:Theme.view;border.width:1;border.color:name.activeFocus ? Theme.accent : Theme.a(Theme.line,.3)
                                 TextInput {id:name;anchors.fill:parent;anchors.margins:12;color:Theme.ink;font.family:Theme.ui;font.pixelSize:Theme.font(14);maximumLength:60;clip:true;activeFocusOnTab:true;Accessible.name:"Bundle name";enabled:!WindowBundles.busy
                                     Text {anchors.verticalCenter:parent.verticalCenter;visible:!name.text;text:"Name, e.g. Website build";font.family:Theme.ui;font.pixelSize:Theme.font(14);color:Theme.dim}
                                     Keys.onEscapePressed:sheet.open=false
@@ -87,7 +87,7 @@ Scope {
                         id:bundles;model:WindowBundles.items
                         delegate:Rectangle {
                             id:bundleCard;required property var modelData
-                            width:body.width;height:actions.implicitHeight+32;radius:Theme.upper ? 2 : 16;color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
+                            width:body.width;height:actions.implicitHeight+32;radius:Theme.corner("dialog",16);color:Theme.surface;border.width:1;border.color:Theme.a(Theme.line,.25)
                             Column {
                                 id:actions;x:16;y:16;width:parent.width-32;spacing:12
                                 Text {width:parent.width;text:bundleCard.modelData.name;font.family:Theme.display;font.pixelSize:Theme.font(23);color:Theme.ink;wrapMode:Text.WordWrap}

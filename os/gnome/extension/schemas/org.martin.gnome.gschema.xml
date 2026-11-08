@@ -1,0 +1,9 @@
+<schemalist>
+  <schema id="org.martin.gnome" path="/org/martin/gnome/">
+    <key name="realm" type="s"><default>'forge'</default></key>
+    <key name="intent" type="s"><default>''</default></key>
+    <key name="next-step" type="s"><default>''</default></key>
+    <key name="parked" type="as"><default>[]</default></key>
+    <key name="live-wallpaper" type="b"><default>true</default></key>
+  </schema>
+</schemalist>
