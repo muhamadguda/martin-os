@@ -316,6 +316,25 @@ pub fn idle_seconds() -> u32 {
     }
 }
 
+/// When the user signed in to this session, in seconds since 1970. Unlocking does not change it.
+pub fn signed_in_at() -> Option<i64> {
+    use windows::Win32::System::RemoteDesktop::*;
+    unsafe {
+        let (mut p, mut n) = (PWSTR::null(), 0u32);
+        WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfo, &mut p, &mut n).ok()?;
+        let at = (n as usize >= size_of::<WTSINFOW>()).then(|| std::ptr::read_unaligned(p.0 as *const WTSINFOW).LogonTime);
+        WTSFreeMemory(p.0 as _);
+        at.filter(|t| *t > 0).map(|t| t / 10_000_000 - EPOCH)
+    }
+}
+/// Something, a video for instance, asked Windows to keep the screen on.
+pub fn screen_in_use() -> bool {
+    use windows::Win32::System::Power::*;
+    let mut s = 0u32;
+    let ok = unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some(&mut s as *mut _ as _), 4) }.is_ok();
+    ok && s & ES_DISPLAY_REQUIRED.0 != 0
+}
+
 pub fn user_name() -> String {
     use windows::Win32::Security::Authentication::Identity::*;
     unsafe {
@@ -328,17 +347,52 @@ pub fn user_name() -> String {
 }
 
 pub mod session {
-    //! Lock, sleep, sign out, restart, shut down.
+    //! Lock, ask who is there, sleep, sign out, restart, shut down.
     use windows::core::*;
+    use windows::Security::Credentials::UI::*;
     use windows::Win32::Foundation::*;
     use windows::Win32::Security::*;
     use windows::Win32::System::Power::*;
     use windows::Win32::System::Shutdown::*;
     use windows::Win32::System::Threading::*;
+    use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
+    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
     pub fn lock() {
         unsafe {
             let _ = LockWorkStation();
+        }
+    }
+    /// What to do with somebody who wants in.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Door {
+        Open,
+        /// They thought better of it.
+        Stay,
+        /// Windows cannot tell, or has seen enough: leave it to its lock.
+        Lock,
+    }
+    /// Have Windows check who is there, in its own dialog over `window`: PIN, face or finger. Takes as long as they do.
+    pub fn verify(window: isize, why: &str) -> Door {
+        let ask = || {
+            if UserConsentVerifier::CheckAvailabilityAsync()?.join()? != UserConsentVerifierAvailability::Available {
+                return Ok(UserConsentVerificationResult::NotConfiguredForUser);
+            }
+            let v = factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
+            unsafe {
+                // The dialog belongs to another program, and is to get the keyboard.
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                v.RequestVerificationForWindowAsync::<windows_future::IAsyncOperation<_>>(super::hwnd(window), &HSTRING::from(why))?.join()
+            }
+        };
+        door(ask())
+    }
+    /// Only a clear yes opens.
+    pub(super) fn door(answer: Result<UserConsentVerificationResult>) -> Door {
+        match answer {
+            Ok(UserConsentVerificationResult::Verified) => Door::Open,
+            Ok(UserConsentVerificationResult::Canceled) => Door::Stay,
+            _ => Door::Lock,
         }
     }
     pub fn sign_out() {
@@ -388,6 +442,17 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_clear_yes_opens() {
+        use super::session::{door, Door};
+        use windows::Security::Credentials::UI::UserConsentVerificationResult as R;
+        assert_eq!(door(Ok(R::Verified)), Door::Open);
+        assert_eq!(door(Ok(R::Canceled)), Door::Stay);
+        for r in [R::DeviceNotPresent, R::NotConfiguredForUser, R::DisabledByPolicy, R::DeviceBusy, R::RetriesExhausted, R(99)] {
+            assert_eq!(door(Ok(r)), Door::Lock, "{r:?}");
+        }
+        assert_eq!(door(Err(windows::core::Error::empty())), Door::Lock);
+    }
     #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();

@@ -17,7 +17,12 @@ fn spawn(how: &str, pid: u32) {
         let _ = Command::new(exe).args([how, &pid.to_string()]).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
     }
 }
+/// There while the curtain is down.
+pub fn curtain() -> std::path::PathBuf {
+    crate::app::file("curtain.txt")
+}
 pub fn start() {
+    let _ = std::fs::remove_file(curtain());
     spawn("--guard", std::process::id());
 }
 /// The guard is started by a process that ends at once. That way it belongs to nobody, and
@@ -41,6 +46,10 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    // The curtain went with it, and nobody has signed in.
+    if std::fs::remove_file(curtain()).is_ok() {
+        util::session::lock();
+    }
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();

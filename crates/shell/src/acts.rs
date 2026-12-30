@@ -211,6 +211,40 @@ impl App {
                     self.act(Act::Url(link), at);
                 }
             }
+            Act::MartinCancel(id) => {
+                let now = Instant::now();
+                if self.st.cancel_armed.as_ref().is_some_and(|(a, t)| *a == id && *t > now) {
+                    let _ = self.to.martin.send(smooth_core::martin::cancel(&id));
+                    (self.st.cancel_armed, self.st.cancelling) = (None, Some(id));
+                } else if self.st.cancelling.as_ref() != Some(&id) {
+                    self.st.cancel_armed = Some((id, now + Duration::from_secs(3)));
+                }
+                self.dirty |= topic::PILL;
+            }
+            Act::MartinRate(good) => {
+                let _ = self.to.martin.send(smooth_core::martin::feedback(good));
+                self.st.rate_until = None;
+                self.dirty |= topic::PILL;
+            }
+            Act::MartinChip(action) => {
+                let _ = self.to.martin.send(smooth_core::martin::chip(&action));
+                self.st.toast = None;
+                self.dirty |= topic::NOTES | topic::PILL;
+            }
+            Act::MartinChoose(i) => self.choose_answer(i),
+            Act::MartinPutAway => self.put_away(),
+            Act::Desk(d) => self.desk(d),
+            Act::Mission(p) => self.press_mission(p),
+            Act::MartinListen => {
+                self.raise_curtain(crate::stage::Act::Talk);
+                let _ = self.to.martin.send(smooth_core::martin::listen());
+            }
+            Act::MartinHear => {
+                let _ = self.to.martin.send(smooth_core::martin::listen());
+            }
+            Act::MartinStop => {
+                let _ = self.to.martin.send(smooth_core::martin::stop());
+            }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
@@ -262,7 +296,7 @@ impl App {
                 self.close(false);
                 self.save();
                 match s {
-                    Session::Lock => util::session::lock(),
+                    Session::Lock => self.lock(),
                     Session::Sleep => util::session::sleep(),
                     Session::SignOut => util::session::sign_out(),
                     Session::Restart => util::session::restart(),
@@ -367,7 +401,9 @@ impl App {
             }
             Act::Copy(t) => {
                 if self.copy(&t) {
-                    self.close(true);
+                    if self.panel() != Some(&What::Chat) {
+                        self.close(true);
+                    }
                     self.say(tr("Copied"), &t);
                 }
             }
@@ -377,11 +413,12 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
-            Act::Autostart(on) => {
-                if let Err(e) = crate::install::set_autostart(on) {
+            Act::Autostart(on) | Act::First(on) => {
+                let done = if matches!(a, Act::First(_)) { crate::install::set_first(on) } else { crate::install::set_autostart(on) };
+                if let Err(e) = done {
                     self.say(tr("That did not work"), &e.message());
                 }
-                self.st.autostart = crate::install::autostart();
+                (self.st.autostart, self.st.first) = (crate::install::autostart(), crate::first::on());
                 self.dirty |= topic::VIEW;
             }
             Act::Claude(to) => {
@@ -404,7 +441,18 @@ impl App {
                     self.st.update.stage = Stage::Fetching(0.0);
                     self.dirty |= topic::UPDATE;
                     crate::update::fetch(&self.link, r, self.run.trial);
+                    // MARTIN comes from the same place. He tests what he takes, and starts again by himself.
+                    let _ = self.to.martin.send(smooth_core::mission::ability("update", "now", ""));
                 }
+            }
+            Act::Ask(q) => {
+                self.open(What::Chat, Some(at.monitor), None);
+                self.st.drafts.insert(Field::Chat, TextBox::new(&q));
+                self.submit(Field::Chat);
+            }
+            Act::Found(id) => {
+                self.close(true);
+                let _ = self.to.martin.send(smooth_core::mission::found(&id));
             }
             Act::ColorPicker => {
                 self.close(false);
@@ -532,7 +580,18 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Recall => {}
+            Field::Reply | Field::Page if text.is_empty() => {}
+            Field::Reply => self.reply(&text),
+            Field::Page => self.tell_page(&text),
+            Field::Chat if text.is_empty() => {}
+            Field::Chat if self.st.martin.is_none() => self.say(tr("MARTIN is not running"), ""),
+            Field::Chat => {
+                let _ = self.to.martin.send(smooth_core::martin::ask(&text));
+                self.st.talk.ask(&text);
+                clear(self);
+                self.dirty |= topic::PILL;
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

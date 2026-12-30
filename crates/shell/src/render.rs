@@ -60,6 +60,16 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if name == "answer" {
+            let v: serde_json::Value = std::fs::read_to_string(val("file").unwrap_or_default()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            let of = smooth_core::artifact::Artifact::read(&v).unwrap_or_default();
+            let pictures = of.pictures().into_iter().filter_map(|f| os::image::load(f, 1400).ok().map(|p| (f.to_string(), Bitmap::new(p.w, p.h, p.bgra)))).collect();
+            let now = os::util::local_now();
+            st.answer = Some(crate::views::answer::Scene { of, choice: v["choice"].as_u64().map(|n| n as usize), pictures, born: now - 100, now, before: vec![], flow: 1.0 });
+        }
+        if let Some(r) = crate::stage::render(&gfx, &mut st, name, args.get(1).map_or("out.png", |s| s.as_str()), scale) {
+            return r;
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -68,7 +78,7 @@ pub fn run(args: &[String]) -> Result<()> {
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
             gfx.shared.cut();
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, val("h").and_then(|h| h.parse().ok()).unwrap_or(1080.0))?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -88,6 +98,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-martin" | "bar-martin-off" => {
+            let at = st.cfg.bar.order.iter().position(|i| *i == Island::Pill).map_or(0, |p| p + 1);
+            st.cfg.bar.order.insert(at, Island::Martin);
+            if name == "bar-martin" {
+                let reply = "I’m comparing espresso machines in the background.";
+                st.martin = Some(smooth_core::martin::Martin { state: "speaking".into(), name: "Kristin".into(), reply: reply.into(), seen: 2, ..Default::default() });
+            }
+            st.track = None;
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -106,6 +126,112 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
+        "answer" => What::Answer,
+        "chat" | "chat-empty" | "chat-off" => {
+            let turn = |asked: &str, answer: &str| smooth_core::martin::Turn { asked: asked.into(), answer: answer.into(), ..Default::default() };
+            if name != "chat-off" {
+                st.martin = Some(smooth_core::martin::Martin { state: "idle".into(), seen: 2, ..Default::default() });
+            }
+            if name == "chat" {
+                st.talk.turns = vec![
+                    turn("What’s on today?", "Two things: the design review at 14:00 and dinner with Lena at 19:30.\n\nThe review was moved from Thursday, so the room is new as well: it’s the small one on the third floor."),
+                    turn("", "The backup has finished. 1,204 files, no errors."),
+                    turn("Find the invoice from the electrician and tell me whether it has been paid. If it hasn’t, remind me on Friday morning.", ""),
+                    smooth_core::martin::Turn { waits: true, ..turn("And open the calendar", "") },
+                ];
+                st.talk.now = Some(2);
+                let m = st.martin.as_mut().unwrap();
+                (m.state, m.activity) = ("thinking".into(), "Searching your documents".into());
+            }
+            st.field = Some(Field::Chat);
+            What::Chat
+        }
+        "mission" | "mission-reply" | "mission-watches" | "mission-memory" | "mission-done" | "mission-undo" | "mission-empty" | "mission-off" | "mission-more" | "mission-page" => {
+            use smooth_core::mission::*;
+            let now = os::util::now();
+            let s = |t: &str| t.to_string();
+            if name != "mission-off" {
+                st.martin = Some(smooth_core::martin::Martin { state: "idle".into(), seen: 2, ..Default::default() });
+            }
+            st.mission.desk = match name {
+                "mission-watches" => Desk::Watches,
+                "mission-memory" => Desk::Memory,
+                "mission-done" | "mission-undo" => Desk::Done,
+                "mission-more" | "mission-page" => Desk::More,
+                _ => Desk::Now,
+            };
+            let mut all = Mission::default();
+            if name.starts_with("mission-") && !matches!(name, "mission-empty" | "mission-off") || name == "mission" {
+                let need = |ask, id: &str, title: &str, text: &str, offers| Need { ask, id: s(id), job: s("train"), title: s(title), text: s(text), offers };
+                all.needs = vec![
+                    need(Ask::Approval, "a", "Plan a quiet weekend by train", "Run in PowerShell: Copy-Item C:\\Users\\Lena\\Documents\\Tickets\\*.pdf D:\\Travel\\Harz -Recurse -Force, then open the folder", vec![]),
+                    need(Ask::Question, "q", "Plan a quiet weekend by train", "Is a change of trains in Göttingen all right, or would you rather leave an hour later and go straight through?", vec![]),
+                    need(Ask::Alert, "t", "Disk D: is almost full", "4 GB left of 500 GB", vec![(s("free"), s("Free up space"))]),
+                ];
+                let task = |id: &str, title: &str, status: &str, since, finished, text: &str| Task { id: s(id), title: s(title), status: s(status), since, finished, text: s(text) };
+                all.tasks = vec![
+                    task("espresso", "Find the best espresso machine", "running", now - 95, 0, "Reading manufacturer specifications"),
+                    task("photos", "Sort the holiday photos by place", "queued", now - 10, 0, ""),
+                    task("tax", "Collect the invoices of the year", "done", now - 9000, now - 7300, "31 invoices, two of them without a date"),
+                    task("fonts", "Install the new fonts", "failed", now - 9900, now - 9000, "The download was cut off"),
+                ];
+                all.watches = vec![
+                    Watch { id: s("m"), title: s("Mail from the landlord"), when: s("every 2 hours"), active: true, last: now - 1900, said: s("Nothing new since Monday.") },
+                    Watch { id: s("p"), title: s("Price of the espresso machine"), when: s("every day at 09:00"), active: true, last: now - 30000, said: s("Down to 489 €, from 529 €. That is the lowest since September, and two shops have it.") },
+                    Watch { id: s("b"), title: s("Backup on the second disk"), when: s("every Friday at 18:00"), active: false, last: 0, said: s("") },
+                ];
+                let files = |names: &[&str], count, undone, can_undo| What::Files { names: names.iter().map(|n| s(n)).collect(), count, undone, can_undo };
+                let done = |id: &str, at, title: &str, text: &str, what| Done { id: s(id), at, title: s(title), text: s(text), what };
+                all.done = vec![
+                    done("1", now - 700, "Tidy up my packing list", "", files(&["packing.md", "todo.md"], 2, false, true)),
+                    done("2", now - 1500, "What’s on today?", "The design review at 14:00 and dinner with Lena at 19:30.", What::Said),
+                    done("3", now - 7300, "Collect the invoices of the year", "31 invoices, two of them without a date", What::Job { status: s("done") }),
+                    done("4", now - 90000, "Rename the pictures", "", files(&["harz-01.jpg", "harz-02.jpg", "harz-03.jpg"], 14, true, false)),
+                    done("5", now - 260000, "", "", files(&["notes.txt"], 1, false, true)),
+                ];
+                let memory = |id: &str, note, title: &str, preview: &str, pinned, forgotten| Memory { id: s(id), note, title: s(title), preview: s(preview), forgotten, pinned, item: Default::default() };
+                st.mission.memory = Some(vec![
+                    memory("1", true, "Lena is vegetarian", "Said when planning the dinner in May", true, false),
+                    memory("2", true, "The printer needs the long way round", "Switch it on, wait for the second beep, then send", false, false),
+                    memory("3", false, "Which train is quieter?", "The regional one, except on Sundays", false, false),
+                    memory("4", true, "Old address", "Until March", false, true),
+                ]);
+            }
+            if matches!(name, "mission-more" | "mission-page") {
+                let line = |id: &str, group: &str, glyph: &str, title: &str, text: &str| Line { id: s(id), group: s(group), glyph: s(glyph), title: s(title), text: s(text), ..Default::default() };
+                let deed = |id: &str, label: &str, sure| Deed { id: s(id), label: s(label), sure };
+                let page = |id: &str, glyph: &str, title: &str, text: &str, ask: &str, lines| Page { id: s(id), glyph: s(glyph), title: s(title), text: s(text), ask: s(ask), lines, ..Default::default() };
+                let step = |l: Line| Line { actions: vec![deed("up", "More", false), deed("down", "Less", false)], ..l };
+                all.pages = vec![
+                    page("goals", "check", "Goals", "2 under way", "What do you want to get done?", vec![
+                        Line { meter: Some(0.6), actions: vec![deed("pause", "Pause", false)], ..line("g", "Under way", "check", "Learn the first Chopin nocturne", "3 of 5 steps · next check tomorrow") },
+                        Line { meter: Some(0.93), ..line("w", "Under way", "gauge", "This week", "93% used · starts over Friday 22:00") },
+                        Line { on: Some(true), ..line("p", "Limits", "hide", "Private mode", "Nothing is written down or remembered") },
+                        step(line("r", "Limits", "shield", "Kept for you: 20%", "Its own work stops there")),
+                        Line { actions: vec![deed("on", "Stop", true)], at: now - 700, ..line("panic", "Limits", "stop", "Stop everything", "Jobs, hands, the browser and answers, at once") },
+                    ]),
+                    Page { group: "This PC".into(), ..page("windows", "window", "Windows", "2 sets saved", "", vec![]) },
+                    Page { group: "This PC".into(), ..page("repair", "gauge", "Health", "6 things to look at", "", vec![]) },
+                    Page { group: "Private and safe".into(), ..page("limits", "shield", "Limits", "3 set by you", "", vec![]) },
+                    Page { group: "Private and safe".into(), ..page("budget", "gauge", "Budget", "0.42 of 2.00 used today", "", vec![]) },
+                ];
+                if name == "mission-page" {
+                    st.mission.page = Some(s("goals"));
+                    st.mission.armed = Some((s("panic"), s("on")));
+                    st.field = Some(Field::Page);
+                }
+            }
+            if name == "mission-reply" {
+                st.mission.answering = Some((s("train"), s("q")));
+                all.needs.remove(0);
+            }
+            if name == "mission-undo" {
+                let f = |n: &str, back| (format!("C:\\Users\\Lena\\Documents\\{n}"), back);
+                st.mission.undo = Some(Undo { turn: s("1"), token: s("x"), files: vec![f("packing.md", true), f("todo.md", false)] });
+            }
+            st.mission.all = (name != "mission-off").then_some(all);
+            crate::state::What::Mission
+        }
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
             match name {
@@ -225,6 +351,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
+                    m if m.starts_with("martin") => {
+                        (st.events, st.own) = (vec![], vec![]);
+                        use smooth_core::martin::{Job, Martin};
+                        let now = os::util::now();
+                        let job = Job { id: "espresso".into(), title: "Find the best espresso machine".into(), status: "running".into(), since: now - 95, activity: "Reading manufacturer specifications".into(), ..Default::default() };
+                        let (state, reply) = match m {
+                            "martin-listen" => ("listening", ""),
+                            "martin" => ("speaking", "I’m comparing espresso machines in the background."),
+                            _ => ("idle", "I’m comparing espresso machines in the background."),
+                        };
+                        let mut jobs = vec![job];
+                        if m == "martin-jobs" {
+                            jobs.push(Job { id: "train".into(), title: "Plan a quiet weekend by train".into(), status: "queued".into(), since: now - 10, ..Default::default() });
+                        }
+                        st.martin = Some(Martin { state: state.into(), name: "Kristin".into(), heard: "What are you working on?".into(), reply: reply.into(), jobs, seen: 2, ..Default::default() });
+                        match m {
+                            "martin-rate" => st.rate_until = Some(soon),
+                            "martin-armed" => st.cancel_armed = Some(("espresso".into(), soon)),
+                            _ => {}
+                        }
+                    }
                     "volume" => st.volume_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
@@ -416,6 +563,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
         }
+        if let Some((at, mood)) = out.orb {
+            smooth_compose::orb::still(p, at, 1.0, &st.pal, mood);
+        }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
@@ -449,9 +599,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, high: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: high };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {

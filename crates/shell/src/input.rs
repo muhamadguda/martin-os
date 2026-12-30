@@ -373,7 +373,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && wins::foreground() != h {
+        if (slot == Slot::Answer || slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_)))) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -647,6 +647,8 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Chat => Some(Field::Chat),
+            What::Mission => self.mission_field(),
             _ => None,
         }
     }
@@ -792,7 +794,7 @@ impl App {
             return;
         }
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+        if self.answer_key(k) || self.shown.panel.is_none() && self.shown.menu.is_none() && self.shown.answer.is_none() {
             return;
         }
         let menu = self.shown.menu.is_some();
@@ -801,7 +803,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Recall) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -816,6 +818,7 @@ impl App {
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if matches!(self.panel(), Some(What::Chat | What::Mission)) && self.focus.is_none() && !menu => return self.leaf(k),
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -865,6 +868,20 @@ impl App {
             _ => {}
         }
     }
+    /// Up and down in the conversation or in mission control, while the caret stays where it is.
+    fn leaf(&mut self, k: VIRTUAL_KEY) {
+        let pages = match k {
+            VK_UP => -0.16,
+            VK_DOWN => 0.16,
+            VK_PRIOR => -0.8,
+            _ => 0.8,
+        };
+        let (Some((n, slot)), Some(what)) = (self.front(), self.panel().cloned()) else { return };
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+            let page = s.page.out.body.map_or(0.0, |b| b.0.h);
+            s.page.scroll(cx, &what, pages * page)
+        });
+    }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
         let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
@@ -873,9 +890,9 @@ impl App {
     }
     /// The surface that has the keyboard.
     pub fn front(&self) -> Option<(usize, Slot)> {
-        let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
+        let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref()).or(self.shown.answer.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
-        let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
+        let slot = [Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Answer].into_iter().find(|s| self.screens[n].surface(*s).is_some());
         Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
@@ -1041,9 +1058,20 @@ impl App {
             }
         };
         match k {
+            Key::Curtain => self.raise_curtain(crate::stage::Act::Curtain),
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
+            Key::Chat => toggle(self, What::Chat, false),
+            Key::Marked | Key::Dictate | Key::Panic if self.st.martin.is_none() => self.say(tr("MARTIN is not running"), ""),
+            Key::Marked | Key::Dictate | Key::Panic => {
+                let (name, action) = match k {
+                    Key::Marked => ("this", "open"),
+                    Key::Dictate => ("dictate", "toggle"),
+                    _ => ("panic", "panic"),
+                };
+                let _ = self.to.martin.send(smooth_core::mission::ability(name, action, ""));
+            }
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {
@@ -1101,7 +1129,7 @@ impl App {
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
     fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
         let program = match k {
-            VK_L => return util::session::lock(),
+            VK_L => return self.lock(),
             VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
             VK_S if shift => "ms-screenclip:",
             VK_G => "ms-gamebar:",

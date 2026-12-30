@@ -12,3 +12,8 @@ smooth-core.workspace = true
 windows.workspace = true
 windows-core.workspace = true
 windows-collections.workspace = true
+windows-future.workspace = true
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+serde_json.workspace = true

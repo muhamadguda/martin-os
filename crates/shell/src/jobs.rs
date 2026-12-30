@@ -22,6 +22,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// Windows has seen who wants through the curtain, asked at this moment.
+    Door(std::time::Instant, os::util::session::Door),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -63,6 +65,10 @@ pub enum Msg {
     Updated(Result<(), String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
+    /// What MARTIN says; `None` when its daemon is gone.
+    Martin(Option<smooth_core::martin::Event>),
+    /// The pictures of the answer with this number.
+    Answer(u64, crate::answer::Read),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
@@ -128,6 +134,15 @@ pub struct Copied {
     pub picture: Option<Picture>,
     /// A small version of a screenshot, to show at once.
     pub small: Option<Pixels>,
+}
+
+/// Keeps in touch with MARTIN, whose daemon may come and go. `MARTIN_WS` points elsewhere on this computer.
+pub fn martin(link: &Link) -> Sender<String> {
+    let (tx, rx) = channel();
+    let link = link.clone();
+    let url = std::env::var("MARTIN_WS").unwrap_or_else(|_| smooth_core::martin::URL.into());
+    thread("martin", move || os::martin::run(&url, |e| link.send(Msg::Martin(e)), rx));
+    tx
 }
 
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,

@@ -229,6 +229,17 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## MARTIN
+
+MARTIN is an assistant that runs as a program of its own. Smooth draws it and talks to it over a local socket (`platform/src/martin.rs`), but only while its island is in the bar.
+
+- **The orb** (`compose/src/orb.rs`) is made of shapes, so the same drawing is used in the bar, in the middle of the screen and on the way between. While it is out, its island is empty. When it goes home the bar is laid out first and the orb flies to where its island will be.
+- It leans towards the pointer (raw input, at most once per 16 ms) and fidgets every few seconds. Both stop when the screen is off, locked or taken by a game, and with reduced motion.
+- **The aurora** (`compose/src/aurora.rs`) blurs what is behind it through a soft mask, with lights in the accent colour and its neighbours drifting through it. It exists only while the stage is up, and a voice makes it brighter. All the lights share one blur, which waits until the orb has nearly arrived: with a blur per light, an Intel HD 520 moved the orb only every 50 to 100 ms. The lights are moved 20 times a second by a timer, because a running animation makes the compositor redo the blur for every frame. `cargo run --profile fast -p smooth-platform --example frames <smooth.exe>` counts the frames that are lost.
+- **The stage** (`shell/src/stage.rs`) is a talk, a welcome or the curtain. The curtain is opaque and is not a lock: the session behind it stays open, which protects less than the lock of Windows. Its *Sign in* has Windows ask for the PIN (Windows Hello), and only a yes opens it. Every other way out locks Windows, and so does the guard if Smooth ends behind it; without a PIN *Sign in* does too. It falls after five minutes without input and for every *Lock* in Smooth. With several screens *Lock* goes straight to Windows, because the curtain covers only one, and so does Win+L, which Windows keeps for itself.
+- **Answers** (`shell/src/views/answer.rs`) are a view like any other, in a slot of their own over the island.
+- **Mission control** (`core/mission.rs`, `shell/src/mission.rs`, `shell/src/views/mission.rs`) shows what needs the user, the jobs, the watches, what is remembered and what was done. It asks the daemon when it opens and when the daemon says that something changed, one question at a time and never on a clock. Every press names what it means by its id. New requests are added below the old ones, and *Allow* and *Deny* do nothing for 0.7 s after the cards have moved, so that a double click cannot answer the next one. Undoing shows the files first. `smooth.exe --martin mission` opens it.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -275,6 +286,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
+| `curtain.txt` | there only while the curtain is down |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
@@ -292,6 +304,5 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Left out on purpose
 
-- An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
 - Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

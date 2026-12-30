@@ -24,18 +24,19 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
 
-fn exe() -> PathBuf {
+pub fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
-fn wrong(m: impl std::fmt::Display) -> Error {
+pub fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
 }
 
 pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
+    crate::first::on() || !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
 }
 pub fn set_autostart(on: bool) -> Done {
+    crate::first::turn_off();
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
         util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
@@ -45,10 +46,20 @@ pub fn set_autostart(on: bool) -> Done {
     }
 }
 
+/// Before Explorer, or with the other programs. Never both: the second start would only open the settings.
+pub fn set_first(on: bool) -> Done {
+    if on {
+        crate::first::turn_on()?;
+        util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
+        return Ok(());
+    }
+    set_autostart(true)
+}
+
 fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     folder("LOCALAPPDATA", r"Programs\Smooth")
 }
 fn shortcut() -> PathBuf {

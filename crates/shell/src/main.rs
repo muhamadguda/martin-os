@@ -1,18 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
+mod answer;
 mod app;
 mod clips;
 mod drop;
+mod first;
 mod guard;
 mod icons;
 mod input;
 mod install;
 mod jobs;
 mod layout;
+mod mission;
 mod overlay;
 mod pick;
 mod render;
 mod search;
+mod stage;
 mod state;
 mod surface;
 mod take;
@@ -31,7 +35,8 @@ const HELP: &str = "smooth [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
   --quit        end the running copy
-  --restore     bring the Windows taskbar back
+  --restore     bring the Windows taskbar back, and Explorer as the first thing after signing in
+  --martin x    show MARTIN's boot, back, talk, chat, mission or curtain in the running copy
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
   --version";
@@ -66,11 +71,31 @@ fn main() {
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
-        "--restore" => taskbar::restore(),
+        "--restore" => {
+            first::turn_off();
+            taskbar::restore();
+        }
+        // Windows asks at sign-in when Smooth comes before Explorer.
+        "--first" => std::process::exit(!first::sign_in() as i32),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
                 guard::ended(pid, Duration::from_secs(10));
+            }
+        }
+        // A look at MARTIN's stage in the running copy.
+        "--martin" => {
+            let c = match arg(1) {
+                "boot" => win::Call::Boot,
+                "back" => win::Call::Back,
+                "talk" => win::Call::Talk,
+                "chat" => win::Call::Chat,
+                "mission" => win::Call::Mission,
+                _ => win::Call::Curtain,
+            };
+            if win::call(c).is_none() {
+                eprintln!("{} is not running", smooth_core::APP);
+                std::process::exit(1);
             }
         }
         "--install" => end(install::install()),

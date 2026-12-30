@@ -33,6 +33,12 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
+    /// What MARTIN has found.
+    Answer,
+    /// The conversation with MARTIN, to read and to write.
+    Chat,
+    /// What it needs, does, watches, remembers and has done.
+    Mission,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -116,6 +122,73 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The next thing to ask MARTIN.
+    Chat,
+    /// The search in what it remembers.
+    Recall,
+    /// What a job of it wanted to know.
+    Reply,
+    /// What a page of mission control asks for.
+    Page,
+}
+
+/// The tabs of mission control.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Desk {
+    #[default]
+    Now,
+    Watches,
+    Memory,
+    Done,
+    /// The pages of everything else it can do.
+    More,
+}
+impl Desk {
+    pub const ALL: [Desk; 5] = [Desk::Now, Desk::Watches, Desk::Memory, Desk::Done, Desk::More];
+}
+/// What can be pressed there. Everything is named by its id, so a press never lands on what has taken its place.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Press {
+    Allow(String, bool),
+    Answer(String),
+    Offer(String, String),
+    /// A job, and whether it is over.
+    Show(String, bool),
+    Watch(String, &'static str),
+    Keep(String, &'static str),
+    /// See which files would change, then change them or leave them.
+    Undo(String),
+    PutBack,
+    Leave,
+    /// Open one of the pages, or go back to the list of them.
+    Page(Option<String>),
+    /// A line of the open page, and what to do with it. Some take a second press.
+    Line(String, String, bool),
+}
+#[derive(Default)]
+pub struct Control {
+    pub desk: Desk,
+    pub all: Option<smooth_core::mission::Mission>,
+    pub memory: Option<Vec<smooth_core::mission::Memory>>,
+    /// A question is on its way, and another one is due after it.
+    pub asked: bool,
+    pub again: bool,
+    /// The job, and which of its questions.
+    pub answering: Option<(String, String)>,
+    /// What has been answered and is still there.
+    pub sent: Option<String>,
+    /// When the cards last changed places. A press right after it was meant for another one.
+    pub moved: Option<Instant>,
+    pub undo: Option<smooth_core::mission::Undo>,
+    pub page: Option<String>,
+    /// The line and the button that wait for the second press.
+    pub armed: Option<(String, String)>,
+}
+impl Control {
+    pub fn open_page(&self) -> Option<&smooth_core::mission::Page> {
+        let id = self.page.as_ref()?;
+        self.all.as_ref()?.pages.iter().find(|p| p.id == *id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -193,6 +266,20 @@ pub enum Act {
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
+    /// Pressed once it asks to be pressed again, so that a job is not stopped by a slip.
+    MartinCancel(String),
+    MartinRate(bool),
+    /// What a card of MARTIN offers.
+    MartinChip(String),
+    MartinListen,
+    /// Listen without leaving the conversation on screen, or stop what goes on.
+    MartinHear,
+    MartinStop,
+    /// One of the things MARTIN shows to choose from.
+    MartinChoose(usize),
+    MartinPutAway,
+    Desk(Desk),
+    Mission(Press),
     NoteDismiss(u32),
     NotesClear,
     CopyCode,
@@ -225,11 +312,16 @@ pub enum Act {
     Town(Town),
     Set(Change),
     Autostart(bool),
+    First(bool),
     Claude(Claude),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Ask MARTIN what stands in the search.
+    Ask(String),
+    /// Do what MARTIN has found for the search.
+    Found(String),
     Quit,
     RestartExplorer,
 }
@@ -280,6 +372,10 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
+    /// MARTIN, and what the card offers, like `show:espresso`.
+    Martin(Option<String>),
+    /// The conversation with MARTIN.
+    Chat,
     Update,
 }
 
@@ -332,6 +428,12 @@ pub struct Shot {
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
+    /// MARTIN listens, thinks or talks.
+    Martin,
+    /// It has just answered: was that good?
+    MartinRate,
+    /// The newest of its jobs in the background.
+    MartinJob,
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
@@ -393,6 +495,22 @@ pub struct State {
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
+    /// MARTIN, while its daemon is there.
+    pub martin: Option<smooth_core::martin::Martin>,
+    /// What was said, also after it has gone.
+    pub talk: smooth_core::martin::Talk,
+    pub mission: Control,
+    /// Until when its last answer may be rated.
+    pub rate_until: Option<Instant>,
+    /// The job a first press on Cancel was for, until when a second one counts, and the one being cancelled.
+    pub cancel_armed: Option<(String, Instant)>,
+    pub cancelling: Option<String>,
+    /// What it shows.
+    pub answer: Option<crate::views::answer::Scene>,
+    /// It has the whole screen for a conversation.
+    pub staged: bool,
+    /// The orb has left its island.
+    pub orb_out: bool,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
@@ -434,6 +552,7 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub first: bool,
 }
 
 impl State {
@@ -454,6 +573,15 @@ impl State {
             active: 0,
             attention: Default::default(),
             agents: None,
+            martin: None,
+            talk: Default::default(),
+            mission: Default::default(),
+            rate_until: None,
+            cancel_armed: None,
+            cancelling: None,
+            answer: None,
+            staged: false,
+            orb_out: false,
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
@@ -514,6 +642,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            first: false,
         }
     }
     pub fn today(&self) -> Date {
@@ -595,8 +724,14 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        // Talk is shown while it lasts unless MARTIN has the whole screen for it.
+        let martin = self.martin.as_ref().filter(|_| !self.staged);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
+        } else if martin.is_some_and(|m| m.talking()) {
+            Pill::Martin
+        } else if martin.is_some() && self.rate_until.is_some_and(|t| t > now) {
+            Pill::MartinRate
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot
@@ -610,6 +745,8 @@ impl State {
             Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
+        } else if self.martin.as_ref().is_some_and(|m| m.job().is_some()) {
+            Pill::MartinJob
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
         } else if self.track.is_some() {

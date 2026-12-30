@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.90"
 license = "GPL-3.0-only"
@@ -20,6 +20,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"
 windows-numerics = "0.3"
 windows-collections = "0.3"
+windows-future = "0.3.2"
 windows-core = "=0.62.2"
 
 # Pinned: 0.100+ reorganised the whole Win32 surface. Migrate in one go, not by accident.
@@ -30,7 +31,7 @@ features = [
   "Foundation", "Foundation_Collections", "Foundation_Numerics",
   "Graphics", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Graphics_Effects", "Graphics_Imaging",
   "Management_Deployment", "Media", "Media_Control", "Networking_Connectivity",
-  "Storage", "Storage_FileProperties", "Storage_Search", "Storage_Streams",
+  "Security_Credentials_UI", "Storage", "Storage_FileProperties", "Storage_Search", "Storage_Streams",
   "System", "System_Power", "UI", "UI_Composition", "UI_Composition_Desktop",
   "UI_Notifications", "UI_Notifications_Management",
   "Win32_Devices_Display", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Globalization",
@@ -43,7 +44,7 @@ features = [
   "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_DataExchange",
   "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_IO", "Win32_System_Ioctl",
   "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Power",
-  "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Shutdown",
+  "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Shutdown",
   "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time",
   "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Composition",
   "Win32_System_WinRT_Graphics_Direct2D", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi",

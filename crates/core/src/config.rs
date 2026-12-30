@@ -104,6 +104,8 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    /// The orb of MARTIN, the voice assistant.
+    Martin,
     ShowDesktop,
 }
 
@@ -121,6 +123,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
+        Island::Martin,
         Island::ShowDesktop,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.

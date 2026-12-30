@@ -37,18 +37,20 @@ pub fn current(x: i32, y: i32) -> Picture {
             if !path.is_empty() && std::path::Path::new(&path).is_file() {
                 return Ok(Picture::File(path));
             }
-            // Live wallpapers leave a copy of a frame here, and so does Windows itself.
-            if let Some(a) = std::env::var_os("APPDATA") {
-                let p = std::path::Path::new(&a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
-                if !path.is_empty() && p.is_file() {
-                    return Ok(Picture::File(p.to_string_lossy().into_owned()));
-                }
+            if let Some(p) = copy().filter(|_| !path.is_empty()) {
+                return Ok(p);
             }
             let c = d.GetBackgroundColor()?.0;
             Ok(Picture::Colour(c as u8, (c >> 8) as u8, (c >> 16) as u8))
         }
     };
-    read().unwrap_or(Picture::Colour(20, 22, 30))
+    // The shell does not always answer, for example after the account was renamed.
+    read().ok().or_else(copy).unwrap_or(Picture::Colour(20, 22, 30))
+}
+/// Live wallpapers leave a copy of a frame here, and so does Windows itself.
+fn copy() -> Option<Picture> {
+    let p = std::path::Path::new(&std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
+    p.is_file().then(|| Picture::File(p.to_string_lossy().into_owned()))
 }
 
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.

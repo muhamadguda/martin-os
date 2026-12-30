@@ -38,6 +38,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Tick {
     Minute,
     Second,
+    /// MARTIN's orb looks where the pointer is.
+    Lean,
+    /// It does something of its own.
+    Fidget,
+    /// What changed in a Martifact glides on.
+    Flow,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -83,6 +89,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// Has nobody been here for a while? Then MARTIN draws the curtain.
+    Away,
 }
 
 struct TrayMenu {
@@ -130,6 +138,8 @@ pub struct Services {
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
+    /// What goes to MARTIN, while its daemon is there.
+    pub martin: Sender<String>,
     pub loader: Loader,
 }
 impl Services {
@@ -158,7 +168,7 @@ pub struct App {
     pub run: Run,
     pub link: Link,
     rx: Receiver<Msg>,
-    host: isize,
+    pub host: isize,
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
@@ -166,7 +176,7 @@ pub struct App {
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
-    walls: HashMap<isize, Rc<Bitmap>>,
+    pub walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -233,6 +243,15 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// MARTIN has the whole screen.
+    pub stage: Option<crate::stage::Stage>,
+    /// Its orb is on the way to the bar.
+    pub landing: bool,
+    /// The orb hears about the pointer.
+    pub livens: bool,
+    pub answers: crate::answer::Answers,
+    /// Windows' own lock is up.
+    pub locked: bool,
     quit: bool,
 }
 
@@ -262,7 +281,7 @@ impl App {
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
-        st.autostart = crate::install::autostart();
+        (st.autostart, st.first) = (crate::install::autostart(), crate::first::on());
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -272,6 +291,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
+            martin: jobs::martin(&link),
             loader: Loader::new(&link),
         };
         let mut a = App {
@@ -330,6 +350,11 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            stage: None,
+            landing: false,
+            livens: false,
+            answers: Default::default(),
+            locked: false,
             quit: false,
         };
         a.tidy();
@@ -351,10 +376,11 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look, Tick::Away] {
             a.at(t, now);
         }
         a.arrived();
+        a.signed_in();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -442,10 +468,11 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
+        let next = next.into_iter().chain(self.play(now));
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
-    fn refresh(&mut self, dirty: u32) {
+    pub fn refresh(&mut self, dirty: u32) {
         let mut failed = false;
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
@@ -509,6 +536,7 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        self.liven(bar);
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -516,12 +544,19 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if home && playing || self.st.pill() == Pill::MartinJob || self.jobs_shown() || self.st.answer.as_ref().is_some_and(|a| a.ticks()) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [
+            self.st.volume_until,
+            self.st.toast.as_ref().map(|t| t.until),
+            self.st.code.as_ref().map(|c| c.until),
+            self.st.shot.map(|s| s.until),
+            self.st.rate_until,
+            self.st.cancel_armed.as_ref().map(|a| a.1),
+        ];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -557,6 +592,14 @@ impl App {
                     self.timer_done();
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                if let Some(a) = self.st.answer.as_mut().filter(|a| a.ticks()) {
+                    a.now = util::local_now();
+                    self.dirty |= topic::ANSWER;
+                }
+                // The clock of a job of MARTIN.
+                if self.st.pill() == Pill::MartinJob || self.jobs_shown() {
+                    self.dirty |= topic::PILL;
+                }
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -586,6 +629,12 @@ impl App {
                     if self.soft && self.panel() == Some(&What::Code) {
                         self.close(false);
                     }
+                }
+                if self.st.rate_until.is_some_and(|t| t <= now) {
+                    self.st.rate_until = None;
+                }
+                if self.st.cancel_armed.as_ref().is_some_and(|a| a.1 <= now) {
+                    self.st.cancel_armed = None;
                 }
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
@@ -635,7 +684,10 @@ impl App {
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
-                    jobs::files(&self.link, q);
+                    jobs::files(&self.link, q.clone());
+                }
+                if self.st.martin.is_some() && q.chars().count() >= 3 {
+                    let _ = self.to.martin.send(smooth_core::mission::ability("find", "", &q));
                 }
             }
             Tick::Towns => {
@@ -699,6 +751,10 @@ impl App {
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
+            Tick::Away => self.away(),
+            Tick::Lean => self.lean(),
+            Tick::Fidget => self.fidget(),
+            Tick::Flow => self.flow(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -811,6 +867,23 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Boot) => self.raise_curtain(crate::stage::Act::Boot),
+            Ev::Call(Call::Back) => self.raise_curtain(crate::stage::Act::Back),
+            Ev::Locked => self.locked = true,
+            Ev::Unlocked => {
+                self.locked = false;
+                self.raise_curtain(crate::stage::Act::Back);
+            }
+            Ev::Call(Call::Curtain) => self.raise_curtain(crate::stage::Act::Curtain),
+            Ev::Call(Call::Talk) => self.raise_curtain(crate::stage::Act::Talk),
+            Ev::Call(Call::Chat) => self.open(What::Chat, None, None),
+            Ev::Call(Call::Mission) => self.open(What::Mission, None, None),
+            Ev::Stage(e) => {
+                if let Some(s) = &mut self.stage {
+                    s.input(e);
+                }
+            }
+            Ev::Pointer => self.after(Tick::Lean, 16),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
@@ -1017,6 +1090,11 @@ impl App {
                 self.dirty |= topic::STATS;
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Door(asked, door) => {
+                if let Some(s) = &mut self.stage {
+                    s.answered(asked, door);
+                }
+            }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -1147,13 +1225,14 @@ impl App {
                     self.agents(now);
                 }
             }
+            Msg::Martin(e) => self.martin(e),
+            Msg::Answer(n, read) => self.answer_ready(n, read),
             Msg::Wallpaper(small, accent, blurred) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
-                let glass = !self.walls.is_empty();
-                if accent != st.accent || glass {
-                    st.accent = accent;
+                if accent != self.st.accent || self.wallpaper_glass() {
+                    self.st.accent = accent;
                     self.look();
                     self.restyle();
                 }
@@ -1216,7 +1295,8 @@ impl App {
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        // MARTIN's stage lies on it too, whatever the glass is made of.
+        let v = if self.wallpaper_glass() || self.has_martin() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
@@ -1500,6 +1580,7 @@ impl App {
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
+        self.shown.answer = self.answer_panel(|m| self.covered.contains(&m));
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
@@ -1523,7 +1604,7 @@ impl App {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true) || cargo || self.shown.answer.as_ref().is_some_and(|p| p.monitor == id) || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
             if s.side != side {
@@ -1629,6 +1710,7 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
+            What::Chat | What::Mission => Island::Martin,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -1705,6 +1787,12 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            // What was begun is still there.
+            What::Chat => {
+                self.st.drafts.entry(Field::Chat).or_default();
+                self.set_field(Some(Field::Chat));
+            }
+            What::Mission => self.open_mission(),
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -1739,7 +1827,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
-                self.st.autostart = crate::install::autostart();
+                (self.st.autostart, self.st.first) = (crate::install::autostart(), crate::first::on());
                 self.st.claude_ready = crate::install::claude_ready();
             }
             _ => {}
@@ -1836,7 +1924,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.st.martin.as_ref().is_some_and(|m| !m.sign.mode.is_empty()) || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2006,6 +2094,114 @@ impl App {
         self.say(&a.title, &body);
         if let Some(t) = &mut self.st.toast {
             (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
+        }
+    }
+    /// Jobs of MARTIN are on screen with how long they have been at it.
+    fn jobs_shown(&self) -> bool {
+        self.panel() == Some(&What::Mission) && self.st.mission.desk == Desk::Now && self.st.mission.all.as_ref().is_some_and(|a| a.live() > 0)
+    }
+    /// MARTIN has said something, or its daemon has gone away.
+    fn martin(&mut self, e: Option<smooth_core::martin::Event>) {
+        use smooth_core::martin::Event;
+        // Its voice moves the wave of the pill, many times a second; nothing else changes.
+        if let Some(Event::Level(v)) = e {
+            if let Some(s) = &self.stage {
+                s.level(v);
+            }
+            self.screens.iter().filter_map(|s| s.orb()).for_each(|o| {
+                let _ = o.level(v);
+            });
+            if self.st.pill() == Pill::Martin {
+                let bands = [0.55, 0.85, 1.0, 0.8, 0.5].map(|b| b * v);
+                for s in self.screens.iter().filter(|s| s.has_wave()) {
+                    s.levels(&bands, Duration::from_millis(60));
+                }
+            }
+            return;
+        }
+        if matches!(&e, Some(Event::State { state, .. }) if self.st.martin.as_ref().is_none_or(|m| m.state != *state)) {
+            self.ask_mission();
+        }
+        match &e {
+            Some(Event::State { shows, .. } | Event::Shows(shows)) => self.show_answer(shows.clone()),
+            Some(Event::Choice(n)) => return self.chosen(*n),
+            Some(Event::Scroll(pages)) => return self.turn(*pages),
+            Some(Event::Mission(n)) => return self.mission(n.clone()),
+            Some(Event::Jobs(_) | Event::Notice(_)) => self.ask_mission(),
+            None => self.show_answer(Default::default()),
+            _ => {}
+        }
+        let chatting = self.panel() == Some(&What::Chat);
+        let ended = match &e {
+            Some(e) => self.st.talk.hear(e).filter(|t| !t.answer.is_empty()),
+            None => {
+                self.st.talk.lost();
+                None
+            }
+        };
+        if matches!(e, Some(Event::Shows(_))) {
+            return;
+        }
+        let was = self.st.pill() == Pill::Martin;
+        let asked = |st: &State| st.martin.as_ref().is_some_and(|m| m.stage && m.talking());
+        let before = asked(&self.st);
+        self.dirty |= topic::PILL;
+        let st = &mut self.st;
+        match e {
+            None => {
+                (st.martin, st.rate_until, st.cancel_armed, st.cancelling) = (None, None, None, None);
+                // Nothing of it holds any more, and nobody will answer.
+                st.mission = Control { desk: st.mission.desk, ..Default::default() };
+            }
+            // On its stage it says so itself.
+            Some(Event::Notice(n)) if n.action.is_none() && self.stage.as_mut().is_some_and(|s| s.note(&n.title, &n.body)) => {}
+            Some(Event::Notice(n)) => {
+                if self.quiet() {
+                    return;
+                }
+                self.say(&n.title, &n.body);
+                if let Some(t) = &mut self.st.toast {
+                    t.until = Instant::now() + Duration::from_secs(n.seconds);
+                    (t.note.app, t.to) = ("MARTIN".into(), To::Martin(n.action));
+                }
+            }
+            Some(e) => {
+                let m = st.martin.get_or_insert_default();
+                if m.apply(e) {
+                    st.rate_until = Some(Instant::now() + Duration::from_secs(8));
+                } else if m.talking() {
+                    st.rate_until = None;
+                }
+                // A job that is over cannot be cancelled any more. A press on another one starts over by itself.
+                if st.cancel_armed.as_ref().is_some_and(|(id, _)| !m.jobs.iter().any(|j| j.id == *id && j.live())) {
+                    st.cancel_armed = None;
+                }
+                if st.cancelling.as_ref().is_some_and(|id| !m.jobs.iter().any(|j| j.id == *id && j.live())) {
+                    st.cancelling = None;
+                }
+            }
+        }
+        if let Some(t) = ended {
+            if chatting {
+                crate::uia::announce(self, &t.answer);
+            } else if t.typed {
+                // Asked in the panel, which has been closed since: the pill brings the answer.
+                self.st.rate_until = None;
+                let name = crate::views::bar::martin_name(&self.st).to_string();
+                self.say(&name, &t.answer);
+                if let Some(t) = &mut self.st.toast {
+                    (t.note.app, t.to) = ("MARTIN".into(), To::Chat);
+                }
+            }
+        }
+        // It asks for the whole screen. A conversation in writing stays where it is.
+        if !before && !chatting && asked(&self.st) && self.stage.is_none() && self.st.answer.is_none() {
+            self.raise_curtain(crate::stage::Act::Talk);
+        }
+        if was && self.st.pill() != Pill::Martin {
+            for s in &self.screens {
+                s.levels(&[0.0; os::audio::BANDS], Duration::from_millis(250));
+            }
         }
     }
     // New versions.
@@ -2220,6 +2416,8 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
+        self.stage = None;
+        self.answers = Default::default();
         self.screens.clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));

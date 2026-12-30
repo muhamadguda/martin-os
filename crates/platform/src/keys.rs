@@ -24,6 +24,16 @@ pub enum Key {
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
     Sound,
+    /// Ctrl+Win+M: MARTIN's curtain.
+    Curtain,
+    /// Ctrl+Win+J: write to MARTIN.
+    Chat,
+    /// Ctrl+Win+K: do something with the text marked in any app.
+    Marked,
+    /// Ctrl+Win+H: write by speaking, where the cursor is.
+    Dictate,
+    /// Ctrl+Win+Backspace: MARTIN stops everything at once.
+    Panic,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
     /// Alt released: go to the chosen window.
@@ -269,6 +279,18 @@ impl Machine {
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
                 self.kept = true;
                 return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Sound) };
+            }
+            let martin = match vk {
+                0x4D => Some(Key::Curtain),
+                0x4A => Some(Key::Chat),
+                0x4B => Some(Key::Marked),
+                0x48 => Some(Key::Dictate),
+                0x08 => Some(Key::Panic),
+                _ => None,
+            };
+            if let (false, true, false, Some(k)) = (self.alt, ctrl, self.shift, martin) {
+                self.kept = true;
+                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(k) };
             }
             if !self.alt && !ctrl {
                 let k = match vk {

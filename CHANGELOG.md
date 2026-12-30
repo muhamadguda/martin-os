@@ -3,6 +3,19 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0
+
+### New
+
+- MARTIN lives in Smooth: the orb in the bar, a chat, his answers as cards, and mission control with everything he does.
+- Mission control has a page for each of his abilities, in groups, and a search that finds them all.
+- Smooth can start before Explorer when you sign in. It is off until you turn on "Before Explorer" in Settings, and holding Shift
+  at sign-in brings Explorer.
+
+### Changed
+
+- New versions of Smooth and MARTIN come from one place, your own repository. The Update button brings both.
+
 ## 0.6.0
 
 ### New

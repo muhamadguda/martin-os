@@ -3,6 +3,7 @@
 use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::sync::atomic::Ordering::Relaxed;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -58,6 +59,13 @@ pub enum Ev {
     Explorer,
     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
     Strip,
+    /// MARTIN's stage, a window of its own.
+    Stage(Sv),
+    /// The pointer has moved somewhere on the screen. Said once, until `pointer` is asked.
+    Pointer,
+    /// The session was locked, and the user signed in again.
+    Locked,
+    Unlocked,
     /// The session ends; keep what must be kept.
     Ending,
     /// Another instance was started with this request.
@@ -69,10 +77,28 @@ pub enum Ev {
     Ask(isize, usize, crate::uia::Ask),
 }
 
+/// What happens on the stage; points are desktop pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sv {
+    Move(i32, i32),
+    Click(i32, i32),
+    Key(u16),
+    Active(bool),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
     Show = 1,
     Quit = 2,
+    /// MARTIN's boot finale, welcome back and curtain, for a look at them.
+    Boot = 3,
+    Back = 4,
+    Curtain = 5,
+    Talk = 6,
+    /// The conversation with MARTIN.
+    Chat = 7,
+    /// Mission control.
+    Mission = 8,
 }
 
 thread_local! {
@@ -244,6 +270,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
+            WM_INPUT => {
+                if !MOVED.swap(true, Relaxed) {
+                    push(Ev::Pointer);
+                }
+                return DefWindowProcW(h, m, w, l);
+            }
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
                 PBT_POWERSETTINGCHANGE => {
@@ -255,8 +287,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 _ => push(Ev::Power),
             },
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
-                WTS_SESSION_LOCK => push(Ev::Visible(false)),
-                WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
+                WTS_SESSION_LOCK => {
+                    push(Ev::Visible(false));
+                    push(Ev::Locked);
+                }
+                WTS_SESSION_UNLOCK => {
+                    push(Ev::Visible(true));
+                    push(Ev::Unlocked);
+                }
                 _ => {}
             },
             WM_QUERYENDSESSION => {
@@ -276,7 +314,16 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             STRIP => push(Ev::Shell(4, 0)),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
             _ if m == explorer && explorer != 0 => push(Ev::Explorer),
-            _ if m == call && call != 0 => push(Ev::Call(if w.0 == Call::Quit as usize { Call::Quit } else { Call::Show })),
+            _ if m == call && call != 0 => push(Ev::Call(match w.0 {
+                x if x == Call::Quit as usize => Call::Quit,
+                x if x == Call::Boot as usize => Call::Boot,
+                x if x == Call::Back as usize => Call::Back,
+                x if x == Call::Curtain as usize => Call::Curtain,
+                x if x == Call::Talk as usize => Call::Talk,
+                x if x == Call::Chat as usize => Call::Chat,
+                x if x == Call::Mission as usize => Call::Mission,
+                _ => Call::Show,
+            })),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)
@@ -317,6 +364,26 @@ pub fn host() -> Result<isize> {
         smooth_platform::clipboard::watch(id(h));
         Ok(id(h))
     }
+}
+
+static MOVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Hear when the pointer moves anywhere, or stop hearing it.
+pub fn follow_pointer(host: isize, on: bool) {
+    use windows::Win32::UI::Input::*;
+    let d = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { hwnd(host) } else { HWND::default() } };
+    MOVED.store(false, Relaxed);
+    unsafe {
+        let _ = RegisterRawInputDevices(&[d], size_of::<RAWINPUTDEVICE>() as u32);
+    }
+}
+/// Where the pointer is now.
+pub fn pointer() -> (i32, i32) {
+    MOVED.store(false, Relaxed);
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
 }
 
 /// A pair of windows for one screen: one covering it that shows things and lets every click through,

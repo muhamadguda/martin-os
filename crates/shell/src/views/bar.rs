@@ -1,4 +1,5 @@
 //! The bar: the islands and the pill at rest.
+use smooth_compose::orb::Mood;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -55,7 +56,11 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = match i {
+        Island::Pill => pill_height(st),
+        Island::Martin => PILL_H,
+        _ => H,
+    };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
@@ -72,13 +77,14 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.alt = if i == Island::Martin { Act::Toggle(What::Chat) } else { Act::Open(What::Menu(Menu::Bar)) };
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            Island::Martin => Some(format!("{} · {}", s.label, tr("Right click to write"))),
             _ => None,
         };
     }
@@ -118,9 +124,21 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                     match &t.to {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
+                        To::Martin(Some(a)) => Act::MartinChip(a.clone()),
+                        To::Martin(None) => Act::NoteDismiss(t.note.id),
+                        To::Chat => Act::Open(What::Chat),
                         To::Update => Act::Open(What::Update),
                     },
                 )
+            }
+            Pill::Martin => {
+                let m = st.martin.as_ref()?;
+                (format!("{}: {}", martin_name(st), m.line()), Act::MartinListen)
+            }
+            Pill::MartinRate => (tr("Was that a good answer?").into(), Act::Toggle(What::Home)),
+            Pill::MartinJob => {
+                let (j, _) = st.martin.as_ref()?.job()?;
+                (format!("{}: {}", j.title, if j.waits { tr("Waiting for you") } else { &j.activity }), Act::Toggle(What::Mission))
             }
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
@@ -140,6 +158,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Martin => Some((martin_says(st), Act::MartinListen)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -268,6 +287,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::Martin => return f.add(PILL_H, |ui, r| ui.out.orb = (!st.orb_out).then(|| ((r.cx(), r.cy()), martin_mood(st)))),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -588,6 +608,76 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(18.0);
         }
+        Pill::Martin => {
+            let Some(m) = &st.martin else { return };
+            let (title, line) = match m.state.as_str() {
+                "listening" => (tr("Listening"), m.line()),
+                "thinking" => (tr("Thinking"), m.line()),
+                _ => (martin_name(st), m.line()),
+            };
+            f.gap(12.0);
+            f.add(26.0, |ui, r| martin_mark(ui, r, m.state == "listening"));
+            f.gap(10.0);
+            let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(line, 11.5, 400, None).0).ceil() + 2.0;
+            f.add(w.clamp(60.0, 260.0), |ui, r| {
+                ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+                let (under, style) = (rect(r.x, 23.0, r.w, 16.0), Ui::style(11.5, 400, c.dim, Align::Left));
+                // A long answer goes by like a long song title.
+                if ui.p.measure(line, 11.5, 400) > r.w && st.cfg.look.marquee && st.look.animations {
+                    ui.out.marquee = Some((under, line.to_string(), style));
+                } else {
+                    ui.p.text(line, under, style);
+                }
+            });
+            f.gap(14.0);
+            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), c.accent)));
+            f.gap(16.0);
+        }
+        Pill::MartinRate => {
+            let Some(m) = &st.martin else { return };
+            f.gap(12.0);
+            f.add(26.0, |ui, r| martin_mark(ui, r, false));
+            f.gap(10.0);
+            two_lines(f, tr("Was that a good answer?"), &m.reply, 220.0, c.dim);
+            f.gap(8.0);
+            for (glyph, label, good) in [(g::LIKE, tr("Good answer"), true), (g::DISLIKE, tr("Bad answer"), false)] {
+                f.add(30.0, |ui, r| {
+                    ui.icon_button(r.center(28.0, 28.0), glyph, label, Act::MartinRate(good));
+                });
+            }
+            f.gap(10.0);
+        }
+        Pill::MartinJob => {
+            let Some((j, n)) = st.martin.as_ref().and_then(|m| m.job()) else { return };
+            let utc = utc(st);
+            let armed = st.cancel_armed.as_ref().is_some_and(|a| a.0 == j.id);
+            let stopping = st.cancelling.as_ref() == Some(&j.id);
+            let sub = if stopping {
+                tr("Stopping…").to_string()
+            } else if armed {
+                tr("Press again to stop it").to_string()
+            } else {
+                let doing = if j.waits { tr("Waiting for you") } else if j.status == "queued" { tr("Waiting its turn") } else if j.activity.is_empty() { tr("At work") } else { &j.activity };
+                let count = if n > 1 { plural(n as u64, "job", "jobs") } else { String::new() };
+                [count, smooth_core::martin::elapsed(utc, j.since), doing.to_string()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ")
+            };
+            f.gap(10.0);
+            // A sweep that goes round once a minute, as on MARTIN's own Island.
+            let sweep = if j.since > 0 { (utc - j.since).rem_euclid(60) as f32 / 60.0 } else { 0.0 };
+            f.add(28.0, |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, sweep.max(0.02), if armed { c.warn } else { c.accent }, c.track);
+                ui.p.icon(g::BOLT, r, 11.0, c.dim);
+            });
+            f.gap(10.0);
+            two_lines(f, &j.title, &sub, 230.0, if armed { c.warn } else { c.dim });
+            if !stopping {
+                f.gap(8.0);
+                f.add(30.0, |ui, r| {
+                    ui.icon_button(r.center(28.0, 28.0), g::STOP, tr("Cancel"), Act::MartinCancel(j.id.clone()));
+                });
+            }
+            f.gap(10.0);
+        }
         Pill::Media => {
             let Some(t) = &st.track else { return };
             f.gap(8.0);
@@ -730,6 +820,58 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
     }
+}
+
+/// A title with a smaller line under it, as wide as the longer of the two, up to `max`.
+fn two_lines(f: &mut Flow, title: &str, sub: &str, max: f32, sub_col: Color) {
+    let c = f.c;
+    let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
+    f.add(w.clamp(60.0, max), |ui, r| {
+        if sub.is_empty() {
+            return ui.text(title, r, 13.0, 600, c.text);
+        }
+        ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+        ui.text(sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, sub_col);
+    });
+}
+
+pub fn martin_name(st: &State) -> &str {
+    st.martin.as_ref().map(|m| m.name.as_str()).filter(|n| !n.is_empty()).unwrap_or("MARTIN")
+}
+
+/// What MARTIN does, for its orb.
+pub fn martin_mood(st: &State) -> Mood {
+    match st.martin.as_ref().map(|m| m.state.as_str()) {
+        None => Mood::Offline,
+        Some("listening") => Mood::Listening,
+        Some("thinking") => Mood::Thinking,
+        Some("speaking") => Mood::Speaking,
+        _ => Mood::Idle,
+    }
+}
+
+/// What the orb says when pointed at.
+fn martin_says(st: &State) -> String {
+    let Some(m) = &st.martin else { return "MARTIN".into() };
+    let doing = match m.state.as_str() {
+        _ if m.sign.stopped => tr("Everything is stopped"),
+        "listening" => tr("Listening"),
+        "thinking" => tr("Thinking"),
+        _ if m.sign.private => tr("Private: nothing is written down"),
+        _ => "",
+    };
+    [martin_name(st), doing].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(": ")
+}
+
+/// MARTIN's orb: a ring with its core, or the microphone while it listens.
+fn martin_mark(ui: &mut Ui, r: Rect, listening: bool) {
+    let c = ui.c;
+    if listening {
+        ui.p.circle(r.cx(), r.cy(), 12.0, c.accent.alpha(0.22));
+        return ui.p.icon(g::MIC, r, 13.0, c.accent);
+    }
+    ui.p.ring(r.cx(), r.cy(), 10.5, 2.0, 1.0, c.accent, c.track);
+    ui.p.circle(r.cx(), r.cy(), 4.5, c.accent);
 }
 
 /// `482913` → `482 913`.

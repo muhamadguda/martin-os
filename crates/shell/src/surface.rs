@@ -4,6 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
+use smooth_compose::orb::Orb;
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -248,6 +249,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    orb: Option<((f32, f32), smooth_core::color::Palette, Orb)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -277,6 +279,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            orb: None,
             marquee: None,
             sprites: HashMap::new(),
             gone: vec![],
@@ -323,11 +326,15 @@ impl Page {
         self.out = out;
         self.parts(cx)?;
         self.sprites(cx)?;
+        let mut follow = false;
         match self.out.body {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = self.body.take();
                     let mut b = Body::new(cx, &self.root, area, total)?;
+                    // Whoever has scrolled up to read is left alone.
+                    follow = self.out.tail && was.as_ref().is_none_or(|o| swap || o.scroll >= o.limit() - 1.0);
+                    let first = was.is_none() || swap;
                     if swap {
                         b.scroll = 0.0;
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -339,11 +346,20 @@ impl Page {
                         b.scroll = old.scroll.clamp(0.0, b.limit());
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
+                    if follow && first {
+                        (b.scroll, follow) = (b.limit(), false);
+                        glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
+                    }
                     // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                if follow {
+                    let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
+                    b.go(cx, w, b.limit(), spring)?;
+                }
             }
             None => {
                 if let Some(b) = self.body.take() {
@@ -404,6 +420,26 @@ impl Page {
             None => {
                 if let Some(w) = self.wave.take() {
                     self.drop_part(&w.2.visual);
+                }
+            }
+        }
+        match self.out.orb {
+            Some((at, mood)) => {
+                if self.orb.as_ref().is_none_or(|o| o.0 != at || o.1 != *pal) {
+                    if let Some(o) = self.orb.take() {
+                        self.drop_part(&o.2.visual);
+                    }
+                    let o = Orb::new(cx.gfx, k, pal, mood, cx.motion)?;
+                    let half = smooth_compose::orb::HALF;
+                    glide(&o.visual, ((at.0 - half) * k).round(), ((at.1 - half) * k).round(), None)?;
+                    kids.InsertAtTop(&o.visual)?;
+                    self.orb = Some((at, *pal, o));
+                }
+                self.orb.as_ref().unwrap().2.set(mood)?;
+            }
+            None => {
+                if let Some(o) = self.orb.take() {
+                    self.drop_part(&o.2.visual);
                 }
             }
         }
@@ -613,6 +649,9 @@ impl Page {
         if let Some(w) = &self.wave {
             let _ = w.2.set(v, time);
         }
+    }
+    pub fn orb(&self) -> Option<&Orb> {
+        self.orb.as_ref().map(|o| &o.2)
     }
     pub fn has_wave(&self) -> bool {
         self.wave.is_some()

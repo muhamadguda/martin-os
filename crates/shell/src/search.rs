@@ -119,7 +119,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 13] = [
+    let commands: [(&'static str, char, Act); 15] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -130,6 +130,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
+        ("MARTIN", g::CHAT, Act::Open(What::Chat)),
+        ("Mission control", g::TODO, Act::Open(What::Mission)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url("taskmgr.exe".into())),
         ("Weather", g::SUN, Act::Open(What::Weather)),
@@ -158,6 +160,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
+    if st.martin.is_some() {
+        // A question or a request is meant for MARTIN more than for the web.
+        let meant = q.ends_with(['?', '؟']) || words.len() >= 4;
+        v.push(hit(q, &tr("Ask {}").replace("{}", crate::views::bar::martin_name(st)), IconRef::Glyph(g::CHAT), "MARTIN", Act::Ask(q.into()), if meant { 160 } else { 45 }));
+    }
     let e = st.cfg.search.engine;
     v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
     sort(&mut v);
@@ -166,11 +173,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
 pub fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
 }
+/// What MARTIN has for these words. It goes where the words of its title put it, under an app of that name.
+pub fn found_hit(f: &smooth_core::mission::Found) -> Hit {
+    hit(&f.title, &f.text, IconRef::Glyph(crate::views::mission::glyph(&f.glyph)), "MARTIN", Act::Found(f.id.clone()), 50 + 25 * f.score)
+}
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
     if !v.is_empty() {
-        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
+        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_)) || matches!(h.act, Act::Found(_))).cloned());
         sort(&mut v);
     }
     v
@@ -244,6 +255,16 @@ mod tests {
         assert!(all.len() > 300);
         let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
         assert!(missing.is_empty(), "{missing:?}");
+    }
+    #[test]
+    fn a_question_goes_to_martin_when_it_is_there() {
+        let mut st = state();
+        let first = |st: &State, q: &str| results(st, q)[0].act.clone();
+        assert!(!matches!(first(&st, "why is it slow today?"), Act::Ask(_)));
+        st.martin = Some(Default::default());
+        assert!(matches!(first(&st, "why is it slow today?"), Act::Ask(q) if q == "why is it slow today?"));
+        assert!(matches!(first(&st, "notep"), Act::Launch(_)));
+        assert!(matches!(&found_hit(&smooth_core::mission::Found { id: "x".into(), ..Default::default() }).act, Act::Found(i) if i == "x"));
     }
     #[test]
     fn the_web_is_always_an_option() {

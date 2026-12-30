@@ -34,6 +34,44 @@ pub struct TextStyle {
     pub wrap: bool,
 }
 
+/// How a paragraph is set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prose {
+    pub size: f32,
+    pub weight: u16,
+    pub color: Color,
+    pub align: Align,
+    /// The distance of its lines, in lines.
+    pub lead: f32,
+    /// How many lines it may have; the last one ends with an ellipsis. 0: as many as it takes.
+    pub lines: u32,
+    pub mono: bool,
+    pub italic: bool,
+    pub strike: bool,
+    /// Lines may end inside a word, as commands do.
+    pub split: bool,
+}
+impl Prose {
+    pub fn new(size: f32, weight: u16, color: Color) -> Prose {
+        Prose { size, weight, color, align: Align::Left, lead: 1.0, lines: 0, mono: false, italic: false, strike: false, split: false }
+    }
+    fn line(&self) -> f32 {
+        (self.size * 1.3 * self.lead).round()
+    }
+}
+/// What is different about a part of a paragraph.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    Strong,
+    Italic,
+    Code(Color),
+    Link(Color),
+}
+/// From one UTF-16 unit to another.
+pub type Run = (u32, u32, Look);
+
+pub const MONO: [&str; 3] = ["JetBrainsMono NF", "JetBrainsMono Nerd Font", "Cascadia Mono"];
+
 type Key = (u32, u16, Align, bool, bool);
 
 /// Fonts; the same for every device.
@@ -155,6 +193,62 @@ impl Shared {
         }
         out
     }
+    fn mono(&self) -> HSTRING {
+        HSTRING::from(MONO.into_iter().find(|f| self.has_family(f)).unwrap_or("Consolas"))
+    }
+    fn set(&self, text: &str, t: &Prose, runs: &[Run], w: f32) -> Result<IDWriteTextLayout> {
+        unsafe {
+            let family = if t.mono { self.mono() } else if t.size >= 18.0 { self.family.borrow().1.clone() } else { self.family.borrow().0.clone() };
+            let style = if t.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+            let f = self.dwrite.CreateTextFormat(&family, None, DWRITE_FONT_WEIGHT(t.weight as i32), style, DWRITE_FONT_STRETCH_NORMAL, t.size, &*self.locale.borrow())?;
+            f.SetTextAlignment(match t.align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            })?;
+            f.SetWordWrapping(if t.split { DWRITE_WORD_WRAPPING_CHARACTER } else { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK })?;
+            let line = t.line();
+            f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, (line - t.size * 1.3) / 2.0 + t.size)?;
+            if t.lines > 0 {
+                let dots = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
+                f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &dots)?;
+            }
+            let utf: Vec<u16> = text.encode_utf16().collect();
+            let l = self.dwrite.CreateTextLayout(&utf, &f, w.max(1.0), if t.lines > 0 { line * t.lines as f32 } else { 1e6 })?;
+            let range = |a: u32, b: u32| DWRITE_TEXT_RANGE { startPosition: a, length: b.saturating_sub(a) };
+            if t.strike {
+                l.SetStrikethrough(true, range(0, utf.len() as u32))?;
+            }
+            for &(a, b, look) in runs {
+                match look {
+                    Look::Strong => l.SetFontWeight(DWRITE_FONT_WEIGHT(650), range(a, b))?,
+                    Look::Italic => l.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range(a, b))?,
+                    Look::Code(_) => {
+                        l.SetFontFamilyName(&self.mono(), range(a, b))?;
+                        l.SetFontSize(t.size * 0.88, range(a, b))?;
+                    }
+                    Look::Link(_) => {}
+                }
+            }
+            Ok(l)
+        }
+    }
+    /// How high a paragraph gets in a column of this width.
+    pub fn prose(&self, text: &str, t: &Prose, runs: &[Run], w: f32) -> f32 {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let Ok(()) = self.set(text, t, runs, w).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return 0.0 };
+        if t.lines > 0 { m.height.min(t.line() * t.lines as f32) } else { m.height }
+    }
+    /// How wide it is in one line.
+    pub fn wide(&self, text: &str, t: &Prose) -> f32 {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let _ = self.set(text, t, &[], 1e5).and_then(|l| unsafe { l.GetMetrics(&mut m) });
+        m.widthIncludingTrailingWhitespace.ceil()
+    }
+    /// Where a part of a paragraph is, a box for each of its lines.
+    pub fn places(&self, text: &str, t: &Prose, runs: &[Run], w: f32, (from, to): (u32, u32)) -> Vec<Rect> {
+        self.set(text, t, runs, w).map(|l| boxes(&l, from, to)).unwrap_or_default()
+    }
     /// Which character is at `x`.
     pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32) -> usize {
         unsafe {
@@ -172,6 +266,14 @@ impl Shared {
                 })
                 .count()
         }
+    }
+}
+
+fn boxes(l: &IDWriteTextLayout, from: u32, to: u32) -> Vec<Rect> {
+    let (mut m, mut n) = ([DWRITE_HIT_TEST_METRICS::default(); 16], 0);
+    match unsafe { l.HitTestTextRange(from, to.saturating_sub(from), 0.0, 0.0, Some(&mut m), &mut n) } {
+        Ok(()) => m[..(n as usize).min(16)].iter().map(|m| rect(m.left, m.top, m.width, m.height)).collect(),
+        Err(_) => vec![],
     }
 }
 
@@ -256,6 +358,19 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
+    /// Round light that fills `a`: even up to `flat` of the way out, then fading without an edge.
+    pub fn glow(&self, a: Rect, flat: f32, col: Color) {
+        let stops: Vec<_> = (0..=8)
+            .map(|i| i as f32 / 8.0)
+            .map(|t| D2D1_GRADIENT_STOP { position: flat + (1.0 - flat) * t, color: c(col.alpha(col.a * (1.0 - t * t * (3.0 - 2.0 * t)))) })
+            .collect();
+        unsafe {
+            let Ok(t) = self.dc.cast::<ID2D1RenderTarget>() else { return };
+            let Ok(s) = t.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let Ok(b) = self.dc.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v2(a.cx(), a.cy()), gradientOriginOffset: v2(0.0, 0.0), radiusX: a.w / 2.0, radiusY: a.h / 2.0 }, None, &s) else { return };
+            self.dc.FillRectangle(&r(a), &b);
+        }
+    }
     pub fn stroke(&self, a: Rect, radius: f32, width: f32, col: Color) {
         let a = a.inset(width / 2.0, width / 2.0);
         let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
@@ -316,27 +431,33 @@ impl<'a> Painter<'a> {
     }
     /// A smooth line through `values` (0..=1, left to right), optionally with a soft fill below.
     pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
-        if values.len() < 2 {
+        let step = a.w / (values.len().max(2) - 1) as f32;
+        let points: Vec<_> = values.iter().enumerate().map(|(i, v)| (a.x + i as f32 * step, a.bottom() - v.clamp(0.0, 1.0) * a.h)).collect();
+        self.curve(&points, a, width, col, if fill { 0.35 } else { 0.0 });
+    }
+    /// The same through points anywhere, with a wash of the colour down to the end of `a`.
+    pub fn curve(&self, points: &[(f32, f32)], a: Rect, width: f32, col: Color, wash: f32) {
+        if points.len() < 2 {
             return;
         }
-        let step = a.w / (values.len() - 1) as f32;
-        let p = |i: usize| (a.x + i as f32 * step, a.bottom() - values[i].clamp(0.0, 1.0) * a.h);
+        let p = |i: usize| points[i];
+        let end = points.len() - 1;
         let curve = |s: &ID2D1GeometrySink| unsafe {
-            for i in 1..values.len() {
+            for i in 1..=end {
                 let (p0, p1) = (p(i - 1), p(i));
                 let mx = (p0.0 + p1.0) / 2.0;
                 s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(mx, p0.1), point2: v2(mx, p1.1), point3: v2(p1.0, p1.1) });
             }
         };
-        if fill {
+        if wash > 0.0 {
             let g = self.path(|s| unsafe {
-                s.BeginFigure(v2(a.x, a.bottom()), D2D1_FIGURE_BEGIN_FILLED);
+                s.BeginFigure(v2(p(0).0, a.bottom()), D2D1_FIGURE_BEGIN_FILLED);
                 s.AddLine(v2(p(0).0, p(0).1));
                 curve(s);
-                s.AddLine(v2(a.right(), a.bottom()));
+                s.AddLine(v2(p(end).0, a.bottom()));
                 s.EndFigure(D2D1_FIGURE_END_CLOSED);
             });
-            if let (Some(g), Some(b)) = (g, self.gradient(&[(0.0, col.alpha(col.a * 0.35)), (1.0, col.alpha(0.0))], (a.x, a.y), (a.x, a.bottom()))) {
+            if let (Some(g), Some(b)) = (g, self.gradient(&[(0.0, col.alpha(col.a * wash)), (1.0, col.alpha(0.0))], (a.x, a.y), (a.x, a.bottom()))) {
                 unsafe { self.dc.FillGeometry(&g, &b, None) }
             }
         }
@@ -369,6 +490,28 @@ impl<'a> Painter<'a> {
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
+    }
+    /// A paragraph, or several lines of one, from its upper left corner on. Says how high it was.
+    pub fn prose(&self, s: &str, t: &Prose, runs: &[Run], (x, y, w): (f32, f32, f32)) -> f32 {
+        let sh = &self.gfx.shared;
+        let h = sh.prose(s, t, runs, w);
+        if s.is_empty() || !self.sees(rect(x, y, w, h)) {
+            return h;
+        }
+        let (Some(b), Ok(l)) = (self.brush(t.color), sh.set(s, t, runs, w)) else { return h };
+        for &(from, to, look) in runs {
+            let (Look::Code(col) | Look::Link(col)) = look else { continue };
+            if let Look::Code(_) = look {
+                for a in boxes(&l, from, to) {
+                    self.fill(rect(x + a.x - 1.0, y + a.y + 1.0, a.w + 2.0, a.h - 2.0), 5.0, col.alpha(0.1));
+                }
+            }
+            if let Some(b) = self.brush(col) {
+                let _ = unsafe { l.SetDrawingEffect(&b, DWRITE_TEXT_RANGE { startPosition: from, length: to - from }) };
+            }
+        }
+        unsafe { self.dc.DrawTextLayout(v2(x, y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+        h
     }
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {
         self.gfx.shared.measure(s, size, weight, None).0
