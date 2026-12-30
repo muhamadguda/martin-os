@@ -4,6 +4,7 @@ let discardAudio = false;
 let paired = false, audioAvailable = false, voice = false, lastSpoken = '', lastArtifact = '', recording = null, recognition = null, held = false, timer = null;
 let pairingCode = new URLSearchParams(location.hash.slice(1)).get('pair');
 if (pairingCode) { history.replaceState(null, '', '/'); $('pairing').hidden = false; }
+if (/Android/.test(navigator.userAgent)) $('app').hidden = false;
 const message = text => { $('message').textContent = text; };
 async function api(path, payload) {
   const response = await fetch(path, payload === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});

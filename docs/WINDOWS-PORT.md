@@ -59,3 +59,14 @@ Expect only path fixes (`Path.home()`, no hardcoded `/tmp`, `/proc`, POSIX signa
 - A new version: raise `version` in Smooth's `Cargo.toml`, write its part of `CHANGELOG.md`, build, push both branches, then
   `gh release create v0.8.0 smooth.exe -R muhamadguda/martin-os --target martin-os --title "0.8.0" --notes-file notes.md`.
   Tag it here and not on the branch `smooth`: a tag there starts the release script of the Smooth it came from.
+
+## The app for Android
+
+`android/` has the app; its README says what is where. `android/build.sh` tests it, builds it and puts it in
+`~/.local/share/martin/martin.apk`, where the phone page offers it. It is not in the repository and not in a release.
+
+- Pairing uses the same code as the page. Behind `#pair=` it carries `&fp=`, the SHA-256 of the PC's certificate, and the app trusts
+  that certificate only. A certificate lasts a year; after a new one, phones are paired again.
+- `/api/events?app=1` is the page's stream without the 20 levels a second, for 15 minutes instead of 25 seconds, with an empty line
+  every 30 seconds as a sign of life.
+- What MARTIN says on his own (`chat_push`) goes to paired phones as `push`, whether Telegram is set up or not. A locked PC sends nothing.

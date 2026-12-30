@@ -51,6 +51,10 @@ SHELL = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascrip
          "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png")}
 
 
+# The app for Android, put there by android/build.sh. There is nothing secret in it: it knows no PC before it is paired.
+APK = Path.home() / ".local/share/martin/martin.apk"
+
+
 def home_path():
     return Path(os.environ.get("MARTIN_REMOTE_HOME", Path.home() / ".config/martin"))
 
@@ -194,10 +198,11 @@ def public_artifact(art):
 def public_event(payload):
     kind = payload.get("type")
     fields = {"state": ("state", "level", "heard", "partial", "reply", "activity", "name"),
-              "reply": ("reply",), "notice": ("kind", "title", "body", "sub"), "artifact": (), "handoff": ()}
+              "push": ("title", "body", "urgency"), "reply": ("reply",), "notice": ("kind", "title", "body", "sub"), "artifact": (), "handoff": ()}
     if kind == "state" and (not payload.get("remoteSafe") or payload.get("remoteLocked")):
         return {"type": "state", "state": payload.get("state", "idle"),
-                "name": payload.get("name", "MARTIN"), "heard": "", "reply": "", "artifact": None}
+                "name": payload.get("name", "MARTIN"), "heard": "", "reply": "", "artifact": None,
+                "locked": bool(payload.get("remoteLocked"))}
     if kind not in fields:
         return None
     out = {"type": kind, **{k: payload[k] for k in fields[kind] if k in payload}}
@@ -206,11 +211,17 @@ def public_event(payload):
     return out
 
 
+class Locked(ValueError):
+    """The PC is locked, and then nothing goes to or comes from a phone."""
+
+
 async def daemon_command(payload):
     if payload["cmd"] == "listen":
         return {"ok": True, "capture": "phone"}
     async with websockets.connect(DAEMON, open_timeout=3, close_timeout=1, max_size=2**22) as ws:
         initial = json.loads(await asyncio.wait_for(ws.recv(), 3))
+        if payload["cmd"] in ("ask", "ability") and initial.get("remoteLocked"):
+            raise Locked
         if payload["cmd"] in ("ask", "ability") and (not initial.get("remoteSafe") or initial.get("remoteLocked")):
             raise ValueError("Daemon safety guard missing or laptop locked")
         if payload["cmd"] == "ability":            # built by command(), never as the phone sent it
@@ -313,6 +324,8 @@ class Handler(BaseHTTPRequestHandler):
             if path in SHELL:
                 file, mime = SHELL[path]
                 self.respond(200, (WEB / file).read_bytes(), mime)
+            elif path == "/martin.apk":
+                self.respond(200, APK.read_bytes(), "application/vnd.android.package-archive")
             elif not self.authorized():
                 return
             elif path == "/api/status":
@@ -372,6 +385,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, asyncio.run(daemon_command(command(payload))))
             else:
                 self.respond(404, {"error": "Not found"})
+        except Locked:
+            self.respond(423, {"error": "Your PC is locked. Unlock it, then ask again."})
         except PermissionError:
             self.server.failures.check(self.client_address[0], failed=True)
             self.respond(401, {"error": "Pairing link expired or already used."})
@@ -401,6 +416,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def events(self):
         token = self.token()
+        # The app asks for a long line without the 20 levels a second: each new connection and each byte costs the phone battery.
+        app = urlsplit(self.path).query == "app=1"
+        stay = 900 if app else 25
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Connection", "close")
@@ -410,11 +428,15 @@ class Handler(BaseHTTPRequestHandler):
 
         async def stream():
             async with websockets.connect(DAEMON, open_timeout=3, close_timeout=1, max_size=2**22) as ws:
-                deadline = time.monotonic() + 25
-                sharing = False
+                deadline = time.monotonic() + stay
+                sharing, last, spoke = False, None, time.monotonic()
                 while time.monotonic() < deadline:
                     if not self.server.store.valid(token):
                         return
+                    if app and time.monotonic() - spoke > 30:
+                        self.wfile.write(b"\n")          # still there
+                        self.wfile.flush()
+                        spoke = time.monotonic()
                     try:
                         message = await asyncio.wait_for(ws.recv(), 1)
                     except asyncio.TimeoutError:
@@ -425,9 +447,15 @@ class Handler(BaseHTTPRequestHandler):
                     elif not sharing:
                         continue
                     event = public_event(payload)
+                    if event and app and event["type"] == "state":
+                        event.pop("level", None)
+                        if event == last:
+                            continue
+                        last = event
                     if event and self.server.store.valid(token):
                         self.wfile.write(json.dumps(event).encode() + b"\n")
                         self.wfile.flush()
+                        spoke = time.monotonic()
         try:
             asyncio.run(stream())
         except (OSError, ValueError, TimeoutError, websockets.exceptions.WebSocketException):
@@ -483,6 +511,12 @@ def certificate(home):
     return cert, key
 
 
+def fingerprint(home) -> str:
+    """SHA-256 of this PC's certificate. The pairing code carries it, so the app talks to this PC and to nobody who pretends to be it."""
+    cert, _ = certificate(home)
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(cert).read_text())).hexdigest()
+
+
 def make_server(host="0.0.0.0", port=47801, home=None, asr=None):
     """Return an unstarted HTTPS server. Run serve_forever in its own thread/process."""
     home = Path(home) if home is not None else home_path()
@@ -526,7 +560,7 @@ def cli(argv):
         parsed = urlsplit(origin)
         if parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username:
             parser.error("--url must be an HTTPS origin")
-        url = origin.rstrip("/") + "/#pair=" + store.pair_code()
+        url = origin.rstrip("/") + "/#pair=" + store.pair_code() + "&fp=" + fingerprint(home_path())
         print("One use · expires in 5 minutes. Trust the laptop certificate on your phone first.")
         print(url)
         if shutil.which("qrencode"):

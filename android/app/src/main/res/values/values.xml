@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="give">Give to your PC</string>
+    <color name="back">#F2F3F6</color>
+    <color name="icon_back">#12151C</color>
+    <style name="Martin" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/back</item></style>
+    <style name="Martin.Through" parent="@android:style/Theme.Translucent.NoTitleBar" />
+</resources>

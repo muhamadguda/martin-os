@@ -43,6 +43,10 @@ def run():
         try:
             assert request('/')[0] == 200
             assert request('/api/status')[0] == 401
+            remote.APK = Path(tmp) / 'martin.apk'
+            assert request('/martin.apk')[0] == 404
+            remote.APK.write_bytes(b'PK app')
+            assert request('/martin.apk')[:2] == (200, b'PK app')
             code = server.store.pair_code()
             status, _, cookie = request('/api/pair', {'code': code, 'name': 'Test phone'})
             assert status == 200 and 'HttpOnly' in cookie and 'Secure' in cookie
@@ -94,8 +98,13 @@ def protocol_checks():
     received = []
     guarded = [True]
     locked = [False]
+    burst = [False]
     def handler(ws):
         ws.send(json.dumps({'type':'state', 'state':'idle', 'remoteSafe':guarded[0], 'remoteLocked':locked[0]}))
+        if burst[0]:
+            for i in range(5):
+                ws.send(json.dumps({'type':'state', 'state':'listening', 'level':i/10, 'heard':'', 'reply':'', 'remoteSafe':True, 'remoteLocked':False}))
+            ws.send(json.dumps({'type':'push', 'title':'Build done', 'body':'All tests pass', 'urgency':'normal', 'actions':[{'id':'secret'}]}))
         for raw in ws:
             payload = json.loads(raw)
             received.append(payload)
@@ -142,6 +151,25 @@ def protocol_checks():
                     assert response.read() == b''
                     conn.close()
                     token = server.store.redeem(server.store.pair_code(), 'Audio phone')
+                    # The app: the certificate it was told about, one state instead of five levels, what MARTIN says on his own.
+                    burst[0] = True
+                    conn = http.client.HTTPSConnection('127.0.0.1', server.server_port, context=ctx, timeout=5)
+                    conn.request('GET', '/api/events?app=1', headers={'Authorization':'Bearer ' + token})
+                    import hashlib
+                    assert hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() == remote.fingerprint(tmp)
+                    response = conn.getresponse()
+                    got = [json.loads(response.readline()) for _ in range(3)]
+                    assert [x['type'] for x in got] == ['state', 'state', 'push'] and 'level' not in got[1], got
+                    assert got[2] == {'type':'push', 'title':'Build done', 'body':'All tests pass', 'urgency':'normal'}
+                    conn.close()
+                    burst[0] = False
+                    locked[0] = True
+                    conn = http.client.HTTPSConnection('127.0.0.1', server.server_port, context=ctx, timeout=5)
+                    conn.request('POST', '/api/command', json.dumps({'cmd':'ask', 'text':'locked'}), {'Authorization':'Bearer ' + token, 'Content-Type':'application/json'})
+                    assert conn.getresponse().status == 423
+                    conn.close()
+                    locked[0] = False
+                    print('PASS: the app is told apart from the page, and a locked PC says so')
                     if shutil.which('ffmpeg'):
                         audio = subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=0.2',
                                                 '-c:a','libopus','-f','webm','pipe:1'],capture_output=True,check=True).stdout

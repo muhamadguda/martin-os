@@ -2691,6 +2691,7 @@ class Martin:
 
     def chat_push(self, title: str, body: str = "", urgency: str = "normal", actions=None) -> bool:
         """MARTIN reaches out on his own to the paired chat (the user is away, or it can't wait)."""
+        self.push({"type": "push", "title": title, "body": body, "urgency": urgency})      # the app on a paired phone (remote.py)
         if not self.chat_clients or not self.cfg.get("chat_push", True):
             return False
         self.push({"type": "chat_push", "title": title, "body": body, "urgency": urgency, "actions": actions or [],

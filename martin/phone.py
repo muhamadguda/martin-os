@@ -124,8 +124,8 @@ def pair(m) -> str:
         raise ValueError("This PC isn't in a network right now.")
     import os
     port = os.environ.get("MARTIN_REMOTE_PORT", "47801")
-    url = f"https://{addrs[0]}:{port}/#pair=" + remote.Store(remote.home_path()).pair_code()
-    blocks = [{"type": "text", "text": "Scan it with the phone's camera, in the same network. The phone warns about the certificate once, because this PC made it itself. Good for five minutes and one phone."}]
+    url = f"https://{addrs[0]}:{port}/#pair=" + remote.Store(remote.home_path()).pair_code() + "&fp=" + remote.fingerprint(remote.home_path())
+    blocks = [{"type": "text", "text": "Scan it with the MARTIN app, in the same network. Without the app, the phone's camera opens the web page; it warns about the certificate once, because this PC made it itself. Good for five minutes and one phone."}]
     try:
         import segno
         art = artifacts.new("Pair a phone")
