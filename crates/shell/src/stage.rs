@@ -1051,7 +1051,7 @@ pub fn render(gfx: &Rc<Gfx>, st: &mut crate::state::State, name: &str, out: &str
         let name = st.user.split(' ').next().unwrap_or("").to_string();
         let v = View { act, w, h, facts: facts(st, act, smooth_core::date::minutes(st.now), st.today(), &name), pal: st.pal, away: 300, over: false };
         let px = gfx.offscreen(pw, ph, scale, |p| {
-            v.backdrop(st.wallpaper.as_deref(), p);
+            v.backdrop(st.desktops.values().next().map(|b| &**b), p);
             let core = v.core();
             orb::still(p, (core.cx(), core.cy()), core.w / (2.0 * orb::HALF), &st.pal, v.facts.mood);
             for &piece in pieces(act) {

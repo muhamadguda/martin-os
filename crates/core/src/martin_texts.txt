@@ -1,0 +1,64 @@
+Listening
+Thinking
+Was that a good answer?
+Good answer
+Bad answer
+Press again to stop it
+Stopping…
+Waiting its turn
+job|jobs
+Welcome back
+Sign in
+Windows checks that it's you
+Away for {}
+MARTIN is not running
+Talk
+Sources
+Write to {}
+Send
+Stop
+Ask anything, typed or out loud
+Right click to write
+All quiet
+Allow
+Answer
+Ask MARTIN to keep an eye on something
+Asks before going on
+Check now
+Conversation
+Conversations
+Deny
+Details
+Done
+Forgotten
+Jobs and questions for you show up here
+Mission control
+Needs you
+No watches yet
+Notes
+Now
+Put back
+Put these files back?
+Remember again
+Remembered
+Before Explorer
+The first thing after signing in. Hold Shift while signing in to get Windows' own back
+Install Smooth first
+Another program is already set as the Windows shell
+Ask {}
+Everything is stopped
+Private: nothing is written down
+More
+Sure?
+Running
+Search what is remembered
+Sent
+Show the answer
+Undo
+Waiting for you
+Watches
+Write your answer
+and {} more
+as it was
+new, moved aside
+file changed|files changed

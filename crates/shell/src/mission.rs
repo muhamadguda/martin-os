@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 const SETTLE: Duration = Duration::from_millis(700);
 
 impl App {
-    fn tell(&self, line: String) {
+    fn to_martin(&self, line: String) {
         let _ = self.to.martin.send(line);
     }
     /// Have it ready for a look. The last one stays until the new one is here.
@@ -21,7 +21,7 @@ impl App {
         self.ask_mission();
         self.set_field(self.mission_field());
         if self.st.mission.desk == Desk::Memory {
-            self.tell(wire::recall());
+            self.to_martin(wire::recall());
         }
     }
     /// Ask how things are: one question at a time, however often something changes.
@@ -34,7 +34,7 @@ impl App {
             m.again = true;
         } else {
             m.asked = true;
-            self.tell(wire::look());
+            self.to_martin(wire::look());
         }
     }
     /// The field that is there on the open tab.
@@ -52,7 +52,7 @@ impl App {
         (m.desk, m.undo, m.answering, m.page, m.armed) = (d, None, None, None, None);
         self.set_field(self.mission_field());
         if d == Desk::Memory {
-            self.tell(wire::recall());
+            self.to_martin(wire::recall());
         }
         self.dirty |= topic::VIEW | topic::MISSION;
     }
@@ -97,7 +97,7 @@ impl App {
                 }
                 self.ask_mission();
                 if self.st.mission.desk == Desk::Memory {
-                    self.tell(wire::recall());
+                    self.to_martin(wire::recall());
                 }
             }
             News::Stir => self.ask_mission(),
@@ -133,7 +133,7 @@ impl App {
             Press::Allow(id, yes) => {
                 let Some(n) = need(&id).filter(|_| !m.moved.is_some_and(|t| t.elapsed() < SETTLE)) else { return };
                 m.sent = Some(id);
-                self.tell(wire::allow(&n, yes));
+                self.to_martin(wire::allow(&n, yes));
             }
             Press::Answer(id) => {
                 let Some(n) = need(&id) else { return };
@@ -143,11 +143,11 @@ impl App {
             }
             Press::Offer(id, what) => {
                 m.sent = Some(id.clone());
-                self.tell(wire::alert(&id, &what));
+                self.to_martin(wire::alert(&id, &what));
             }
             // It comes up where this panel is.
             Press::Show(id, over) => {
-                self.tell(wire::show(&id, over));
+                self.to_martin(wire::show(&id, over));
                 self.close(true);
             }
             Press::Watch(id, what) => {
@@ -155,18 +155,18 @@ impl App {
                 if let Some(w) = m.all.as_mut().and_then(|a| a.watches.iter_mut().find(|w| w.id == id)).filter(|_| what != "run") {
                     w.active = what == "resume";
                 }
-                self.tell(wire::watch(&id, what));
+                self.to_martin(wire::watch(&id, what));
             }
             Press::Keep(id, what) => {
                 if let Some(i) = m.memory.iter().flatten().find(|i| i.id == id) {
                     let line = wire::keep(i, what);
-                    self.tell(line);
+                    self.to_martin(line);
                 }
             }
-            Press::Undo(turn) => self.tell(wire::preview(&turn)),
+            Press::Undo(turn) => self.to_martin(wire::preview(&turn)),
             Press::PutBack => {
                 if let Some(u) = m.undo.take() {
-                    self.tell(wire::put_back(&u.token));
+                    self.to_martin(wire::put_back(&u.token));
                 }
             }
             Press::Leave => m.undo = None,
@@ -189,7 +189,7 @@ impl App {
                 if let Some(on) = line.filter(|_| this.1.is_empty()).and_then(|l| l.on.as_mut()) {
                     *on = !*on;
                 }
-                self.tell(wire::page(&page, &this.0, &this.1, ""));
+                self.to_martin(wire::page(&page, &this.0, &this.1, ""));
             }
         }
     }
@@ -199,7 +199,7 @@ impl App {
             return self.say(tr("MARTIN is not running"), "");
         }
         let Some(page) = self.st.mission.page.clone() else { return };
-        self.tell(wire::page(&page, "", "say", text));
+        self.to_martin(wire::page(&page, "", "say", text));
         self.st.drafts.insert(Field::Page, TextBox::default());
         self.dirty |= topic::MISSION | topic::EDIT;
     }
@@ -209,7 +209,7 @@ impl App {
             return self.say(tr("MARTIN is not running"), "");
         }
         let Some((job, id)) = self.st.mission.answering.take() else { return };
-        self.tell(wire::answer(&job, &id, text));
+        self.to_martin(wire::answer(&job, &id, text));
         self.st.mission.sent = Some(id);
         self.st.drafts.insert(Field::Reply, TextBox::default());
         self.set_field(None);

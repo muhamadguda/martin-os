@@ -145,10 +145,7 @@ impl App {
     /// By voice or from the keyboard: so many pages down.
     pub fn turn(&mut self, pages: f32) {
         for s in &mut self.screens {
-            let _ = s.with(&self.st, self.motion, Slot::Answer, |cx, s| {
-                let page = s.page.out.body.map_or(0.0, |b| b.0.h);
-                s.page.scroll(cx, &What::Answer, pages * page * 0.8)
-            });
+            let _ = s.with(&self.st, self.motion, Slot::Answer, |cx, s| s.page.leaf(cx, &What::Answer, pages * 0.8));
         }
     }
     /// The keys of an answer that has the keyboard, after a click on it.
