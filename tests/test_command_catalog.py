@@ -64,4 +64,23 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(cc.match('logout',cc.catalog())['id'],'system.logout')
             model.assert_not_called()
 
+class LaunchTests(unittest.TestCase):
+    def test_windows_names(self):
+        from martin import host
+        apps=[{'title':t,'action':'menu:'+t} for t in ('Google Chrome','Chrome Remote Desktop','Windows FireWall Off','Windows FireWall On','Mystify','Mystify for YouTube Music')]
+        short=lambda n: r'C:\chrome.exe' if n=='chrome' else None
+        def run(*argv):
+            with patch.object(host,'WINDOWS',True),patch.object(host.shutil,'which',return_value=None),patch.object(host,'_short_name',short),\
+                 patch.object(cc,'applications',return_value=apps),patch.object(host.subprocess,'Popen') as popen,patch.object(host.os,'startfile',create=True) as menu:
+                host.launch(list(argv))
+                return popen.call_args[0][0] if popen.called else menu.call_args[0][0]
+        self.assertEqual(run('chrome'),[r'C:\chrome.exe'])
+        self.assertEqual(run('chrome','https://example.com'),[r'C:\chrome.exe','https://example.com'])
+        self.assertEqual(run('google'),'menu:Google Chrome')
+        self.assertEqual(run('mystify'),'menu:Mystify')
+        with self.assertRaisesRegex(FileNotFoundError,'FireWall Off, Windows FireWall On'): run('windows','firewall')
+        for nothing in ('nonsense','?'):
+            with self.assertRaisesRegex(FileNotFoundError,'no program'): run(nothing)
+
+
 if __name__=='__main__': unittest.main()

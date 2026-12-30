@@ -15,7 +15,10 @@ from __future__ import annotations
 import glob
 import os
 import subprocess
+import shutil
 from pathlib import Path
+
+from martin.host import WINDOWS
 
 PS = ["ps", "-eo", "pid=,pcpu=,pmem=,comm=", "--sort=-pcpu"]
 IGNORE_BUSY = {"ffmpeg", "codex", "claude", "node", "python", "python3", "cc1plus", "rustc", "cargo", "ld", "lld", "pacman",
@@ -37,6 +40,8 @@ def _num(path: str, default=None):
 
 
 def readings() -> dict:
+    if WINDOWS:
+        return _windows_readings()
     r: dict = {}
     temps = [_num(p) for p in glob.glob("/sys/class/thermal/thermal_zone*/temp")]
     temps = [t / 1000.0 for t in temps if t and 10000 < t < 130000]
@@ -84,6 +89,28 @@ def readings() -> dict:
     return r
 
 
+def _windows_readings() -> dict:
+    """The same snapshot from Windows. It has no temperature to offer without a driver, and no load average:
+    the processor's share of the last moment stands in, scaled to cores like a load is."""
+    import time
+
+    import psutil
+    from martin.host import desktop
+    mem, swap, bat = psutil.virtual_memory(), psutil.swap_memory(), psutil.sensors_battery()
+    cores = os.cpu_count() or 1
+    psutil.cpu_percent(None)
+    r = {"temp_c": None, "mem_free_pct": round(100 * mem.available / mem.total, 1), "cores": cores,
+         "swap_used_pct": round(swap.percent, 1) if swap.total else None,
+         "on_ac": bat.power_plugged if bat else None, "top": desktop.busiest(),
+         "load1": round(psutil.cpu_percent(None) / 100 * cores, 2),
+         "uptime_h": round((time.time() - psutil.boot_time()) / 3600, 1)}
+    if bat:
+        r.update(battery_pct=bat.percent, battery_status=desktop.battery()["status"])
+    errors = desktop.log_errors()
+    r["journal_errors_1h"] = len(errors) if errors is not None else None
+    return r
+
+
 def findings(r: dict, hist: dict) -> list[dict]:
     """[{key, title, body, urgency, cool}]. `hist` is mutated: small counters across checks."""
     out = []
@@ -95,7 +122,8 @@ def findings(r: dict, hist: dict) -> list[dict]:
                     "urgency": "urgent" if urgent else "normal", "cool": 3600,
                     "actions": [{"label": "What's using it?", "request": "The laptop is hot. Show the top CPU processes and tell me what to stop."}]})
     mf, sw = r.get("mem_free_pct"), r.get("swap_used_pct")
-    if (mf is not None and mf < 7) or (sw is not None and sw > 60):
+    # Swap stays used long after the squeeze is over, so it only counts while memory is short too.
+    if mf is not None and (mf < 7 or (mf < 20 and sw is not None and sw > 60)):
         out.append({"key": "mem", "title": "Memory is tight", "body": f"{mf:.0f}% free" + (f", swap {sw:.0f}% used" if sw is not None else "") + ".",
                     "urgency": "normal", "cool": 3 * 3600,
                     "actions": [{"label": "What's eating it?", "request": "Memory is tight. Show the top memory processes and tell me what is safe to close."}]})
@@ -135,8 +163,8 @@ def report(r: dict) -> str:
         limit = f", charge limit {r['charge_limit']:.0f}%" if r.get("charge_limit") else ""
         lines.append(f"Battery {r['battery_pct']:.0f}% {src}{health}{limit}".replace("  ", " "))
     try:
-        u = os.statvfs(str(Path.home()))
-        lines.append(f"Disk {100 * (1 - u.f_bavail / u.f_blocks):.0f}% used, {u.f_bavail * u.f_frsize // 2**30} GB free")
+        u = shutil.disk_usage(Path.home())
+        lines.append(f"Disk {100 * (1 - u.free / u.total):.0f}% used, {u.free // 2**30} GB free")
     except OSError:
         pass
     if r.get("uptime_h") is not None:

@@ -4,7 +4,7 @@ Membership is scoped to a compositor session and checked against address, PID an
 initial application class before every operation. No application is reopened.
 The shell sends one bounded JSON request on stdin; stdout is one JSON response.
 """
-import fcntl
+from martin.host import fcntl
 import json
 import os
 from pathlib import Path

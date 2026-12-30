@@ -49,3 +49,13 @@ Expect only path fixes (`Path.home()`, no hardcoded `/tmp`, `/proc`, POSIX signa
 - Never put backticks in `git commit -m`; use `-F` with a message file.
 - Restarting the daemon kills running background jobs; check `martin job list` first.
 - The gate (`gate.py`) is the safety layer for outward actions; port it before giving the brain tools.
+
+## One repository for MARTIN and Smooth
+
+- MARTIN is the branch `martin-os`. `martin update now` pulls it, tests it and goes back if it doesn't pass.
+- Smooth's source is the branch `smooth`. What people run is the `smooth.exe` of the newest release; Smooth's Update button
+  looks there (`REPO` in `crates/core/src/release.rs`) and asks MARTIN to update as well. The repository is private, so both
+  need `gh` signed in on the PC.
+- A new version: raise `version` in Smooth's `Cargo.toml`, write its part of `CHANGELOG.md`, build, push both branches, then
+  `gh release create v0.8.0 smooth.exe -R muhamadguda/martin-os --target martin-os --title "0.8.0" --notes-file notes.md`.
+  Tag it here and not on the branch `smooth`: a tag there starts the release script of the Smooth it came from.

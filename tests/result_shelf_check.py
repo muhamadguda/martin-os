@@ -2,6 +2,7 @@
 import json,os,tempfile
 from pathlib import Path
 from unittest.mock import patch
+from platform_help import only_mine
 from martin import result_shelf as S,resource_search as R
 with tempfile.TemporaryDirectory(prefix='mqa-results-') as name,patch.object(Path,'home',return_value=Path(name)):
     root=Path(name)/'Martin/artifacts';root.mkdir(parents=True)
@@ -13,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='mqa-results-') as name,patch.object(Pat
     assert art['blocks'][1]['src']=='' and art['blocks'][2]['type']=='callout' and len(art['blocks'][3]['text'])==50000
     assert raw['blocks'][1]['src'].startswith('https:') and len(raw['blocks'])==104
     selected=rows[0];result=S.file_result(dict(selected,mission='Research'));assert result['previousMission']==''
-    assert json.loads(path.read_text())['mission']=='Research' and path.stat().st_mode&0o777==0o600
+    assert json.loads(path.read_text())['mission']=='Research' and only_mine(path)
     assert json.loads(path.read_text())['blocks']==raw['blocks']
     try:S.file_result(dict(selected,mission='Home'));raise AssertionError('stale write allowed')
     except ValueError:pass

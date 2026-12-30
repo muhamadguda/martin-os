@@ -1,5 +1,5 @@
 """UDisks2 removable volumes with explicit, expiring mount/unmount review."""
-import fcntl
+from martin.host import fcntl
 import json
 import os
 from pathlib import Path

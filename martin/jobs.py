@@ -20,7 +20,7 @@ run that answers NOTHING or a line worth telling you. Checks have their own lane
 time, never taking a slot from a real job), don't show on the Island unless they run long,
 and are never announced here: heartbeat.check_done() decides whether you hear about it.
 
-Config: jobs_parallel = 2, jobs_model = "sonnet", jobs_effort = "medium",
+Config: jobs_parallel = 2, jobs_model = "auto" (budget.pick), jobs_effort = "medium",
 heartbeat_model = "haiku" (checks).
 """
 
@@ -31,8 +31,8 @@ import os
 import re
 import shutil
 import shlex
-import signal
 import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -44,6 +44,7 @@ def _nice(cmd):
     n = shutil.which("nice")
     return [n, "-n", "10", *cmd] if n else cmd
 
+from martin import host
 from martin.job_talk import JobTalk
 
 HOME = Path.home()
@@ -55,10 +56,10 @@ and can answer asynchronously. Make sensible assumptions where possible.
   Continue independent work meanwhile; MARTIN will deliver the answer in a later turn.
 - If the gate says approval is waiting, continue other work. Retry only the exact
   action when MARTIN tells you the user approved it. Never approve your own actions.
-- Never speak, notify or put anything on screen: no `martin say`, no `martin artifact show`,
+- Never speak, notify or put anything on screen: no `martin say`, no `martin martifact`,
   no notify-send, no opening windows. MARTIN announces the result himself.
 - Do the work properly (research several good sources, check your numbers, write clearly).
-- When finished, write the result as an artifact JSON file to {result} (format: the docstring
+- When finished, write the result as a Martifact JSON file to {result} (format: the docstring
   of ~/src/martin/martin/artifacts.py — title, subtitle, blocks: text/table/chart/options/
   sources/images). Make it the best possible answer to look at.
 - Don't start other background jobs (`martin job start` is refused inside a job).
@@ -105,7 +106,7 @@ class Job:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.dir / "job.json.tmp"
         fd=os.open(tmp,os.O_CREAT | os.O_WRONLY | os.O_TRUNC,0o600)
-        os.fchmod(fd,0o600)
+        host.private(fd)
         with os.fdopen(fd,"w") as stream:json.dump(self.public(full=True),stream,ensure_ascii=False,indent=1)
         tmp.replace(self.dir / "job.json")
 
@@ -113,7 +114,7 @@ class Job:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
                 "summary", "brain", "error", "artifact", "not_before", "retries", "kind", "policy", "working_dir", "mission", "connectors"]
         if full:
-            keys += ["instructions", "pid", "cwd", "model", "effort", "watch", "observed_plan"]
+            keys += ["instructions", "pid", "cwd", "model", "effort", "watch", "observed_plan", "own", "used_model", "goal"]
         return {k: getattr(self, k, None) for k in keys}
 
 
@@ -128,6 +129,7 @@ class Jobs(JobTalk):
         self.lock = threading.Lock()
         self.jobs: dict[str, Job] = {}
         self.procs: dict[str, subprocess.Popen] = {}
+        self.unavailable: dict[str, str] = {}           # job id: what Claude is waiting for
         self._last_push = 0.0
         self._init_talk()
         self._load()
@@ -143,7 +145,12 @@ class Jobs(JobTalk):
                 j = Job(json.loads(f.read_text()))
             except (OSError, ValueError):
                 continue
-            if j.status == "running":                   # the daemon restarted under it
+            if j.status == "running" and getattr(j, "kind", None) == "check" and not getattr(j, "retries", 0) \
+                    and _now() - (j.started or 0) < 6 * 3600:
+                # A check only reads, so it can simply run again. Once: it may be what brought MARTIN down.
+                j.status, j.pid, j.retries, j.activity = "queued", None, 1, "Interrupted by a restart, running again"
+                j.save()
+            elif j.status == "running":                 # the daemon restarted under it
                 j.status, j.error, j.finished = "failed", "MARTIN restarted while this was running", _now()
                 j.save()
             self.jobs[j.id] = j
@@ -172,12 +179,22 @@ class Jobs(JobTalk):
     # ---- lifecycle ----
     def start(self, title: str, instructions: str, kind: str = "job", model: str | None = None,
               effort: str | None = None, watch: str | None = None, connectors: bool = False,
-              policy: str = "standard", working_dir: str | None = None, mission: str = "") -> dict:
+              policy: str = "standard", working_dir: str | None = None, mission: str = "", own: bool = False, goal: str = "") -> dict:
+        """own: MARTIN started it himself, so it counts against the budget for that."""
+        from martin import guardrails
         title = (title or "Background job").strip()[:80]
+        if guardrails.panicked():
+            raise ValueError(guardrails.PANICKED)
+        lvl, what = guardrails.level("task", title)
+        if lvl == "never":
+            raise ValueError(f"The user doesn't want me to do this: {what}.")
+        if lvl in ("look", "ask") and policy == "standard" and kind == "job":
+            policy = "read_only" if lvl == "look" else "review_changes"
+        own = own or kind == "check" or title.startswith("Dream:")
         j = Job({"id": slug(title), "title": title, "instructions": instructions.strip(), "status": "queued",
                  "created": _now(), "started": None, "finished": None, "activity": "Waiting to start",
                  "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None,
-                 "kind": kind, "policy":policy,"working_dir":working_dir,"mission":mission,"model": model, "effort": effort, "watch": watch, "connectors": bool(connectors)})
+                 "kind": kind, "policy":policy,"working_dir":working_dir,"mission":mission,"model": model, "effort": effort, "watch": watch, "connectors": bool(connectors), "own": own, "goal": goal})
         j.save()
         self.pending_cache[j.id] = []
         with self.lock:
@@ -200,7 +217,7 @@ class Jobs(JobTalk):
             self.talk.notify_all()
         if p and p.poll() is None:
             try:
-                os.killpg(p.pid, signal.SIGTERM)
+                host.kill_tree(p, force=False)
             except OSError:
                 pass
         j.save()
@@ -230,11 +247,17 @@ class Jobs(JobTalk):
         elif getattr(j, "kind", None) == "helper":
             prompt = (self.m.situation() + "\n\n" + HELPER_RULES + f"\n\nTHE TASK:\n{j.instructions}")
         else:
-            prompt = (self.m.situation() + "\n\n" + RULES.format(result=result) +
+            from martin import practice
+            rules = practice.RULES if getattr(j, "policy", "") == "practice" else RULES.format(result=result)
+            prompt = (self.m.situation() + "\n\n" + rules +
                       f"\n\nTHE JOB: {j.title}\n{j.instructions}")
         ok = self._run_claude(j, prompt)
+        if ok is False and j.status == "running" and self._try_bigger(j):
+            self._trace(j, "note", f"The smaller model didn't manage it; trying {j.model}")
+            j.error = ""
+            ok = self._run_claude(j, prompt)
         if ok is None and j.status == "running" and not self.pending(j):  # Keep decisions on Claude
-            if getattr(j,"policy","standard") in ("read_only","review_changes"):
+            if getattr(j,"policy","standard") != "standard":
                 ok=False;j.error="This scoped task requires Claude; unscoped fallback was not started."
             else:ok = self._run_codex(j, prompt)
         if j.status == "cancelled":
@@ -244,15 +267,30 @@ class Jobs(JobTalk):
             j.retries = (getattr(j, "retries", 0) or 0) + 1
             j.not_before = _now() + 1800
             j.status, j.pid = "queued", None
-            j.activity = "Waiting for quota, retrying at " + datetime.fromtimestamp(j.not_before).strftime("%H:%M")
+            why = self.unavailable.get(j.id, "Claude")
+            j.activity = f"Waiting for {why}, retrying at " + datetime.fromtimestamp(j.not_before).strftime("%H:%M")
             j.save()
             self.m.log({"event": "job-waiting", "id": j.id, "retries": j.retries})
-            if j.retries == 1:
-                self.m.notice("job", j.title, "WAITING FOR QUOTA", sub=j.activity, ttl=8)
+            if j.retries == 1 and getattr(j, "kind", None) != "check":
+                self.m.notice("job", j.title, f"WAITING FOR {why.upper()}", sub=j.activity, ttl=8)
             _later(1805, self._pump)
             self._push(force=True)
             return
-        if result.exists():
+        if ok is False and j.status == "running" and getattr(j, "kind", None) == "check" and not getattr(j, "retries", 0):
+            # A check only reads, so one that broke off gets a second try before it counts as failed.
+            self._trace(j, "note", "Stopped early, trying once more: " + (j.error or "no reason given"))
+            self.m.log({"event": "job-retry", "id": j.id, "error": j.error})
+            j.retries, j.not_before = 1, _now() + 60
+            j.status, j.pid, j.error, j.activity = "queued", None, "", "Stopped early, trying again in a minute"
+            j.save()
+            _later(65, self._pump)
+            self._push(force=True)
+            self._pump()
+            return
+        if getattr(j, "policy", "") == "practice" and ok:
+            from martin import artifacts as A, practice
+            j.artifact = A.prepare(practice.result(j))["id"]
+        elif result.exists():
             try:
                 from martin import artifacts as A
                 data = json.loads(result.read_text())
@@ -265,7 +303,8 @@ class Jobs(JobTalk):
         j.finished = _now()
         j.status = "done" if ok else "failed"
         if not ok and not j.error:
-            j.error = "the worker stopped without an answer"
+            j.error = f"gave up waiting for {self.unavailable.get(j.id, 'Claude')}" if ok is None else "the worker stopped without an answer"
+        self.unavailable.pop(j.id, None)
         j.activity = ""
         j.save()
         self.m.log({"event": "job-" + j.status, "id": j.id, "title": j.title,
@@ -282,8 +321,32 @@ class Jobs(JobTalk):
     def _model(self, j: Job) -> str:
         if getattr(j, "model", None):
             return j.model
-        return self.m.cfg.get("heartbeat_model", "haiku") if getattr(j, "kind", None) == "check" \
-            else self.m.cfg.get("jobs_model", "sonnet")
+        from martin import budget
+        check = getattr(j, "kind", None) == "check"
+        wanted = self.m.cfg.get("heartbeat_model", "haiku") if check else self.m.cfg.get("jobs_model", "auto")
+        if check and wanted == "haiku":              # small unless this very watch has failed with it before
+            return budget.pick("check", self._errand(j))[0]
+        if wanted != "auto":
+            return wanted
+        model, why = budget.pick(f"{j.title}. {j.instructions}", self._errand(j), budget.low())
+        self._trace(j, "note", f"Model: {model}, {why}")
+        return model
+
+    @staticmethod
+    def _errand(j) -> str:
+        return getattr(j, "watch", None) or re.sub(r"\W+", "-", j.title.lower()).strip("-")
+
+    def _try_bigger(self, j) -> bool:
+        """A job whose model was picked for it and that failed gets the next bigger one, now and from then on."""
+        from martin import budget
+        used = getattr(j, "used_model", "")
+        nxt = budget.bigger(used)
+        if getattr(j, "model", None) or not nxt or j.id in self.conversations or (nxt == "opus" and budget.low()) \
+                or re.search(r"stream failed|restarted|cancel", j.error or ""):
+            return False
+        budget.learn(self._errand(j), nxt)
+        j.model = nxt
+        return True
 
     @staticmethod
     def _save_final(j: Job, final: str):
@@ -295,23 +358,32 @@ class Jobs(JobTalk):
 
     def _run_claude(self, j: Job, prompt: str):
         """True on success, False on failure, None if Claude isn't available at all."""
-        claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
+        claude = host.claude_bin()
         if not Path(claude).exists():
             return None
+        from martin import budget
+        from martin.usage import TurnCapture
+        j.used_model = self._model(j)
+        spent = TurnCapture("claude", j.used_model)
+        spent.event.update(job=j.id, kind=getattr(j, "kind", None) or "job", title=j.title, own=bool(getattr(j, "own", False)),
+                           watch=getattr(j, "watch", None))
         cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
-               "--model", self._model(j), "--effort", getattr(j, "effort", None) or self.m.cfg.get("jobs_effort", "medium"),
+               "--model", j.used_model, "--effort", getattr(j, "effort", None) or self.m.cfg.get("jobs_effort", "medium"),
                "--permission-mode", "auto"]
         # Connectors (Gmail, Drive, Vercel, Supabase...) for real jobs; a silent check loads them only when its
         # watch asks (`martin watch add ... --connectors`), because they add a few seconds to every start.
         kind_ = getattr(j, "kind", None) or "job"
         use_conn = (kind_ == "check" and getattr(j, "connectors", False)) or \
                    (kind_ in ("job", "helper") and self.m.cfg.get("jobs_connectors", True))
-        if getattr(j,"policy","standard") in ("read_only","review_changes"):use_conn=bool(getattr(j,"connectors",False)) and self.m.cfg.get("jobs_connectors",True)
-        if getattr(j,"policy","standard") in ("read_only","review_changes"):
-            gate_program=shutil.which("martin") or str(HOME/".local/bin/martin")
-            settings={"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":shlex.quote(gate_program)+" gate-hook","timeout":10}]}]}}
-            cmd += ["--restricted","--settings",json.dumps(settings),"--add-dir",str(j.dir),"--tools","Read,Glob,Grep,Write,Edit,WebSearch,WebFetch,Bash,TodoWrite,TaskCreate,TaskUpdate,TaskGet,TaskList"]
+        if getattr(j,"policy","standard") in ("read_only","review_changes","practice"):use_conn=bool(getattr(j,"connectors",False)) and self.m.cfg.get("jobs_connectors",True)
+        if getattr(j,"policy","standard") in ("read_only","review_changes","practice"):
+            settings={"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":host.martin_hook("gate-hook"),"timeout":10}]}]}}
+            cmd += ["--restricted","--settings",json.dumps(settings),"--add-dir",str(j.dir),"--tools","Read,Glob,Grep,Write,Edit,WebSearch,WebFetch,Bash,PowerShell,TodoWrite,TaskCreate,TaskUpdate,TaskGet,TaskList"]
             prompt += "\n\nREVIEWED TASK BOUNDARY: "+j.policy+". Use Read/Glob/Grep for inspection. Save result files inside "+str(j.dir)+". Other tools are checked by MARTIN’s gate; do not bypass it."
+        else:
+            cmd += host.claude_settings()
+            if kind_ != "check":
+                cmd += host.claude_tools()
         if not use_conn:
             cmd.append("--strict-mcp-config")
         if getattr(j, "kind", None) == "check":              # a silent check needs no planning, agents or scheduling tools
@@ -323,12 +395,15 @@ class Jobs(JobTalk):
             env["MARTIN_CHECK"] = str(j.dir)
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
         j.brain = "claude"
+        errors = tempfile.TemporaryFile()                    # why it died, if it dies
         try:
             p = subprocess.Popen(_nice(cmd), cwd=Path(getattr(j,"working_dir",None) or HOME / "Martin"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env, start_new_session=True)
+                                 stderr=errors, text=True, bufsize=1, env=env, start_new_session=True,
+                                 creationflags=host.LOW_PRIORITY)
         except OSError:
+            errors.close()
             return None
-        final, is_error = "", False
+        final, is_error, ended = "", False, ""
         try:
             with self.talk:
                 self.closing.discard(j.id)
@@ -346,6 +421,10 @@ class Jobs(JobTalk):
                 except ValueError:
                     continue
                 t = m.get("type")
+                if t == "rate_limit_event":
+                    budget.saw(m)
+                if t == "result":
+                    spent.claude(m)
                 if t == "user":
                     with self.talk:
                         self.unacked.get(j.id, set()).discard(m.get("uuid"))
@@ -374,6 +453,7 @@ class Jobs(JobTalk):
                 elif t == "result":
                     final = m.get("result") or ""
                     is_error = bool(m.get("is_error")) or m.get("subtype", "success") != "success"
+                    ended = m.get("subtype", "success")
                     if not is_error and self._next_turn(j, p):
                         continue
                     with self.talk:
@@ -388,6 +468,7 @@ class Jobs(JobTalk):
                 self.closing.add(j.id)
                 self.procs.pop(j.id, None)
                 self.unacked.pop(j.id, None)
+            spent.finish(lambda e: self.m.log(e), OSError() if is_error else None)
             if p.stdin and not p.stdin.closed:
                 try:
                     p.stdin.close()
@@ -396,31 +477,42 @@ class Jobs(JobTalk):
             try:
                 p.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                os.killpg(p.pid, signal.SIGTERM)
+                host.kill_tree(p, force=False)
                 try:
                     p.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    os.killpg(p.pid, signal.SIGKILL)
+                    host.kill_tree(p)
                     p.wait()
             p.stdout.close()
+            with errors:
+                errors.seek(0)
+                said = errors.read()[-2000:].decode("utf-8", "replace").strip()
         if j.status == "cancelled":
             return False
-        if is_error and re.search(r"limit|quota|overloaded|authenticat", final, re.I):
+        offline = re.search(r"connection error|unable to connect|ENOTFOUND|ECONN|ETIMEDOUT|fetch failed", final, re.I)
+        if is_error and (offline or re.search(r"limit|quota|overloaded|authenticat", final, re.I)):
             if j.id in self.conversations:
                 j.error = "Claude became unavailable after a job conversation; restart with updated instructions."
                 return False
             with self.talk:
                 self.closing.discard(j.id)
-            self._trace(j, "note", "Claude unavailable (quota or authentication)")
+            self.unavailable[j.id] = "the internet" if offline else \
+                "the Claude sign-in" if re.search("authenticat", final, re.I) else "quota"
+            self._trace(j, "note", "Claude unavailable: " + self.unavailable[j.id])
             return None
         self._save_final(j, final)
         j.summary = spoken(final)
-        return p.returncode == 0 and not is_error and bool(final.strip())
+        ok = p.returncode == 0 and not is_error and bool(final.strip())
+        if not ok and not j.error:
+            why = (is_error and final.strip()) or (said.splitlines() or [""])[-1] or (ended if ended != "success" else "")
+            j.error = "Claude stopped: " + " ".join(why.split())[:200] if why else \
+                "Claude finished without an answer" if ended else f"Claude quit before answering (exit code {p.returncode})"
+        return ok
 
     def _run_codex(self, j: Job, prompt: str):
         codex = shutil.which("codex") or str(HOME / ".local/share/mise/installs/codex/latest/bin/codex")
         if not Path(codex).exists():
-            return False
+            return None                     # nothing to fall back on: wait for Claude
         j.brain, j.activity = "codex", "Working (Codex; steering unavailable)"
         with self.talk:
             updates = self.inbox.pop(j.id, [])
@@ -434,7 +526,8 @@ class Jobs(JobTalk):
                                   "-c", "sandbox_workspace_write.network_access=true",
                                   "--skip-git-repo-check", "-o", str(out), "--json", prompt]),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=open(j.dir / "codex.err", "w"),
-                                 text=True, bufsize=1, start_new_session=True, env=dict(os.environ, MARTIN_JOB=j.id))
+                                 text=True, bufsize=1, start_new_session=True, env=dict(os.environ, MARTIN_JOB=j.id),
+                                 creationflags=host.LOW_PRIORITY)
         except OSError:
             return False
         self.procs[j.id], j.pid = p, p.pid
@@ -508,7 +601,14 @@ class Jobs(JobTalk):
         if getattr(j, "kind", None) == "check":         # the heartbeat decides whether you hear of it
             self.m.heartbeat.check_done(j)
             return
+        if getattr(j, "goal", ""):                       # a step of a goal: it speaks up when the whole is done or stuck
+            from martin import goals
+            goals.job_done(self.m, j)
+            return
         self.m.cue("job-done" if j.status == "done" else "job-failed")
+        if j.status == "done" and not getattr(j, "own", False) and getattr(j, "policy", "") != "practice":
+            from martin import notes
+            notes.job_done(j)
         if j.status in ("done", "failed") and (self.m.cfg.get("chat_push_always", True) or not self.m.attention.present()):
             # On chat too (always, or when you're not at the machine), in a line.
             self.m.chat_push(f"{j.title}: " + ("done" if j.status == "done" else "failed"),

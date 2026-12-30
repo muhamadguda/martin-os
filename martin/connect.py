@@ -96,9 +96,11 @@ def agenda(when: str = "today") -> str:
 
 
 def _secret_file(path: Path, text: str):
+    from martin.host import private
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    with path.open("w") as f:
+        f.write(text)
+        private(f.fileno())
 
 
 def connect(argv: list[str]) -> int:
@@ -139,7 +141,7 @@ def connect(argv: list[str]) -> int:
         cl = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True, timeout=90).stdout
         good = [m.group(1).replace("claude.ai ", "") for m in re.finditer(r"^(claude\.ai [^:]+):.*Connected\s*$", cl, re.M)]
         out.append("Claude (claude.ai): " + ", ".join(good))
-        cx = [l.split()[0] for l in subprocess.run(["codex", "mcp", "list"], capture_output=True, text=True, timeout=30).stdout.splitlines()[1:] if l.strip()]
+        cx = [l.split()[0] for l in subprocess.run(["codex", "mcp", "list"], capture_output=True, text=True, timeout=30).stdout.splitlines()[1:] if l.strip()] if shutil.which("codex") else ["not installed"]
         out.append("Codex MCP: " + ", ".join(cx))
         print("\n".join(out)); return 0
     print(__doc__); return 2

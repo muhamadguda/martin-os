@@ -1,6 +1,7 @@
 """Bounded parameters for stored native command IDs. Never format user text as shell code."""
 import json,os,subprocess,sys,time,re
 from datetime import datetime
+from martin.host import WINDOWS
 SPECS={
  'os.volume':dict(title='Set volume',sub='Sound · choose 0–100 percent',names=['set volume','volume','sound level'],parameters=[dict(key='percent',label='Percent',type='integer',minimum=0,maximum=100,default=50)]),
  'os.brightness':dict(title='Set brightness',sub='Display · choose 1–100 percent',names=['set brightness','brightness','display brightness'],parameters=[dict(key='percent',label='Percent',type='integer',minimum=1,maximum=100,default=50)]),
@@ -42,6 +43,10 @@ def execute(identifier,values,daemon=None):
    return dict(ok=True,state='completed',text='Reminder saved for '+datetime.fromisoformat(at).strftime('%H:%M')+'.',at=stamp)
   if os.environ.get('MARTIN_OS_TEST')=='1':raise ValueError('Hardware changes are disabled in this isolated preview.')
   percent=values['percent']
+  if WINDOWS:
+   from martin.host import desktop
+   if not (desktop.set_volume(percent) if identifier=='os.volume' else desktop.set_brightness(percent)):raise OSError
+   return dict(ok=True,state='completed',text=('Volume' if identifier=='os.volume' else 'Brightness')+' set to '+str(percent)+'%.')
   command=['wpctl','set-volume','-l','1.0','@DEFAULT_AUDIO_SINK@',str(percent)+'%'] if identifier=='os.volume' else ['brightnessctl','set',str(percent)+'%']
   subprocess.run(command,check=True,timeout=4,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   return dict(ok=True,state='completed',text=('Volume' if identifier=='os.volume' else 'Brightness')+' command completed: '+str(percent)+'%.')

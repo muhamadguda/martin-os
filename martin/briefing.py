@@ -16,12 +16,13 @@ Config: day_fetch = true, day_model = "sonnet".
 
 import json
 import re
-import shutil
 import subprocess
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
+
+from martin import host
 
 HOME = Path.home()
 DAY = HOME / "Martin/memory/day.json"
@@ -60,7 +61,7 @@ def load() -> dict:
 
 
 def _claude():
-    return shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
+    return host.claude_bin()
 
 
 def connected_servers(refresh=False) -> list[str]:
@@ -91,9 +92,8 @@ def tool_prefix(server: str) -> str:
 def _settings():
     RUN.mkdir(parents=True, exist_ok=True)
     f = RUN / "settings.json"
-    martin = HOME / ".local/bin/martin"
     f.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": ".*", "hooks": [
-        {"type": "command", "command": f"{martin} gate-hook --readonly", "timeout": 10}]}]}}))
+        {"type": "command", "command": host.martin_hook("gate-hook --readonly"), "timeout": 10}]}]}}))
     return f
 
 
@@ -211,7 +211,8 @@ class DayWatch:
         return not d or time.time() - d.get("fetched", 0) > EVERY
 
     def tick(self):
-        if self.due():
+        from martin import budget, guardrails
+        if self.due() and not guardrails.panicked() and budget.allow(self.m.cfg)[0]:
             threading.Thread(target=self.refresh, daemon=True).start()
 
     def refresh(self, announce=True):

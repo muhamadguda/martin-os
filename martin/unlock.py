@@ -21,6 +21,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 STORE = Path.home() / ".config" / "martin" / "unlock.json"
 N, R, P = 2 ** 14, 8, 1          # scrypt cost (fast enough on this CPU, ~50 ms)
 
@@ -113,6 +115,8 @@ def save(d: dict):
 
 
 def configured() -> bool:
+    if WINDOWS:                 # nothing but Windows itself may open its lock
+        return False
     d = load()
     return bool(d.get("enabled") and (d.get("phrases") or d.get("questions")))
 

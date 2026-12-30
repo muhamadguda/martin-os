@@ -40,6 +40,7 @@ class FakeJobs:
     def start(self, title, instructions, kind="job", model=None, effort=None, watch=None, connectors=False):
         j = {"id": f"job{len(self.started)}", "title": title, "kind": kind, "watch": watch}
         self.started.append(j)
+        self.jobs[j["id"]] = SimpleNamespace(status="running", kind=kind, watch=watch)
         return j
 
     def pending(self, j):
@@ -58,6 +59,7 @@ class FakeFocus:
 
 
 class FakeM:
+    ambient = type("Ambient", (), {"locked_since": None, "curtain": staticmethod(lambda: False)})
     def __init__(self):
         self.cfg, self.name, self.last_talk, self.state = {}, "Martin", 0.0, "idle"
         self.focus, self.is_locked, self.jobs, self.events, self.said, self.pushed, self.asked = FakeFocus(), False, FakeJobs(), [], [], [], []
@@ -185,6 +187,11 @@ check("an every-watch is due only once its interval passed", not hb._due(w1, now
 check("a daily watch is due after its time, once a day", hb._due(w2, now) and not hb._due(dict(w2, last_run=now), now))
 check("a one-off is due when its time comes, once", hb._due(w3, now) and not hb._due(dict(w3, runs=1), now) and not hb._due(w4, now))
 check("an expired watch stops", not hb._due(w5, now) and not w5["active"])
+for status, due in (("running", False), ("queued", False), ("cancelled", True), ("failed", True), (None, True)):
+    m.jobs.jobs = {"old": SimpleNamespace(status=status)} if status else {}
+    check(f"a watch whose last job is {status or 'gone'} is {'due again' if due else 'left alone'}",
+          hb._due(dict(w1, job="old"), now + 1900) == due)
+m.jobs.jobs.clear()
 check("watches persist", len(json.loads(H.WATCHES.read_text())) == 5)
 hb.run_due_watches()
 ran = {j["watch"] for j in m.jobs.started}
@@ -315,6 +322,29 @@ check("a shift runs past midnight and ends at 01:00", _shift(2026, 10, 7, 0, 30)
 check("Friday's shift ends early Saturday; no shift Saturday evening or on the weekend's nights",
       _shift(2026, 10, 10, 0, 30) and not _shift(2026, 10, 10, 17, 0) and not _shift(2026, 10, 11, 0, 30) and not _shift(2026, 10, 12, 0, 30))
 m.cfg.pop("shift"); m.cfg.pop("social_hours"); m.cfg["quiet_hours"] = "23:00-07:00"
+
+# ---- a check while Claude is signed out or out of quota: it waits, quietly ----
+from martin import jobs as J  # noqa: E402
+J.ROOT = TMP / "jobs"
+J._later = lambda *a: None
+real = J.Jobs(m)
+m.cue, m.notice = (lambda *a: None), (lambda *a, **k: m.events.append({"event": "notice"}))
+m.situation = lambda: ""
+def _signed_out(j, prompt):
+    real.unavailable[j.id] = "the Claude sign-in"
+real._run_claude = _signed_out
+real._pump = lambda: None
+J.shutil = SimpleNamespace(which=lambda n: str(TMP / "no-codex"))
+m.events.clear()
+j = J.Job(real.start("Check: news", "x", kind="check", watch="w") | {"instructions": "x", "watch": "w"})
+j.status, real.jobs[j.id] = "running", j
+real._run(j)
+check("a check waits for the sign-in instead of failing, without a notice",
+      j.status == "queued" and "sign-in" in j.activity and j.not_before > time.time() + 1700
+      and not any(e["event"] == "notice" for e in m.events), f"{j.status} {j.activity}")
+j.status, j.retries = "running", 8
+real._run(j)
+check("and says why when it gives up", j.status == "failed" and "sign-in" in j.error, j.error)
 
 # ---- the read-only check gate (cli.py gate-hook under MARTIN_CHECK) ----
 def gate(tool, inp, check_dir):

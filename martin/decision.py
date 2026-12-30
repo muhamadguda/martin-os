@@ -25,13 +25,17 @@ Config: decision = true, decision_min_conf = 0.85, decision_timeout = 0.6 (secon
 from __future__ import annotations
 
 import json
+import os
 import socket
 import time
 from datetime import datetime
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 HOME = Path.home()
-SOCK = Path(f"/run/user/{__import__('os').getuid()}/martin-decision.sock")
+# The sidecar is a Linux service; where it can't run, the missing socket means "do what you did before".
+SOCK = HOME / ".cache/martin/no-sidecar" if WINDOWS else Path(f"/run/user/{os.getuid()}/martin-decision.sock")
 LEDGER = HOME / "Martin" / "logs" / "decisions.jsonl"
 
 # What one avoided Sonnet quick-lane round trip costs, roughly: the persona prompt plus the request in,

@@ -1,5 +1,5 @@
 """Trial saved wired/Wi-Fi profiles with NetworkManager-owned timed rollback."""
-import fcntl
+from martin.host import fcntl
 import hashlib
 import json
 import os

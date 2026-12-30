@@ -19,7 +19,7 @@ C.ICS_URL.write_text("http://example.invalid/private.ics\n")
 today = datetime.now().strftime("%Y%m%d")
 C.ICS_CACHE.write_text("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//\r\n"
     f"BEGIN:VEVENT\r\nUID:1\r\nDTSTART:{today}T160000\r\nDTEND:{today}T170000\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Standup\r\nLOCATION:Zoom\r\nEND:VEVENT\r\n"
-    f"BEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:{today}\r\nSUMMARY:Birthday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    f"BEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:{today}\r\nSUMMARY:Birthday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", newline="")
 t, tm, wk = C.agenda("today"), C.agenda("tomorrow"), C.agenda("week")
 check("today shows the all-day event and the recurring one with its time and place", "Birthday" in t and "16:00-17:00  Standup (Zoom)" in t, t)
 check("a daily recurring event reappears tomorrow, the all-day one does not", "Standup" in tm and "Birthday" not in tm, tm)

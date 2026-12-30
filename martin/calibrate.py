@@ -55,8 +55,8 @@ def record(seconds, prompt, name=None):
         print(f"  {DIM}starting in {n}…{RS}", end="\r", flush=True)
         time.sleep(0.8)
     print(" " * 30, end="\r")
-    p = subprocess.Popen(["pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16", "-"],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    from martin.host import audio
+    p = audio.record_stream(RATE)
     chunks, t0 = [], time.time()
     while time.time() - t0 < seconds:
         d = p.stdout.read(1024)
@@ -164,8 +164,7 @@ def main(argv=None):
     persona_name = (P.find(load_config().get("persona", "martin")) or {"name": "Martin"})["name"]
 
     say(f"\n{B}MARTIN · microphone calibration{RS}  {DIM}(about 30 seconds){RS}")
-    vol = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"], capture_output=True, text=True).stdout.strip()
-    say(f"{DIM}Mic input: {vol}. MARTIN's wake detectors pause while we calibrate.{RS}")
+    say(f"{DIM}Turn music off for this. MARTIN's wake detectors pause while we calibrate.{RS}")
     before = asyncio.run(martin_cmd(None)) or {}
     asyncio.run(martin_cmd({"cmd": "set", "key": "wake_word", "value": False}))
     asyncio.run(martin_cmd({"cmd": "set", "key": "clap_wake", "value": False}))
@@ -182,7 +181,7 @@ def main(argv=None):
             say(f"  {RE}I barely heard you. Is the right microphone selected and unmuted?{RS}")
             return 1
         speech_lvl = float(np.percentile(voiced, 90))
-        gain = float(np.clip(0.12 / speech_lvl, 1.0, 12.0))
+        gain = float(np.clip(0.12 / speech_lvl, 1.0, 6.0))
         if floor * gain > 0.012:                      # don't amplify hiss into "speech"
             gain = max(1.0, 0.012 / floor)
         say(f"  your voice: {speech_lvl:.3f}  →  input gain ×{gain:.1f}")
@@ -192,7 +191,9 @@ def main(argv=None):
         say(f"  wake word caught: {strict_hits}/3 (strict check)  {loose_hits}/3 (lenient)")
         if heard:
             say(f"  {DIM}second check heard: {' | '.join(h or '…' for h in heard)}{RS}")
-        wake_verify = strict_hits >= 2 or loose_hits <= strict_hits
+        from martin.asr import parakeet_ready
+        # The lenient setting is for the small recogniser; with Parakeet as the judge it would only let the television in.
+        wake_verify = parakeet_ready() or strict_hits >= 2 or loose_hits <= strict_hits
         if not wake_verify:
             say(f"  {YE}The strict check rejects your pronunciation; switching to lenient.{RS}")
 
@@ -201,7 +202,7 @@ def main(argv=None):
         say(f"  transients found: {len(ev)}")
         for t, pk, hf, dec in ev[:8]:
             say(f"   {DIM}t={t:4.2f}s level {pk:.3f}  brightness {hf:.2f}  decay {dec*1000:.0f} ms{RS}")
-        params = {"onset_abs": 0.02, "onset_ratio": 7.0, "hf_min": 0.45, "decay_ratio": 0.18, "decay_max": 0.14}
+        params = {"onset_abs": 0.012, "onset_ratio": 6.0, "hf_min": 0.40, "decay_ratio": 0.3, "decay_max": 0.35}
         if len(ev) >= 3:
             peaks = sorted(p for _, p, _, _ in ev)[-6:]
             hfs = sorted(h for _, _, h, _ in ev)[-6:]
@@ -231,12 +232,13 @@ def main(argv=None):
         CAL.write_text(json.dumps({"input_gain": round(gain, 2), "noise_floor": round(floor, 5),
                                    "wake_verify": wake_verify, "claps": params,
                                    "calibrated": time.strftime("%Y-%m-%d %H:%M")}, indent=2))
-        verdict = GR + "ready" if got >= 1 and (strict_hits if wake_verify else loose_hits) >= 2 else YE + "saved (try again somewhere quieter for better results)"
+        verdict = GR + "ready" if got >= 1 and max(strict_hits, loose_hits) >= 2 else YE + "saved (try again somewhere quieter for better results)"
         say(f"\n{B}Calibration {verdict}{RS}. Restarting MARTIN…")
     finally:
         asyncio.run(martin_cmd({"cmd": "set", "key": "wake_word", "value": before.get("wake", True)}))
         asyncio.run(martin_cmd({"cmd": "set", "key": "clap_wake", "value": before.get("claps", True)}))
-    subprocess.run(["systemctl", "--user", "restart", "martin"])
+    from martin.host import WINDOWS
+    subprocess.run([sys.executable, "-X", "utf8", "-m", "martin.cli", "restart"] if WINDOWS else ["systemctl", "--user", "restart", "martin"])
     say(f"{DIM}Done. Say “Hey Martin” or clap three times.{RS}")
     return 0
 

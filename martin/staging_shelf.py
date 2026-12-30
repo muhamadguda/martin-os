@@ -1,5 +1,6 @@
 """Persistent local-file references for the desktop staging shelf."""
-import fcntl
+from martin import host
+from martin.host import fcntl
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import stat
 import subprocess
 import sys
 import uuid
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 from martin import window_bundles as W
 
 
@@ -17,7 +18,7 @@ def file_path(value):
     url=urlsplit(value)
     if url.scheme!='file' or url.netloc not in ('','localhost') or url.query or url.fragment:
         raise ValueError('The shelf accepts local files and folders.')
-    path=Path(unquote(url.path,errors='strict'))
+    path=Path(host.file_path(url.path))
     if not path.is_absolute() or '\0' in str(path):raise ValueError('Invalid local file path.')
     # Preserve symlink references and do not recursively inspect folders.
     path=Path(os.path.normpath(path))

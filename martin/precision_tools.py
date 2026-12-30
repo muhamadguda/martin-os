@@ -1,5 +1,5 @@
 """Session-scoped cursor magnification with guarded exact return."""
-import fcntl
+from martin.host import fcntl
 import json
 import math
 import os

@@ -17,6 +17,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from martin import host
+
 HOME = Path.home()
 CONFIG = HOME / ".config/martin/config.toml"
 SKILLS = HOME / "Martin" / "skills"
@@ -52,12 +54,24 @@ def checks(deep: bool = False) -> list[tuple[str, str, str]]:
         rows.append((sym, what, detail))
 
     # services
-    for unit in ("martin", "martin-island", "martin-decision", "martin-telegram"):
-        st = _run(["systemctl", "--user", "is-active", unit], 5)
-        if st == "active":
-            add(OK, f"{unit} is running")
-        else:
-            add(BAD if unit in ("martin", "martin-telegram") else WARN, f"{unit} is {st or 'unknown'}", f"systemctl --user restart {unit}")
+    from martin.host import WINDOWS
+    if WINDOWS:
+        from martin.host import supervise
+        checks = [("martin", "daemon", supervise.daemon_process()),
+                  ("martin-telegram", "Telegram bridge", supervise.service_process("martin.telegram_bridge")),
+                  ("martin-remote", "phone companion", supervise.service_process("martin.remote"))]
+        for unit, label, proc in checks:
+            add(OK if proc else (WARN if unit == "martin-remote" else BAD),
+                f"{label} {'is running' if proc else 'is not running'}",
+                "" if proc else ("martin remote start" if unit == "martin-remote"
+                                 else "martin channel start" if unit == "martin-telegram" else "martin restart"))
+    else:
+        for unit in ("martin", "martin-island", "martin-decision", "martin-telegram"):
+            st = _run(["systemctl", "--user", "is-active", unit], 5)
+            if st == "active":
+                add(OK, f"{unit} is running")
+            else:
+                add(BAD if unit in ("martin", "martin-telegram") else WARN, f"{unit} is {st or 'unknown'}", f"systemctl --user restart {unit}")
     # the daemon answers
     status = _run(["martin", "status"], 8)
     add(OK if '"state"' in status else BAD, "daemon answers" if '"state"' in status else "daemon does not answer", "" if '"state"' in status else "martin restart")
@@ -83,6 +97,13 @@ def checks(deep: bool = False) -> list[tuple[str, str, str]]:
     # brains
     claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
     add(OK if Path(claude).exists() else BAD, "Claude CLI found" if Path(claude).exists() else "Claude CLI missing")
+    try:                                            # its words when signed in name the account: only yes or no here
+        signed = json.loads(_run([claude, "auth", "status"], 20)).get("loggedIn")
+    except (ValueError, AttributeError):
+        signed = None
+    if signed is not None:
+        add(OK if signed else BAD, "Claude is signed in" if signed else "Claude is signed out, so MARTIN can't think",
+            "" if signed else "claude auth login")
     codex = shutil.which("codex")
     if codex:
         n = len([l for l in _run(["codex", "mcp", "list"], 15).splitlines()[1:] if l.strip()])
@@ -164,7 +185,7 @@ def skills(action: str = "list") -> str:
                 if dest.is_symlink() or not dest.exists():
                     if dest.is_symlink():
                         dest.unlink()
-                    dest.symlink_to(SKILLS / n)
+                    host.link(dest, SKILLS / n)
                     made.append(f"{t.parent.name}/{n}")
         return f"Linked {len(names)} skills into {len(SKILL_TARGETS)} places." + (f" New: {', '.join(made[:6])}" if made else " Already in sync.")
     return ("Shared skills (~/Martin/skills):\n" + "\n".join(names)) if names else "No shared skills yet. Put a folder with a SKILL.md in ~/Martin/skills, then: martin skills sync"

@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="martin-recovery-check-") as temp:
         result = review.apply(fresh["token"])
         assert result["ok"] and existing.read_text() == "before" and not created.exists()
         assert (cp.ROOT / "turn-1" / "redo").exists()
-        assert next((cp.ROOT / "turn-1" / "undone").glob("*/new.txt")).read_text() == "new content"
+        assert next((cp.ROOT / "turn-1" / "removed").glob("*/new.txt")).read_text() == "new content"
         assert not review.request(dict(action="undo", token=fresh["token"]))["ok"]
         assert review.recent()[0]["undone"]
         cp.save([existing], "Edit", "turn-2")

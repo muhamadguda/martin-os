@@ -113,12 +113,13 @@ class JobTalk:
         self._pending_notice(j, p)
         return p['id']
 
-    def gate(self, ref, tool, inp, cwd):
+    def gate(self, ref, tool, inp, cwd, limit=""):
         """Allow an exact approved invocation once, otherwise register it and deny now."""
         from martin.job_boundaries import tool_policy
         with self.talk:
             j = self._live(ref)
             decision,desc=tool_policy(j,tool,inp)
+            if decision=='allow' and limit:decision,desc='review',limit
             if decision=='allow':return dict(ok=True,reason=desc)
             if decision=='deny':return dict(ok=False,reason=desc)
             invocation = dict(tool=tool, input=inp, cwd=cwd)
@@ -341,7 +342,7 @@ class JobTalk:
                 text = self.select_answer(ref, req.get('item'))
             elif action == 'gate':
                 return dict(type='job_result', **self.gate(ref, str(req.get('tool', '')),
-                            req.get('input') or {}, str(req.get('cwd', ''))))
+                            req.get('input') or {}, str(req.get('cwd', '')), str(req.get('limit', ''))))
             elif action == 'result':
                 if not self.show_result(ref):
                     raise ValueError('No completed result is available for this job.')

@@ -13,12 +13,14 @@ One long-running process:
 Control it with the `martin` CLI (listen / ask / cancel / wake / immersive).
 """
 
+import difflib
 import asyncio
 import collections
 import contextlib
 import random
 import json
 import os
+import queue
 import re
 import shutil
 import signal
@@ -28,13 +30,17 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 import tomllib
 import wave
 from datetime import datetime
 
-from martin import phrases, decision
+from martin import abilities, budget, checkpoints, dictate, feeds, guardrails, habits, host, local, modes, notes, phrases, selection, tone, voiceid, windowing, workspace, decision
+from martin.host import WINDOWS, audio
 from martin import context as ctxmod
+from martin.fast import claude_stop, stop_turn
 from martin.usage import TurnCapture  # Usage capture: numeric metadata only.
+from martin.asr import ARABIC
 from pathlib import Path
 
 import numpy as np
@@ -115,6 +121,9 @@ DEFAULTS = {
     "decision_route": False,
     "session_idle_minutes": 30,
     "greet": True,
+    "pause_music": True,          # what plays on this PC pauses while he listens or speaks (hush.py)
+    "interrupt": True,            # talk over him and he stops and listens (Ears._talked_over)
+    "tone": True,                 # notice when you sound hurried or tired (tone.py)
     "notify": True,
     "chime": True,
 }
@@ -134,6 +143,8 @@ Spoken-reply rules:
 - One to three short, natural sentences. No markdown, lists, headings, code, URLs,
   file paths or emoji. Say numbers the way a person would.
 - Do the work first, then report the outcome briefly ("Done, Wi-Fi is off.").
+- Reply formats from plugins and skills (a closing "Skipped: ..." line, headings, tables) are for a
+  coding terminal, not for speech: leave them out, and say in plain words if something wasn't done.
 - If the result is long (code, a list, a document), write it to a file or open it,
   and say where in one sentence.
 - Don't ask permission for destructive or outward-facing commands yourself: MARTIN's gate
@@ -181,6 +192,8 @@ _ec_cache = {"t": 0.0, "ok": False}
 
 def echo_cancel() -> bool:
     """True when MARTIN's private echo-cancel nodes exist (config/60-martin-echo-cancel.conf)."""
+    if WINDOWS:
+        return False
     if time.monotonic() - _ec_cache["t"] > 30:
         try:
             out = subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True, timeout=3).stdout
@@ -191,9 +204,9 @@ def echo_cancel() -> bool:
     return _ec_cache["ok"]
 
 
-def play_cmd(*extra):
-    """pw-play into the echo reference, so MARTIN's voice is removed from its own mic."""
-    return ["pw-play", *(["--target", "martin_ec_sink"] if echo_cancel() else []), *extra]
+def speaker() -> list[str]:
+    """Play into the echo reference, so MARTIN's voice is removed from its own mic."""
+    return ["--target", "martin_ec_sink"] if echo_cancel() else []
 
 
 def load_calibration() -> dict:
@@ -207,11 +220,19 @@ def log(event: dict):
     d = WORK / "logs"
     d.mkdir(parents=True, exist_ok=True)
     event = {"ts": datetime.now().isoformat(timespec="seconds"), **event}
+    if "heard" in event or event.get("event") == "usage" and not event.get("job"):
+        event["turn"] = checkpoints.current_turn()          # so that the record can put them together
+    if guardrails.private():                                # that something happened, never what
+        event = {k: v for k, v in event.items() if not isinstance(v, str) or k in ("ts", "event", "turn", "route", "source", "brain", "model", "status")}
     with open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a") as f:
         f.write(json.dumps(event) + "\n")
 
 
 def notify(title, body, icon="audio-input-microphone"):
+    if WINDOWS:
+        from martin.host import desktop
+        threading.Thread(target=desktop.notify, args=(title, body), daemon=True).start()
+        return
     subprocess.Popen(["notify-send", "-a", "MARTIN", "-i", icon, title, body],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -229,7 +250,7 @@ def spoken(text: str) -> str:
 
 # Whisper invents text from noise; these are its favourites.
 YES = re.compile(r"^\W*(yes|yeah|yep|yup|sure|go ahead|do it|okay|ok|confirm(ed)?|affirmative|please do|"
-                 r"absolutely|correct|proceed|go for it)\b", re.I)
+                 r"absolutely|correct|proceed|go for it|نعم|أيوه|ايوه|موافق)\b", re.I)
 
 END_CONVERSATION = re.compile(r"(^\W*nothing\b)|\b(that'?s all|that is all|never ?mind|no thanks|no thank you|"
                               r"goodbye|good night|bye|stop listening|go to sleep|we'?re done|all good)\b", re.I)
@@ -262,6 +283,8 @@ def plausible(text: str, answering: bool = False) -> bool:
     if re.fullmatch(r"(a+h+|u+h+|u+m+|h+m+|o+h+|m+|a+|e+r+|h+a+)( \1)*", t):
         return False
     words = t.split()
+    if any(len(w) > 1 and ARABIC.match(w) for w in words):
+        return True
     content = [w for w in words if w not in FILLERS]
     if not content:
         return False
@@ -277,8 +300,21 @@ def plausible(text: str, answering: bool = False) -> bool:
     return True
 
 
+STOP_WORDS = {"stop", "wait", "no", "martin", "enough", "hold", "sorry", "pause", "quiet", "لا", "استنى", "خلاص"}
+
+
+def cuts_in(said: str, reply: str) -> bool:
+    """Did somebody talk over him? His own voice comes back through the microphone with his own words; anyone else brings new ones."""
+    words = re.findall(r"[\w']+", said.lower())
+    own = set(re.findall(r"[\w']+", reply.lower()))
+    new = [w for w in words if w not in own]
+    if new and len(words) <= 3 and any(w in STOP_WORDS for w in new):
+        return True
+    return len(new) >= 3 and len(new) >= 0.6 * len(words) and plausible(said)
+
+
 def sentences(text: str):
-    parts = re.split(r"(?<=[.!?])\s+", text)
+    parts = re.split(r"(?<=[.!?؟])\s+", text)
     return [p for p in parts if p.strip()]
 
 
@@ -291,7 +327,7 @@ class SentenceStreamer:
     Never splits "4.30" (needs whitespace after the stop), never voices the hidden
     TOPIC tag, strips markdown per sentence."""
 
-    END = re.compile(r"(.+?[.!?…])[\"')\]]*(?=\s)", re.S)
+    END = re.compile(r"(.+?[.!?…؟])[\"')\]]*(?=\s)", re.S)
 
     def __init__(self, emit):
         self.emit = emit          # emit(sentence)
@@ -332,8 +368,12 @@ class SentenceStreamer:
 
 class Voice:
     def __init__(self, cfg, on_level, voice_id=None):
-        from piper import PiperVoice
-        from piper.config import SynthesisConfig
+        try:
+            from piper_tts import PiperVoice
+            from piper_tts.config import SynthesisConfig
+        except ImportError:             # its name before 1.9
+            from piper import PiperVoice
+            from piper.config import SynthesisConfig
         self.id = voice_id or cfg["voice"]
         self.voice = PiperVoice.load(str(DATA / "voices" / f"{self.id}.onnx"))
         # Piper's defaults (0.667 / 0.8) read as flat and metronomic. A little more variation in pitch and in
@@ -345,6 +385,22 @@ class Voice:
         self.on_level = on_level
         self.stop_flag = threading.Event()
         self.proc = None
+        self.other = None               # the Arabic voice, loaded the first time it is needed
+
+    def sound(self, sentence: str):
+        """One sentence as 16-bit sound at self.rate; an Arabic one in the Arabic voice when that is here."""
+        voice, syn = self.voice, self.syn
+        letters = [c for c in sentence if c.isalpha()]
+        if letters and sum(bool(ARABIC.match(c)) for c in letters) * 2 > len(letters) and not self.id.startswith("ar_"):
+            f = DATA / "voices" / "ar_JO-kareem-medium.onnx"
+            if self.other is None and f.exists() and Path(f"{f}.json").exists():
+                self.other = type(self.voice).load(str(f))
+            voice = self.other or self.voice
+        pcm = np.concatenate([c.audio_int16_array for c in voice.synthesize(sentence, syn)] or [np.zeros(1, np.int16)])
+        rate = voice.config.sample_rate
+        if rate != self.rate:
+            pcm = np.interp(np.arange(int(len(pcm) * self.rate / rate)) * rate / self.rate, np.arange(len(pcm)), pcm).astype(np.int16)
+        return pcm
 
     def stop(self):
         self.stop_flag.set()
@@ -358,9 +414,7 @@ class Voice:
         for the brain / talking again."""
         import queue as _q
         self.stop_flag.clear()
-        self.proc = subprocess.Popen(
-            play_cmd("--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"),
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None)
+        self.proc = audio.play_stream(self.rate, speaker())
         block = int(self.rate * 0.02)
         start = time.monotonic()
         played = 0.0
@@ -391,7 +445,7 @@ class Voice:
                 sentence, offset = item
                 if on_gap:
                     on_gap(False)
-                pcm = np.concatenate([c.audio_int16_array for c in self.voice.synthesize(sentence, self.syn)] or [np.zeros(1, np.int16)])
+                pcm = self.sound(sentence)
                 total = len(pcm)
                 for i in range(0, total, block):
                     if self.stop_flag.is_set():
@@ -424,9 +478,7 @@ class Voice:
         on_chars(n) reports how many characters of `text` have actually been spoken, so
         captions can follow the voice instead of guessing."""
         self.stop_flag.clear()
-        self.proc = subprocess.Popen(
-            play_cmd("--raw", "--rate", str(self.rate), "--channels", "1", "--format", "s16", "-"),
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=None)
+        self.proc = audio.play_stream(self.rate, speaker())
         block = int(self.rate * 0.02)
         start = time.monotonic()
         played = 0.0
@@ -440,7 +492,7 @@ class Voice:
             for sentence in sentences(text):
                 s0 = text.find(sentence, pos)
                 s0 = pos if s0 < 0 else s0
-                pcm = np.concatenate([c.audio_int16_array for c in self.voice.synthesize(sentence, self.syn)] or [np.zeros(1, np.int16)])
+                pcm = self.sound(sentence)
                 total = len(pcm)
                 for i in range(0, total, block):
                     if self.stop_flag.is_set():
@@ -478,6 +530,56 @@ class Voice:
             self.on_level(0.0)
 
 
+class SilentVoice(Voice):
+    """While no voice is installed: the reply runs across the captions at reading pace, without a sound."""
+    PACE = 24                                       # characters a second
+
+    def __init__(self, on_level):                   # no Piper model to load
+        self.id, self.on_level = "", on_level
+        self.proc, self.stop_flag = None, threading.Event()
+
+    def _read(self, sentence, offset, on_chars):
+        for n in range(0, len(sentence), 3):
+            if self.stop_flag.wait(3 / self.PACE):
+                return False
+            if on_chars:
+                on_chars(offset + n)
+        if on_chars:
+            on_chars(offset + len(sentence))
+        return True
+
+    def say_stream(self, sentences_q, on_chars=None, on_gap=None):
+        self.stop_flag.clear()
+        waiting = False
+        while not self.stop_flag.is_set():
+            try:
+                item = sentences_q.get(timeout=0.15)
+            except queue.Empty:
+                if on_gap and not waiting:
+                    waiting = True
+                    on_gap(True)
+                continue
+            if item is None:
+                return True
+            if on_gap:
+                waiting = False
+                on_gap(False)
+            if not self._read(*item, on_chars):
+                break
+        return False
+
+    def say(self, text: str, on_chars=None):
+        self.stop_flag.clear()
+        return self._read(text, 0, on_chars)
+
+
+def load_voice(cfg, on_level) -> Voice:
+    if (DATA / "voices" / f"{cfg['voice']}.onnx").exists():
+        return Voice(cfg, on_level)
+    print(f"voice: {cfg['voice']} isn't installed, so replies are captions only", flush=True)
+    return SilentVoice(on_level)
+
+
 def make_chime(path: Path):
     """A soft two-note glass chime for 'I'm listening'."""
     sr = 48000
@@ -495,21 +597,17 @@ def make_chime(path: Path):
 # Brain: one warm Claude Code session over stream-json
 # ---------------------------------------------------------------------------
 
+SIGNED_OUT = re.compile(r"failed to authenticate|oauth (session|token)|please run /login|not logged in|invalid api key", re.I)
+SIGNED_OUT_REPLY = ("I'm signed out of Claude, so I can't think. Open a terminal, run `claude auth login`, sign in, "
+                    "and ask me again.")
+
+
 class BrainError(Exception):
     """The brain could not answer (usage limit, auth, crash)."""
 
 
 class Interrupted(BrainError):
     """The user (or the watchdog) stopped this turn."""
-
-
-def _hard_stop_later(brain, seconds=5.0):
-    """If a polite interrupt isn't honoured, kill the process (the session restarts)."""
-    def kill():
-        if brain.busy and brain.proc and brain.proc.poll() is None:
-            print(f"{brain.name}: interrupt ignored, killing", flush=True)
-            brain.proc.kill()
-    threading.Timer(seconds, kill).start()
 
 
 class ClaudeBrain:
@@ -536,20 +634,13 @@ class ClaudeBrain:
         if not self.busy or not self.proc:
             return
         self.interrupted = True
-        try:
-            self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"int-{time.time_ns()}",
-                                              "request": {"subtype": "interrupt"}}) + "\n")
-            self.proc.stdin.flush()
-        except (BrokenPipeError, ValueError, OSError):
-            pass
-        _hard_stop_later(self)
+        stop_turn(self, claude_stop(self.proc), 5.0)
 
     def _drain(self):
         """Discard output the brain produced on its own since the last turn (e.g. when a
         background job finished), so it can't be mistaken for this turn's answer."""
-        import select
         n = 0
-        while self.proc and select.select([self.proc.stdout], [], [], 0)[0]:
+        while self.proc and host.readable(self.proc.stdout):
             line = self.proc.stdout.readline()
             if not line:
                 break
@@ -559,13 +650,12 @@ class ClaudeBrain:
 
     @staticmethod
     def available():
-        return bool(shutil.which("claude") or (HOME / ".local/share/mise/shims/claude").exists())
+        return Path(host.claude_bin()).exists()
 
     def _spawn(self):
         self.fresh = True
         self._usage_totals = {}  # Usage counters reset with the Claude process.
-        claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
-        cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        cmd = [host.claude_bin(), "-p", *host.claude_settings(), *host.claude_tools(), "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages",
                "--model", self.cfg["model"], "--effort", self.cfg["effort"],
                "--permission-mode", "auto", "--append-system-prompt", VOICE_RULES]
@@ -642,6 +732,8 @@ class ClaudeBrain:
                         m = json.loads(line)
                     except ValueError:
                         continue
+                    if m.get("type") == "rate_limit_event":
+                        budget.saw(m)
                     if m.get("type") == "stream_event":
                         ev = m.get("event") or {}
                         if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
@@ -737,11 +829,7 @@ class CodexBrain:
         if not self.busy or not self.proc:
             return
         self.interrupted = True
-        try:
-            self._send("turn/interrupt", {"threadId": self.thread_id, "turnId": self.turn_id})
-        except (BrokenPipeError, ValueError, OSError):
-            pass
-        _hard_stop_later(self)
+        stop_turn(self, lambda: self._send("turn/interrupt", {"threadId": self.thread_id, "turnId": self.turn_id}), 5.0)
 
     @staticmethod
     def available():
@@ -811,7 +899,7 @@ class CodexBrain:
         if self.cfg.get("codex_sandbox", False):
             params = {"cwd": str(WORK), "approvalPolicy": "on-request", "approvalsReviewer": "user",
                       "sandbox": "workspace-write", "developerInstructions": VOICE_RULES,
-                      "config": {"sandbox_workspace_write": {"network_access": True, "writable_roots": ["/tmp", str(WORK)]}}}
+                      "config": {"sandbox_workspace_write": {"network_access": True, "writable_roots": [tempfile.gettempdir(), str(WORK)]}}}
         else:
             params = {"cwd": str(WORK), "approvalPolicy": "untrusted", "approvalsReviewer": "user",
                       "sandbox": "danger-full-access", "developerInstructions": VOICE_RULES}
@@ -1032,12 +1120,25 @@ CODEX_EFFORTS = ["low", "medium", "high", "xhigh"]
 # ---------------------------------------------------------------------------
 
 def _accel(component, name):
+    if WINDOWS:
+        from martin.host import desktop
+        return desktop.shortcut(name)
     subprocess.run(["qdbus6", "org.kde.kglobalaccel", f"/component/{component}", "invokeShortcut", name],
                    capture_output=True, timeout=3)
 
 
-def _sh(*argv):
-    subprocess.run(list(argv), capture_output=True, timeout=3)
+def _volume(percent: int):
+    if WINDOWS:
+        from martin.host import desktop
+        return desktop.set_volume(percent)
+    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{percent}%"], capture_output=True, timeout=3)
+
+
+def _mute(on: bool):
+    if WINDOWS:
+        from martin.host import desktop
+        return desktop.set_mute(on)
+    subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", str(int(on))], capture_output=True, timeout=3)
 
 
 def local_intent(text: str):
@@ -1052,7 +1153,7 @@ def local_intent(text: str):
     m = re.fullmatch(r"(set )?(the )?volume( to)? (\d{1,3})( ?%| percent)?", t)
     if m:
         n = max(0, min(100, int(m.group(4))))
-        _sh("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{n}%")
+        _volume(n)
         return f"Volume {n} percent."
     rules = LOCAL_RULES
     for pat, act, reply in rules:
@@ -1067,11 +1168,11 @@ def local_intent(text: str):
 
 
 def _say_time():
-    return "It's " + datetime.now().strftime("%-I:%M %p").replace("AM", "a.m.").replace("PM", "p.m.")
+    return "It's " + host.clock("%-I:%M %p").replace("AM", "a.m.").replace("PM", "p.m.")
 
 
 def _say_date():
-    return "It's " + datetime.now().strftime("%A, %B %-d") + "."
+    return "It's " + host.clock("%A, %B %-d") + "."
 
 
 # (pattern, action, reply). A whole short utterance matching `pattern` runs `action` with no model.
@@ -1080,8 +1181,8 @@ LOCAL_RULES = [
          lambda: (_accel("kmix", "increase_volume"), _accel("kmix", "increase_volume")), "Louder."),
         (r"(turn (it|the volume|the sound) down|volume down|quieter|softer|lower the volume|decrease the volume)",
          lambda: (_accel("kmix", "decrease_volume"), _accel("kmix", "decrease_volume")), "Quieter."),
-        (r"(mute|mute (it|the sound|the volume|audio))", lambda: _sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"), "Muted."),
-        (r"(unmute|unmute (it|the sound|the volume|audio))", lambda: _sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"), "Sound's back."),
+        (r"(mute|mute (it|the sound|the volume|audio))", lambda: _mute(True), "Muted."),
+        (r"(unmute|unmute (it|the sound|the volume|audio))", lambda: _mute(False), "Sound's back."),
         (r"(pause|pause (it|the music|the song|the video|playback)|stop the (music|song))",
          lambda: _accel("mediacontrol", "pausemedia"), "Paused."),
         (r"(resume|play|resume (the )?(music|song|playback)|keep playing|unpause)",
@@ -1163,6 +1264,8 @@ def reachable(host: str, ttl: float = 20.0) -> bool:
 
 
 def fast_path(text: str):
+    if WINDOWS:                                     # the Omarchy runner is a Linux thing
+        return None
     try:
         out = subprocess.run(["busctl", "--user", "--json=short", "call", "org.omarchy.search", "/runner",
                               "org.kde.krunner1", "Match", "s", text],
@@ -1182,12 +1285,58 @@ def fast_path(text: str):
     return None
 
 
+# "Martifact", and what speech recognition makes of it.
+MARTIFACT = r"\bmart(?:i|y|ie|in)?[ -]?f[ae]ct"
+LIVE = {"cpu": r"cpu|processor", "memory": r"memory|ram", "disk": r"disk", "download": r"network|internet|download(?: speed)?",
+        "upload": r"network|internet|upload(?: speed)?"}
+
+
+def live_block(t: str) -> dict | None:
+    """The chart for "show me my CPU and memory live": only when that is the whole request."""
+    m = re.fullmatch(r"(?:please |can you |could you )?(?:show|chart|graph|plot|watch|monitor)(?: me)?(?: an?| the)?(?: live)?"
+                     r"(?: (?:chart|graph) of)? (.+?)(?: usage| use| activity| chart| graph)*(?: (live|in real ?time|on (?:the )?screen))?(?: please)?", t)
+    if not m or not (m[2] or re.search(r"\b(live|chart|graph|plot|watch|monitor)\b", t)):
+        return None
+    words = re.split(r" and | ", re.sub(r"\b(my|the|pc'?s?|computer'?s?|usage|speed)\b", "", m[1]))
+    words = [w for w in words if w]
+    names = [n for n, p in LIVE.items() if any(re.fullmatch(p, w) for w in words)]
+    known = all(any(re.fullmatch(p, w) for p in LIVE.values()) for w in words)
+    if not words or not known or len({feeds.SYSTEM[n][1] for n in names}) > 1:
+        return None
+    title = " and ".join(feeds.SYSTEM[n][0] if i == 0 else feeds.SYSTEM[n][0].lower() for i, n in enumerate(names))
+    return {"type": "chart", "kind": "line", "key": "pc", "title": title, "feed": {"system": names}}
+
+
+def called(heard: str, name: str) -> bool:
+    """Whether someone is calling MARTIN, rather than talking about a Martin: the name opens a sentence
+    ("Martin, what...", "I Martin" for "Hi Martin"), follows a greeting, or closes the sentence."""
+    heard = re.sub(r"\b(mr|mrs|ms|dr)\.", r"\1", heard.lower())
+    heard = re.sub(r"\b(hey|hi|hello|ok|okay), ", r"\1 ", heard)
+    for sentence in re.split(r"[.!?,;]+", heard):
+        words = re.findall(r"[a-z']+", sentence)
+        for i, w in enumerate(words):
+            if w == name and (i < 2 or i == len(words) - 1 or words[i - 1] in ("hey", "hi", "hello", "ok", "okay", "yo", "me", "up", "mr")):
+                return True
+        # "Hey Mark then": the small recogniser already heard the name, and this one spelled it by ear. Only right after a greeting.
+        rest = "".join(words[1:])
+        if 2 <= len(words) <= 3 and words[0] in ("hey", "hi", "hello", "ok", "okay") and rest[:3] == name[:3] and len(rest) >= len(name) and \
+                difflib.SequenceMatcher(None, rest, name).ratio() >= 0.65:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Ears
 # ---------------------------------------------------------------------------
 
 class Ears:
     """Mic stream -> wake detection (idle) or utterance capture (listening)."""
+    deaf = False
+
+    @staticmethod
+    def available() -> bool:
+        from martin.vad import MODEL
+        return (DATA / "models" / "vosk-model-small-en-us-0.15").is_dir() and MODEL.exists()
 
     def __init__(self, martin):
         from vosk import Model, KaldiRecognizer, SetLogLevel
@@ -1251,8 +1400,7 @@ class Ears:
     def _run(self):
         target = ["--target", "martin_ec_source"] if echo_cancel() else []
         print("ears: listening on", "echo-cancelled mic" if target else "raw mic", flush=True)
-        self.proc = subprocess.Popen(["pw-record", *target, "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16", "-"],
-                                     stdout=subprocess.PIPE, stderr=None)
+        self.proc = audio.record_stream(RATE, target)
         try:
             while self.running:
                 data = self.proc.stdout.read(CHUNK * 2)
@@ -1280,21 +1428,24 @@ class Ears:
             self._gain_warned = True
             notify("MARTIN can't hear you clearly",
                    "Your microphone input is far too loud (it records hiss even in silence). "
-                   "Lower it to about 15%: wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.15", "dialog-warning")
+                   + ("Lower it in Settings, System, Sound, Input." if WINDOWS else
+                      "Lower it to about 15%: wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.15"), "dialog-warning")
 
     def _verify_wake(self, window: bytes):
         ok, heard = True, ""
         if self.wake_verify:
             if self.m.asr.name == "parakeet":
                 heard = self.m.asr.transcribe(window)
-                words = re.findall(r"[a-z']+", heard.lower())
-                ok = self.word in words
+                ok = called(heard, self.word)
             else:
                 check = self.KaldiRecognizer(self.model, RATE)
                 check.AcceptWaveform(window)
                 heard = json.loads(check.FinalResult()).get("text", "")
                 ok = self.word in heard.split()
-        print(f"wake: {'accepted' if ok else 'rejected'} (heard {heard!r})", flush=True)
+        if ok or os.environ.get("MARTIN_TRACE_WAKE"):
+            print(f"wake: {'accepted' if ok else 'rejected'} (heard {heard!r})", flush=True)
+        else:                       # someone in the room, not talking to MARTIN: their words aren't kept
+            print(f"wake: rejected ({len(heard.split())} words)", flush=True)
         if not ok:
             return
         if self.m.state in ("thinking", "speaking"):
@@ -1302,6 +1453,14 @@ class Ears:
         elif self.m.state == "idle":
             # Keep the tail as pre-roll so "Hey Martin, what time is it" works in one breath.
             self.m.wake(preroll=window[-int(RATE * 0.8) * 2:])
+
+    def _talked_over(self, window: bytes):
+        """Somebody talks while he does: himself through the speakers, or you cutting in? The words tell."""
+        said = self.m.transcribe(window)
+        if self.m.state != "speaking" or not cuts_in(said, self.m.reply or ""):
+            return
+        print(f"ears: talked over ({len(said.split())} words)", flush=True)
+        self.m.cut_in(window)
 
     def _check_path(self, elapsed):
         """If the echo-cancelled mic delivered nothing for a whole capture, fall back to
@@ -1319,7 +1478,7 @@ class Ears:
               f"peak {self.peak:.3f}, "
               f"noise {self.noise:.4f}, gain x{self.gain:.1f}", flush=True)
 
-    def begin(self, preroll=b""):
+    def begin(self, preroll=b"", woken=False):
         # Everything the mic thread reads must exist before it sees capturing=True.
         self.caption_rec = self.KaldiRecognizer(self.model, RATE)
         self.vad.reset()
@@ -1328,6 +1487,8 @@ class Ears:
         self.spec = None
         self.segs, self.cut, self.tail_voiced0 = [], 0, 0.0
         self.buf = [preroll] if preroll else []
+        if woken:               # what was said since the wake word, while it was being checked
+            self.buf += list(self.ring)
         self.heard_speech = False
         self.voiced = 0.0
         self.peak = 0.0
@@ -1483,6 +1644,8 @@ class Ears:
             self.pending = -1
             window = b"".join(self.ring)
             self.ring.clear()
+            if len(window) < int(RATE * 0.8) * 2:    # the tail of the call that is being checked already
+                return
             # Verify off the mic thread: Parakeet hears "Martin" where Vosk's tiny model
             # hears "market"/"knocking" (tested on this laptop's mic), so it's the judge.
             threading.Thread(target=self._verify_wake, args=(window,), daemon=True).start()
@@ -1496,6 +1659,9 @@ class Ears:
         if self.word in heard.split():
             self.wake_rec.Reset()
             self.pending = int(0.35 * RATE / CHUNK)
+        elif self.m.state == "speaking" and self._busy_voice > 0.4 and self.m.cfg.get("interrupt", True) and time.monotonic() - self._last_busy_check > 1.5:
+            self._busy_voice, self._last_busy_check = 0.0, time.monotonic()
+            threading.Thread(target=self._talked_over, args=(b"".join(self.ring),), daemon=True).start()
         elif busy and time.monotonic() - self._last_busy_check > 1.2:
             # While MARTIN talks or works, the phrase recognizer rarely completes "hey
             # martin" (it stalls on "hey"). With echo cancellation MARTIN's own voice is
@@ -1517,6 +1683,32 @@ class Ears:
 # MARTIN
 # ---------------------------------------------------------------------------
 
+class NoEars:
+    """While the speech models aren't installed: typing works, and asking to listen says why it can't."""
+    deaf = True
+    running = capturing = followup_window = heard_speech = False
+    followup_secs, silence_for, voiced = 8.0, 0.0, 0.0
+    ring = ()
+
+    def __init__(self, martin):
+        self.m = martin
+        print("ears: the speech models aren't installed, so only typing works", flush=True)
+
+    def needed(self):
+        return False
+
+    def ensure(self):
+        pass
+
+    def abort(self):
+        pass
+
+    def begin(self, _preroll=b"", woken=False):
+        self.m.set_state("idle")
+        if not self.followup_window:                # you asked; after a reply it just goes back to sleep
+            self.m.notice("info", "I can't hear yet", "The speech models aren't installed.", ttl=5)
+
+
 class Martin:
     def __init__(self):
         self.cfg = load_config()
@@ -1533,8 +1725,11 @@ class Martin:
         self.after_speech = False
         self.greet_if_silent = False
         self.last_talk = 0.0       # wall time of the last real exchange
+        self.cut_at = ""           # his last words when you spoke over him
+        self.after_turn = None     # what to do once this turn is over (dictate.py)
         self.topic = ""            # what we were working on (from the brain's TOPIC tag)
         self._load_memory_state()
+        self.feeds = feeds.Feeds(self)
         self.artifact = None       # what's on stage next to the orb (see artifacts.py)
         self.drive = None          # an app window martin-ui is driving, staged right of the orb
         self.choice = -1           # option picked by voice, if any
@@ -1547,6 +1742,8 @@ class Martin:
         self.turn_chat = None        # "telegram" while a chat message is being answered (telegram_bridge.py)
         self.chat_clients = set()    # connected chat bridges (they said hello with role "chat")
         self.chat_confirms = {}      # gate questions waiting for an Allow / Deny tap in chat
+        from martin.browser import Browser
+        self.browser = Browser(self.confirm)     # the lasting window martin-web drives; starts with the first `open`
         self._presence_key = None    # the last status pushed to chat (attention.presence)
         self._speech_q = None        # the live speech queue while a reply streams
         self.anchors = {}          # where the widget orbs sit on screen (for the morph)
@@ -1563,7 +1760,7 @@ class Martin:
         P.render(p, self.cfg["voice"])        # keep CLAUDE.md/AGENTS.md in sync with the persona
         from martin.asr import ASR
         self.asr = ASR()
-        self.voice = Voice(self.cfg, self.set_level)
+        self.voice = load_voice(self.cfg, self.set_level)
         # Both brains share persona (CLAUDE.md = AGENTS.md), memory, skills and logs.
         self.brains = {n: cls(self.cfg, self.set_activity) for n, cls in BRAINS.items() if cls.available()}
         self.brain_name = self.cfg["brain"] if self.cfg["brain"] in self.brains else next(iter(self.brains))
@@ -1601,7 +1798,9 @@ class Martin:
         from martin.heartbeat import Heartbeat
         self.heartbeat = Heartbeat(self)
         threading.Thread(target=self._router_upkeep, daemon=True).start()
-        self.ears = Ears(self)
+        from martin.hush import Hush
+        self.hush = Hush(lambda: self.cfg.get("pause_music", True))
+        self.ears = Ears(self) if Ears.available() else NoEars(self)
 
     # ---- broadcasting (thread-safe) ----
     def snapshot(self):
@@ -1618,7 +1817,8 @@ class Martin:
                 # Orb entrance: morph out of the desktop widget only if it's actually
                 # visible; with an app in front of it, drop in from the top instead.
                 "entry": "morph" if (self.anchors.get("desktop") and self.desktop.widget_visible()) else "drop",
-                "artifact": self.artifact, "choice": self.choice, "drive": self.drive}
+                "artifact": self.artifact, "choice": self.choice, "drive": self.drive,
+                "stopped": guardrails.panicked(), "private": guardrails.private(), "mode": modes.current()}
 
     def push(self, payload=None):
         if not self.loop:
@@ -1638,6 +1838,8 @@ class Martin:
     def set_state(self, s, **kw):
         prev = self.state
         self.state = s
+        if hasattr(self, "hush"):
+            self.hush.state(s)
         for k, v in kw.items():
             setattr(self, k, v)
         if s in ("listening", "thinking", "speaking") and prev in ("idle", "offline") and not self._in_followup:
@@ -1751,8 +1953,8 @@ class Martin:
         f = Path(__file__).resolve().parent.parent / "identity/sounds" / self.CUES.get(name, "")
         if not self.cfg.get("sounds", True) or self.state == "listening" or not f.is_file():
             return
-        vol = str(float(self.cfg.get("sounds_volume", 0.6)))
-        subprocess.Popen(play_cmd("--volume", vol, str(f)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        vol = float(self.cfg.get("sounds_volume", 0.6))
+        audio.play_file(f, vol, speaker())
 
     def _feedback(self, text: str, kind: str | None = None):
         """"That was wrong" / "perfect" (or a thumb on the Island, with `kind`): save the
@@ -1774,7 +1976,7 @@ class Martin:
         """Keep the local models fresh, niced: recall's index (memory and logs every 10 min,
         your files in bounded passes), the router retrained daily or when the model changes."""
         from martin import router, recall
-        os.nice(10)
+        host.nice_thread()
         last_train = files_done = 0.0
         while True:
             try:
@@ -1928,6 +2130,9 @@ class Martin:
         text = re.sub(r"\s+", " ", str(text or "")).strip()
         if not text:
             return
+        if guardrails.private():
+            self.push({"type": "thought", "kind": kind, "text": text[:220]})
+            return
         entry = {"ts": datetime.now().isoformat(timespec="seconds"), "brain": self.brain_name,
                  "kind": kind, "text": text[:2000]}
         d = WORK / "logs" / "transcripts"
@@ -1947,12 +2152,12 @@ class Martin:
         if self.state in ("idle", "speaking"):
             self.voice.stop()
             if chime and self.cfg["chime"]:
-                subprocess.Popen(play_cmd(str(self.chime)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                audio.play_file(self.chime, target=speaker())
             # Woken by name: if nothing follows the name, greet (see Ears).
             self.greet_if_silent = bool(preroll) and self.cfg["greet"]
             self.ears.followup_window = False
             self.set_state("listening", heard="", partial="", reply="", activity="")
-            self.ears.begin(preroll)
+            self.ears.begin(preroll, woken=bool(preroll))
 
     def followup(self, secs: float = 8.0):
         """Listen again right away, keeping a little audio from just before so a
@@ -1993,6 +2198,10 @@ class Martin:
         if self.state not in ("idle", "speaking"):
             return
         self.voice.stop()
+        if isinstance(self.ears, NoEars):       # "go ahead" would be a lie
+            self.ears.followup_window = False
+            self.ears.begin()
+            return
         if not self.cfg["greet"]:
             self.wake(chime=True)
             return
@@ -2043,9 +2252,24 @@ class Martin:
         self.state = "idle"
         self.wake()
 
+    def cut_in(self, window: bytes):
+        """You spoke over him: he stops at once, and what you have said so far counts."""
+        n = max(0, self._last_chars)
+        self.cut_at = (self.reply or "")[:n].strip()[-200:]
+        self.voice.stop()
+        self.state = "idle"
+        self.greet_if_silent = False
+        self.ears.followup_window = True
+        self.ears.followup_secs = 6
+        self.set_state("listening", heard="", partial="", activity="")
+        self.ears.begin(window)
+
     def utterance_done(self, audio, spec=None, segs=None, tail=None):
         self.after_speech = False
         self.ears.ensure()
+        if audio is None and dictate.on():
+            dictate.heard(self, None, "")
+            return
         if audio is None and self.confirm_pending:
             self._answer_confirm("")            # silence is a no
             return
@@ -2079,6 +2303,15 @@ class Martin:
             text = self.transcribe(audio)
         text = text or self.partial
         print(f"asr: transcript ready {time.monotonic() - t0:.2f}s after end of speech", flush=True)
+        if dictate.on():
+            dictate.heard(self, audio, text)
+            return
+        if voiceid.learning():
+            voiceid.step(self, audio, text)
+            return
+        voice, person = voiceid.who(audio)
+        if self.confirm_pending and voice in ("other", "known"):
+            text = ""                           # only the user says yes; a voice that isn't theirs is a no
         if self.confirm_pending:
             self._answer_confirm(text)
             return
@@ -2114,7 +2347,27 @@ class Martin:
             self.speak(line)
             self.set_state("idle")
             return
+        if voice in ("other", "known"):
+            with self.busy:
+                self.set_state("thinking", heard=text, partial="", reply="", activity="")
+                line = voiceid.answer(self, text, person)
+                log({"event": "guest", "who": person["name"] if person else "", "words": len(text.split())})
+                self.set_state("speaking", reply=line, activity="")
+                self.speak(line)
+            if self.state == "speaking":
+                self.followup(6)
+            return
+        if self.cfg.get("tone", True) and not guardrails.private():
+            try:
+                tone.hear(audio, text)
+            except Exception as e:
+                print("tone:", repr(e), flush=True)
         self.handle_text(text, speak=True, source="voice")
+        after, self.after_turn = self.after_turn, None
+        if after:
+            self.ears.abort()
+            self.set_state("idle", partial="")
+            after()
 
     def transcribe(self, audio: bytes) -> str:
         try:
@@ -2131,11 +2384,17 @@ class Martin:
         finally:
             self.turn_chat = None
 
-    def handle_text(self, text: str, speak=True, notify_reply=False, shown=None, source="unknown", remote=False,
+    def handle_text(self, text: str, speak=True, notify_reply=False, seen=False, shown=None, source="unknown", remote=False,
                     untrusted=None, chat=None):
         """shown: what captions, logs and memory say instead of `text` (a clipboard action's
         prompt carries what you copied; that stays out of the logs)."""
         self.turn_spoken = speak
+        if guardrails.panicked():                           # not a word until the user starts him again
+            self.notice("info", "Everything is stopped", "", sub="Start me again in mission control, under Limits", ttl=8)
+            if chat:
+                self.push({"type": "chat_reply", "text": "I'm stopped. Start me again on the PC, in mission control.", "chat": chat})
+            self.set_state("idle", heard=shown or text, reply="Everything is stopped. Start me again in mission control, under Limits.")
+            return
         if self.ears.capturing and self.state == "listening":
             self.ears.abort()                  # a typed/CLI request supersedes an open ear
         if self.locked() and not (chat and self.cfg.get("chat_when_locked", True)):
@@ -2146,10 +2405,12 @@ class Martin:
             return
         if not shown:
             self._feedback(text)
+            if not guardrails.private() and source in ("voice", "typed", "unknown") and not remote:
+                habits.heard(text)
         with self.busy, self._chat_turn(chat):
             from martin import checkpoints
             checkpoints.set_turn(f"{datetime.now():%Y%m%d-%H%M%S}-{self.exchange}")   # undo groups by turn
-            self.set_state("thinking", heard=shown or text, partial="", activity="")
+            self.set_state("thinking", heard=shown or text, partial="", reply="", activity="")
             t0 = time.monotonic()
             self.timed_out = False
             self._pending_choice = None
@@ -2157,7 +2418,7 @@ class Martin:
             if self._pending_choice:
                 text = self._pending_choice
             local = None if (switched or shown) else (
-                self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text)
+                abilities.intent(self, text) or self.undo_intent(text) or self.jobs_intent(text) or self.attention.intent(text) or local_intent(text)
                 or self.desktop_command_intent(text, source)
                 or (decided_intent(text) if self.cfg.get("decision", True) else None)
                 or self.command_intent(text, source))
@@ -2213,7 +2474,7 @@ class Martin:
                 self.reply = streamed
             else:
                 self.set_state("speaking" if speak else "idle", reply=reply, activity="")
-            if not chat and (notify_reply or (self.cfg["notify"] and not speak)):
+            if not chat and not seen and (notify_reply or (self.cfg["notify"] and not speak)):
                 # Long answers are on screen; the notification just points there.
                 short = reply if len(reply) < 180 else (sentences(reply)[0][:160] + " (details on screen)")
                 notify(self.name, short)
@@ -2351,7 +2612,7 @@ class Martin:
         log({"event": "confirm-asked", "what": desc})
         if self.turn_chat and self.chat_clients:
             ok = self._confirm_by_chat(desc)
-        elif not self.turn_spoken:
+        elif not self.turn_spoken or self.ears.deaf:
             ok = self._confirm_by_notification(desc)
         else:
             ok = self._confirm_by_voice(desc)
@@ -2451,6 +2712,9 @@ class Martin:
                              untrusted=cmd.get("untrusted"))
 
     def _confirm_by_notification(self, desc):
+        if WINDOWS:
+            from martin.host import desktop
+            return desktop.ask(self.name, f"{self.name} wants to {desc}.\n\nAllow it?")
         try:
             out = subprocess.run(["notify-send", "-a", self.name, "-i", "dialog-warning", "-u", "critical",
                                   "--action=allow=Allow", "--action=deny=Deny", "-t", "60000",
@@ -2461,6 +2725,7 @@ class Martin:
             return False
 
     def _confirm_by_voice(self, desc):
+        before = self.state
         short = desc.split(" (")[0]                 # never read the raw command aloud
         warn = ""
         if short.startswith("Careful:"):
@@ -2471,7 +2736,7 @@ class Martin:
         else:
             question = f"{warn}Before I {short}, should I go ahead?"
         ev = threading.Event()
-        self.confirm_pending = {"event": ev, "ok": False, "desc": desc}
+        self.confirm_pending = {"event": ev, "ok": False, "desc": desc, "id": uuid.uuid4().hex[:8], "at": time.time()}
         self.reply = question
         q = self._speech_q
         if q is not None:
@@ -2490,7 +2755,10 @@ class Martin:
         self.confirm_pending = None
         if self.ears.capturing:
             self.ears.abort()
-        self.set_state("thinking", activity="Continuing" if ok else "Cancelled that step")
+        if before == "idle":                         # asked for by something outside a turn: nobody would end the "thinking"
+            self.set_state("idle")
+        else:
+            self.set_state("thinking", activity="Continuing" if ok else "Cancelled that step")
         return ok
 
     def _answer_confirm(self, text: str):
@@ -2540,27 +2808,36 @@ class Martin:
         a = self.artifact
         return bool(a and self.choice == -1 and any(b.get("type") == "options" for b in a.get("blocks", [])))
 
+    def show_page(self, name: str):
+        """Open one of the abilities' pages in mission control."""
+        self.push({"type": "open_page", "page": name})
+
     def show_artifact(self, art):
         if not art:
             return
         if self.drive:
             self.end_drive()
-        same = bool(self.artifact and self.artifact.get("id") == art.get("id"))
-        self.artifact = art
+        with self.feeds.lock:                    # a reading may be on its way
+            same = bool(self.artifact and self.artifact.get("id") == art.get("id"))
+            self.artifact = self.feeds.adopt(art)
         self.promote("artifact")
         if not same:
             self.choice = -1                     # a live artifact being filled keeps its choice
-        self.push({"type": "artifact", "artifact": art, "choice": self.choice})
+        self.push({"type": "artifact", "artifact": self.artifact, "choice": self.choice})
         if not same:
             log({"event": "artifact", "id": art["id"], "title": art["title"]})
 
     def close_artifact(self):
-        self.artifact, self.choice = None, -1
+        with self.feeds.lock:
+            self.feeds.adopt(None)
+            self.artifact, self.choice = None, -1
         self.push({"type": "artifact", "artifact": None, "choice": -1})
 
     def pin_artifact(self):
         if not self.artifact:
             return "There's nothing on screen to pin."
+        if WINDOWS:                     # Smooth has no place on the desktop for it
+            return "I can't pin results to this desktop yet. It's saved, so just ask me to open it again."
         aid = self.artifact["id"]
         # The overlay snapshots the panel as the icon, then answers "pinned".
         self.push({"type": "pin", "id": aid})
@@ -2586,6 +2863,9 @@ class Martin:
         items = A.options_of(self.artifact or {})
         if not items or not (0 <= index < len(items)):
             return None
+        if self.artifact.get("id") == A.SHELF:
+            self.show_artifact(A.load(items[index]["open"]))
+            return items[index]
         self.choice = index
         self.push({"type": "choice", "choice": index})
         return items[index]
@@ -2593,13 +2873,23 @@ class Martin:
     def stage_intent(self, text: str):
         """Voice control of what's on screen: pick an option, pin, close, scroll."""
         t = re.sub(r"[^\w\s']", " ", text.lower()).strip()
+        if re.search(rf"^(?:please |can you |could you )?(?:show|open|list|bring up)\b.*\b(?:my|all|recent|old|the)\b.*{MARTIFACT}s$", t):
+            from martin import artifacts as A
+            shelf = A.shelf()
+            self.show_artifact(shelf)
+            return "Here they are. Which one?" if shelf else "There are none yet."
+        live = live_block(t)
+        if live:
+            from martin import artifacts as A
+            self.show_artifact(A.prepare({"title": live["title"], "subtitle": "This PC, every second", "blocks": [live]}))
+            return "Here it is, live."
         if not self.artifact:
-            if re.search(r"\b(show|open|bring back|reopen)\b.*\b(last|previous)\b.*\b(artifact|result|answer|page)\b", t):
+            if re.search(rf"\b(show|open|bring back|reopen)\b.*\b(last|previous)\b.*(\b(artifact|result|answer|page)\b|{MARTIFACT})", t):
                 from martin import artifacts as A
                 self.show_artifact(A.latest())
                 return "Here it is."
             return None
-        if re.search(r"\b(close|dismiss|hide|clear)\b.*\b(it|that|this|panel|artifact|screen|results?)\b|^(close|dismiss)$", t):
+        if re.search(rf"\b(close|dismiss|hide|clear)\b.*(\b(it|that|this|panel|artifact|screen|results?)\b|{MARTIFACT})|^(close|dismiss)$", t):
             self.close_artifact()
             return "Closed."
         if re.search(r"\bpin\b", t):
@@ -2628,6 +2918,8 @@ class Martin:
                     idx = best
             if idx is not None and 0 <= idx < len(items):
                 it = self.choose(idx)
+                if it.get("open"):                   # from the shelf: it is on screen now
+                    return "Here it is."
                 # Let the brain act on the choice (with full context of the artifact).
                 self._pending_choice = (f'I choose option {idx + 1}: "{it.get("title")}" '
                                         f'(from "{self.artifact["title"]}"). Go ahead with that.')
@@ -2889,7 +3181,10 @@ class Martin:
         r"(open|close|launch|start|stop|play|pause|resume|skip|show|find|search|look ?up|google|check|"
         r"set|turn|switch|change|install|update|download|delete|remove|move|copy|rename|send|email|"
         r"write|create|make|build|fix|run|remind|remember|save|note|schedule|book|read|summari[sz]e|"
-        r"translate|go to|navigate|take a|screenshot|mute|unmute|lock|increase|decrease|raise|lower)\b"
+        r"translate|go to|navigate|take a|screenshot|mute|unmute|lock|increase|decrease|raise|lower|"
+        r"use|press|click|type|scroll|order|compare)\b"
+        r"|\b(in|on|with) your (own )?(browser|shell|terminal)\b|\b(playing|running|open) (right )?now\b"
+        r"|\bhow (much|many|full|hot|fast|long|big)\b.*\b(disk|drive|memory|ram|cpu|pc|computer|laptop|storage|uptime)\b"
         r"|\b(weather|forecast|news|headlines|price|prices|stock|exchange rate|score|latest|today'?s|"
         r"on my screen|this page|my (email|inbox|calendar|files?|downloads)|spotify)\b", re.I)
 
@@ -2968,7 +3263,7 @@ class Martin:
             others = [n for n in self.brains if n != self.brain_name and reachable(BRAIN_HOSTS.get(n, ""))]
             if not others:
                 print(f"brain {self.brain_name}: network unreachable, answering offline", flush=True)
-                return OFFLINE_REPLY
+                return local.stand_in(text) or OFFLINE_REPLY
             self.switch_brain(others[0], announce=False, persist=False)
         started = time.monotonic()
         threading.Thread(target=self._watchdog, args=(self.brain, started), daemon=True).start()
@@ -2985,10 +3280,13 @@ class Martin:
                 if not reachable(BRAIN_HOSTS.get(self.brain_name, "")):
                     others = [n for n in self.brains if n != self.brain_name and reachable(BRAIN_HOSTS.get(n, ""))]
                     if not others:
-                        return OFFLINE_REPLY
+                        return local.stand_in(text) or OFFLINE_REPLY
             others = [n for n in self.brains if n != self.brain_name]
             if not others:
-                return f"My brain isn't answering right now. {str(e)[:120]}"
+                self.brain.reset()                   # the next try starts anew, with whatever was fixed
+                if SIGNED_OUT.search(str(e)):
+                    return SIGNED_OUT_REPLY
+                return local.stand_in(text) or f"My brain isn't answering right now. {str(e)[:120]}"
             failed = self.brain.label
             self.brain.reset()
             self.switch_brain(others[0], announce=False, persist=False)
@@ -2998,6 +3296,8 @@ class Martin:
                 reply = self.brain.ask(self.with_context(text))
                 return f"{failed} isn't available, so I've switched to {self.brain.label}. " + reply
             except BrainError as e2:
+                if said := local.stand_in(text):
+                    return said
                 return f"Neither brain is answering right now. {str(e2)[:120]}"
 
     # ---- continuity ----
@@ -3020,6 +3320,12 @@ class Martin:
     def live_facts() -> str:
         now = datetime.now()
         facts = [now.strftime("%A %d %B %Y, %H:%M")]
+        if WINDOWS:
+            from martin.host import desktop
+            bat, net = desktop.battery(), desktop.network()
+            if bat:
+                facts.append(f"battery {bat['pct']}% ({bat['status'].lower()})")
+            return "[Now: " + "; ".join([*facts, f"online through {net}" if net else "offline"]) + "]"
         try:
             bat = next(Path("/sys/class/power_supply").glob("BAT*"))
             cap = (bat / "capacity").read_text().strip()
@@ -3053,7 +3359,8 @@ class Martin:
     def situation(self) -> str:
         """live_facts plus the window you're in (screen.py)."""
         from martin import briefing as B
-        extra = [x for x in ((self.focus.describe() if self.focus else ""), B.context_line(B.load())) if x]
+        window = self.focus.describe() if self.focus and not guardrails.private() else ""
+        extra = [x for x in (window, workspace.context(), B.context_line(B.load())) if x]
         facts = self.live_facts()
         return facts[:-1] + "; " + "; ".join(extra) + "]" if extra else facts
 
@@ -3061,11 +3368,14 @@ class Martin:
         facts = self.situation()
         if self.last_talk:
             facts = facts[:-1] + f"; last exchange {self.ago(time.time() - self.last_talk)}]"
-        carry = self._missed_for("brain", fresh=self.brain.fresh)
+        carry = self._missed_for("brain", fresh=self.brain.fresh) + tone.context()
+        if self.cut_at:
+            carry += f"(The user cut in while you were talking; the last they heard was: \u201c\u2026{self.cut_at}\u201d. Don't start over unless asked.)\n"
+            self.cut_at = ""
         if self.carry and self.brain.fresh:
             carry = f"(Summary of our conversation before it was compacted: {self.carry})\n"
             self.carry = ""
-        return facts + "\n" + self.jobs.context(text) + self._recalled(text) + carry + self._with_history(text)
+        return facts + "\n" + selection.context(self, text) + self.jobs.context(text) + self._recalled(text) + carry + self._with_history(text)
 
     def _recalled(self, text: str) -> str:
         """Older conversations and notes relevant to this request (recall.memories_for,
@@ -3084,6 +3394,10 @@ class Martin:
             print("recall:", repr(e), flush=True)
             block = ""
         block = block + "\n" if block else ""
+        try:
+            block += notes.facts_for(text)
+        except OSError as e:
+            print("notes:", repr(e), flush=True)
         self._recall_cache = (text, block,stamp)
         return block
 
@@ -3137,6 +3451,8 @@ class Martin:
 
     def write_journal(self, started: float):
         """Summarize the conversation that just went quiet into today's journal."""
+        if guardrails.private() or guardrails.panicked():
+            return
         try:
             summary = self.brain.ask(self._missed_for("brain") +
                                      "This conversation has gone quiet. In at most 3 short lines of English, "
@@ -3182,7 +3498,7 @@ class Martin:
     def due_reminders(self):
         items, now = self._reminders(), time.time()
         due = [r for r in items if r["at"] <= now]
-        if not due or self.locked():            # behind the lock screen they wait for you
+        if not due or self.locked() and not self.ambient.curtain():    # behind the lock screen they wait for you
             return
         self.REMINDERS.write_text(json.dumps([r for r in items if r["at"] > now], indent=1))
         self.push()
@@ -3232,6 +3548,7 @@ class Martin:
                     chat = cmd.get("chat") if (cmd.get("remote") and ws in self.chat_clients) else None
                     threading.Thread(target=self.handle_text, args=(cmd["text"],),
                                      kwargs={"speak": cmd.get("speak", True), "notify_reply": cmd.get("notify", False),
+                                             "seen": bool(cmd.get("seen")),      # a chat window shows the answer itself
                                              "source": chat or ("phone" if cmd.get("remote") else "typed"),
                                              "remote": bool(cmd.get("remote")), "chat": chat,
                                              "untrusted": cmd.get("untrusted") if chat else None},
@@ -3294,6 +3611,9 @@ class Martin:
                     self.push()
                 elif c == "voice" and cmd.get("id"):
                     threading.Thread(target=self.change_voice, args=(cmd["id"], bool(cmd.get("preview"))), daemon=True).start()
+                elif c == "browser" and isinstance(cmd.get("args"), list) and cmd["args"]:
+                    ok, text = await asyncio.to_thread(self.browser.call, [str(a) for a in cmd["args"]])
+                    await ws.send(json.dumps({"type": "browser_result", "ok": ok, "text": text}))
                 elif c == "confirm" and cmd.get("desc"):
                     ok = await asyncio.to_thread(self.confirm, cmd["desc"])
                     await ws.send(json.dumps({"type": "confirm_result", "id": cmd.get("id"), "ok": ok}))
@@ -3310,7 +3630,8 @@ class Martin:
                     self.drive = None
                     self.push()
                 elif c == "confirm_answer":             # UI buttons / tests
-                    if self.confirm_pending:
+                    # A press names the question it was drawn for, so a late one never answers the next.
+                    if self.confirm_pending and cmd.get("id") in (None, self.confirm_pending["id"]):
                         self.confirm_pending["ok"] = bool(cmd.get("ok"))
                         self.confirm_pending["event"].set()
                 elif c == "artifact":
@@ -3352,10 +3673,27 @@ class Martin:
                         result = await asyncio.to_thread(self.jobs.request, dict(action=parts[0], ref=parts[1], item=parts[2]))
                         await ws.send(json.dumps(result))
                 elif c in ("open", "launch", "remind", "job"):
-                    await asyncio.to_thread(self.handle_request, cmd)
+                    error = ""
+                    try:
+                        await asyncio.to_thread(self.handle_request, cmd)
+                    except OSError as e:                     # no such program, file or link
+                        error = str(e) or repr(e)
+                        print(f"{c}: {error}", flush=True)
+                    if cmd.get("answer"):
+                        await ws.send(json.dumps({"type": "done", "error": error}))
                 elif c == "feedback" and cmd.get("kind") in ("positive", "negative"):
                     thumb = "(thumbs up on the Island)" if cmd["kind"] == "positive" else "(thumbs down on the Island)"
                     await asyncio.to_thread(self._feedback, thumb, cmd["kind"])
+                elif c == "ability":                    # a feature of its own (abilities.py)
+                    await ws.send(json.dumps(await asyncio.to_thread(abilities.call, self, cmd)))
+                elif c == "page":                       # a button on one of their pages in mission control
+                    await ws.send(json.dumps(await asyncio.to_thread(abilities.press, self, cmd)))
+                elif c == "mission":                    # everything mission control draws, for whoever asked
+                    from martin import mission
+                    await ws.send(json.dumps(await asyncio.to_thread(mission.request, self)))
+                elif c == "memory":
+                    from martin import mission
+                    await ws.send(json.dumps(await asyncio.to_thread(mission.memory, cmd)))
                 elif c == "jobs":
                     await ws.send(json.dumps({"type": "jobs", "jobs": self.jobs.list(), "text": self.jobs.describe()}))
                 elif c == "watch":
@@ -3443,11 +3781,9 @@ class Martin:
         env = dict(os.environ)
         env.pop("GTK_IM_MODULE", None); env.pop("QT_IM_MODULE", None)
         if c == "open" and req.get("target"):
-            subprocess.Popen(["xdg-open", req["target"]], env=env, start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            host.open_target(req["target"], env)
         elif c == "launch" and req.get("argv"):
-            subprocess.Popen(list(req["argv"]), env=env, start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            host.launch([str(a) for a in req["argv"]], env)
         elif c == "artifact":
             from martin import artifacts as A
             self.show_artifact(A.load(req["id"]) if req.get("id") else A.prepare(req["data"]))
@@ -3523,9 +3859,11 @@ class Martin:
         asyncio.create_task(self.housekeeping())
         self.ambient.start()
         self.clip.start()
+        if host.WINDOWS:
+            windowing.start(self)
         self.heartbeat.start()
         asyncio.create_task(self.watch_requests())
-        async with websockets.serve(self.handler, "127.0.0.1", PORT):
+        async with websockets.serve(self.handler, "127.0.0.1", PORT, **host.WS_GUARD):
             await asyncio.Future()
 
 
@@ -3541,6 +3879,9 @@ def save_setting(key, value):
 
 
 def run():
+    from martin.host.supervise import env
+    for k in set(os.environ) - set(env()):          # a Claude session's own settings, when it was started from one
+        del os.environ[k]
     m = Martin()
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     asyncio.run(m.main())

@@ -1,8 +1,8 @@
 """Triple-clap detector.
 
 A clap is a sharp, broadband transient: energy jumps within a few milliseconds,
-carries a lot of high-frequency content (unlike vowels) and dies away within
-~120 ms. Three of them at a steady, human rhythm (0.12-0.7 s apart, all within
+carries a lot of high-frequency content (unlike vowels) and dies away quickly:
+within ~120 ms close by, ~350 ms from across a room with echo. Three of them at a steady, human rhythm (0.12-0.7 s apart, all within
 ~1.8 s) wakes MARTIN. Speech, typing and music fail at least one of these tests.
 """
 
@@ -13,7 +13,7 @@ SUB = 128                      # 8 ms analysis blocks
 
 
 class ClapDetector:
-    def __init__(self, count=3, onset_abs=0.02, onset_ratio=7.0, hf_min=0.45, decay_ratio=0.18, decay_max=0.14):
+    def __init__(self, count=3, onset_abs=0.012, onset_ratio=6.0, hf_min=0.40, decay_ratio=0.3, decay_max=0.35):
         self.count = count
         # Tunable by `martin calibrate` (saved in ~/.config/martin/calibration.json).
         self.onset_abs = onset_abs      # minimum clap energy (after MARTIN's input gain)

@@ -4,13 +4,14 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from platform_help import home_env
 from martin import staging_shelf as S
 
 class Shelf(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.file=self.root/'A file #1.txt';self.file.write_text('original')
-        self.env=patch.dict(os.environ,{'HOME':str(self.root)});self.env.start();self.addCleanup(self.env.stop)
+        self.env=patch.dict(os.environ,home_env(self.root));self.env.start();self.addCleanup(self.env.stop)
     def request(self,action,**kw):
         state=S.handle({});return S.handle(dict(action=action,version=state['version'],**kw))
     def test_stage_deduplicate_persist_remove_without_touching_original(self):
@@ -31,6 +32,7 @@ class Shelf(unittest.TestCase):
     def test_version_guard_and_special_files(self):
         r=self.request('create',name='Project')
         with self.assertRaises(ValueError):S.handle(dict(action='rail',version='missing',enabled=False))
+        if not hasattr(os,'mkfifo'):return
         pipe=self.root/'fifo';os.mkfifo(pipe)
         with self.assertRaises(ValueError):self.request('stage',urls=[pipe.as_uri()])
     def test_move_reference_preserves_source_and_collection_is_unique(self):

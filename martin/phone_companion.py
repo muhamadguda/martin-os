@@ -1,6 +1,6 @@
 """Local companion controls; reuses existing HTTPS pairing and token store."""
 import base64
-import fcntl
+from martin.host import fcntl
 import json
 import os
 from pathlib import Path

@@ -12,7 +12,7 @@ State: ~/.cache/martin/taint.json {"<turn>": {"ts": ..., "sources": [...]}}, las
 
 from __future__ import annotations
 
-import fcntl
+from martin.host import fcntl
 import json
 import os
 import time

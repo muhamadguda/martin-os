@@ -14,6 +14,9 @@ import time
 import subprocess
 import unicodedata
 
+from martin import host
+from martin.host import WINDOWS
+
 DEFAULT = Path('/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc')
 USER = Path.home() / '.config/omarchy/extensions/omarchy-menu.jsonc'
 
@@ -34,6 +37,17 @@ def parse(path):
 
 def applications():
     """Installed desktop entries, including user overrides; never parse Exec as a shell."""
+    if WINDOWS:
+        from martin.host import desktop
+        try:
+            found = desktop.start_menu()
+        except Exception as e:
+            print('start menu:', repr(e), flush=True)
+            return []
+        return [{'id': 'app:'+target, 'type':'app', 'title':title, 'sub':'Apps', 'description':'',
+                 'names':[normalize(n) for n in (title, 'open '+title, 'launch '+title, 'start '+title)],
+                 'confirmation':False, 'when':'', 'action':target}
+                for title, target in found if not re.match(r'(?i)uninstall|remove ', title)]
     directories = [Path(os.environ.get('XDG_DATA_HOME', str(Path.home()/'.local/share')))/'applications']
     directories += [Path(p)/'applications' for p in os.environ.get('XDG_DATA_DIRS', '/usr/local/share:/usr/share').split(':')]
     seen = set()
@@ -170,7 +184,7 @@ def match(text, rows=None, classify=True):
 def available(row):
     if not row.get('when'): return True
     try:
-        return subprocess.run(['bash', '-lc', row['when']], stdin=subprocess.DEVNULL,
+        return subprocess.run(host.shell(row['when'], login=True), stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
 
@@ -180,7 +194,10 @@ def run(row):
         from martin.command_params import execute
         return execute(row["id"],row.get("values",{}))["ok"]
     if not available(row): return False
-    subprocess.Popen(['bash', '-lc', row['action']], stdin=subprocess.DEVNULL,
+    if WINDOWS and row.get('type') == 'app':
+        os.startfile(row['action'])
+        return True
+    subprocess.Popen(host.shell(row['action'], login=True), stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return True
 
@@ -197,8 +214,14 @@ def run_report(identifier, rows=None):
         return dict(ok=False, state='unavailable', title=title, text=title + ' is unavailable in this session.')
     if os.environ.get('MARTIN_OS_TEST') == '1' and not identifier.startswith('qa.'):
         return dict(ok=False, state='failed', title=title, text='Action execution is disabled in this test session.')
+    if WINDOWS and row.get('type') == 'app':
+        try:
+            os.startfile(row['action'])
+        except OSError:
+            return dict(ok=False, state='failed', title=title, text='Could not start ' + title + '.')
+        return dict(ok=True, state='started', title=title, text='Started ' + title + '.')
     try:
-        process = subprocess.Popen(['bash', '-lc', row['action']], stdin=subprocess.DEVNULL,
+        process = subprocess.Popen(host.shell(row['action'], login=True), stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             code = process.wait(timeout=.4)

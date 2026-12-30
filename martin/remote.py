@@ -20,7 +20,7 @@ No request bodies, credentials, or daemon payloads are logged.
 import argparse
 import asyncio
 import contextlib
-import fcntl
+from martin.host import WINDOWS, fcntl, file_path, private
 import hashlib
 import http.cookies
 import ipaddress
@@ -30,14 +30,17 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 import websockets
+
+from martin import codec
 
 DAEMON = "ws://127.0.0.1:47800"
 WEB = Path(__file__).resolve().parent.parent / "web/remote"
@@ -76,6 +79,7 @@ class Store:
                 tmp = self.home / (".remote-" + secrets.token_hex(8))
                 try:
                     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+                        private(out.fileno())
                         json.dump(data, out)
                         out.flush()
                         os.fsync(out.fileno())
@@ -137,11 +141,15 @@ def command(payload):
         text = payload.get("text")
         if isinstance(text, str) and 0 < len(text.strip()) <= 8000:
             return {"cmd": "ask", "text": text.strip(), "speak": False, "notify": False, "remote": True}
+    if cmd == "handoff" and payload.get("action") in ("list", "give", "taken"):
+        text = payload.get("text", "")
+        if isinstance(text, str) and len(text) <= 4000:
+            return {"cmd": "ability", "name": "phone", "action": payload["action"], "text": text}
     raise ValueError("Command not allowed or invalid text.")
 
 
 def image_path(src):
-    raw = unquote(src[7:]) if src.startswith("file://") else src
+    raw = file_path(src[7:]) if src.startswith("file://") else src
     path = Path(raw).expanduser().resolve()
     root = ARTIFACTS.resolve()
     if not path.is_relative_to(root) or path.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"):
@@ -160,6 +168,16 @@ def public_artifact(art):
             out["blocks"].append({"type": kind, "text": block.get("text", "")})
         elif kind == "table":
             out["blocks"].append({"type": kind, "columns": block.get("columns", []), "rows": block.get("rows", [])})
+        elif kind == "chart":                          # the phone page draws no charts: the same as a table, latest last
+            series, labels = block.get("series") or [], (block.get("labels") or [])[-12:]
+            from martin.feeds import with_unit
+            cells = [[with_unit(v, block.get("unit")) for v in (s.get("values") or [])[-12:]] for s in series]
+            out["blocks"].append({"type": "table", "columns": [block.get("title") or ""] + [s.get("name") or "" for s in series],
+                                  "rows": [[label] + [c[i] if i < len(c) else "" for c in cells] for i, label in enumerate(labels)]})
+        elif kind in ("stats", "keyvalue", "progress"):
+            rows = [x if isinstance(x, dict) else {"label": x[0], "value": x[1]} for x in block.get("items") or []]
+            out["blocks"].append({"type": "table", "columns": [block.get("title") or "", ""],
+                                  "rows": [[x.get("label", ""), str(x.get("text") or x.get("value", ""))] for x in rows]})
         elif kind == "sources":
             out["blocks"].append({"type": kind, "items": [{"title": x.get("title", ""), "url": x.get("url", "")}
                                                           for x in block.get("items", [])]})
@@ -176,7 +194,7 @@ def public_artifact(art):
 def public_event(payload):
     kind = payload.get("type")
     fields = {"state": ("state", "level", "heard", "partial", "reply", "activity", "name"),
-              "reply": ("reply",), "notice": ("kind", "title", "body", "sub"), "artifact": ()}
+              "reply": ("reply",), "notice": ("kind", "title", "body", "sub"), "artifact": (), "handoff": ()}
     if kind == "state" and (not payload.get("remoteSafe") or payload.get("remoteLocked")):
         return {"type": "state", "state": payload.get("state", "idle"),
                 "name": payload.get("name", "MARTIN"), "heard": "", "reply": "", "artifact": None}
@@ -193,8 +211,16 @@ async def daemon_command(payload):
         return {"ok": True, "capture": "phone"}
     async with websockets.connect(DAEMON, open_timeout=3, close_timeout=1, max_size=2**22) as ws:
         initial = json.loads(await asyncio.wait_for(ws.recv(), 3))
-        if payload["cmd"] == "ask" and (not initial.get("remoteSafe") or initial.get("remoteLocked")):
+        if payload["cmd"] in ("ask", "ability") and (not initial.get("remoteSafe") or initial.get("remoteLocked")):
             raise ValueError("Daemon safety guard missing or laptop locked")
+        if payload["cmd"] == "ability":            # built by command(), never as the phone sent it
+            await ws.send(json.dumps(payload))
+            until = time.monotonic() + 5
+            while (left := until - time.monotonic()) > 0:
+                got = json.loads(await asyncio.wait_for(ws.recv(), left))
+                if got.get("type") == "ability_result":
+                    return {k: got[k] for k in ("items", "tasks") if k in got}
+            raise TimeoutError
         await ws.send(json.dumps(command(payload)))
         if payload["cmd"] == "status":
             return public_event(json.loads(await asyncio.wait_for(ws.recv(), 3)))
@@ -292,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/status":
                 self.respond(200, asyncio.run(daemon_command({"cmd": "status"})))
             elif path == "/api/capabilities":
-                self.respond(200, {"audio": self.server.asr is not None and shutil.which("ffmpeg") is not None})
+                self.respond(200, {"audio": self.server.asr is not None and codec.ready()})
             elif path == "/api/events":
                 self.events()
             elif path == "/api/image":
@@ -355,17 +381,16 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503, {"error": "Laptop daemon is unavailable."})
 
     def audio(self, body):
-        if self.server.asr is None or not shutil.which("ffmpeg"):
+        if self.server.asr is None or not codec.ready():
             self.respond(501, {"error": "Use browser speech recognition or type your message."}); return
         if not self.server.audio_slot.acquire(blocking=False):
             self.respond(429, {"error": "Transcription busy; try again."}); return
         try:
-            decoded = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe",
-                                      "-f", "matroska", "-i", "pipe:0", "-t", "30", "-ac", "1", "-ar", "16000",
-                                      "-f", "s16le", "pipe:1"], input=body, capture_output=True, timeout=15)
-            if decoded.returncode:
+            try:
+                sound = codec.decode(body, 30, "matroska", 15)
+            except ValueError:
                 self.respond(400, {"error": "Expected WebM/Opus audio."}); return
-            text = self.server.asr.transcribe(decoded.stdout)
+            text = self.server.asr.transcribe(sound)
             if not text:
                 self.respond(422, {"error": "No speech recognized; try again or type."}); return
             self.respond(200, {"text": text, **asyncio.run(daemon_command(command({"cmd": "ask", "text": text})))})
@@ -411,20 +436,37 @@ class Handler(BaseHTTPRequestHandler):
 
 def addresses():
     found = {"127.0.0.1"}
-    try:
-        result = subprocess.run(["ip", "-j", "-4", "addr"], capture_output=True, text=True, timeout=3)
-        for interface in json.loads(result.stdout):
-            for address in interface.get("addr_info", []):
-                found.add(str(ipaddress.IPv4Address(address["local"])))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        pass
+    if WINDOWS:
+        import psutil
+        for addrs in psutil.net_if_addrs().values():
+            for a in addrs:
+                if a.family == socket.AF_INET:
+                    try:
+                        found.add(str(ipaddress.IPv4Address(a.address)))
+                    except ValueError:
+                        pass
+    else:
+        try:
+            result = subprocess.run(["ip", "-j", "-4", "addr"], capture_output=True, text=True, timeout=3)
+            for interface in json.loads(result.stdout):
+                for address in interface.get("addr_info", []):
+                    found.add(str(ipaddress.IPv4Address(address["local"])))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
     if shutil.which("tailscale"):
         try:
             result = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=3)
             found.add(str(ipaddress.IPv4Address(result.stdout.strip())))
         except (OSError, ValueError, subprocess.TimeoutExpired):
             pass
-    return sorted(found)
+    # The one that leads into the network first; addresses of adapters without a network (169.254…) last.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))              # sends nothing, only picks the way out
+            way = s.getsockname()[0]
+        except OSError:
+            way = ""
+    return sorted(found, key=lambda a: (a != way, a.startswith("169.254."), a == "127.0.0.1", a))
 
 
 def certificate(home):
@@ -433,10 +475,11 @@ def certificate(home):
     cert, key = folder / "cert.pem", folder / "key.pem"
     if not cert.exists() or not key.exists():
         sans = "DNS:localhost," + ",".join("IP:" + addr for addr in addresses())
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "365",
+        openssl = shutil.which("openssl") or r"C:\Program Files\Git\ucrt64\bin\openssl.exe"
+        subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "365",
                         "-subj", "/CN=MARTIN Remote", "-addext", "subjectAltName=" + sans,
                         "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
-        key.chmod(0o600)
+        private(key)
     return cert, key
 
 
@@ -462,6 +505,14 @@ def cli(argv):
     parser.add_argument("--url", default=os.environ.get("MARTIN_REMOTE_URL"))
     args = parser.parse_args(argv)
     if args.action in ("start", "stop", "status"):
+        if WINDOWS:
+            from martin.host import supervise
+            marker = home_path() / "remote.enabled"
+            if args.action == "start":
+                marker.write_text("")
+            elif args.action == "stop":
+                marker.unlink(missing_ok=True)
+            return supervise.service(args.action, "martin.remote")
         return subprocess.run(["systemctl", "--user", args.action, "martin-remote.service"]).returncode
     if args.action == "serve":
         with make_server(args.host, args.port) as server:

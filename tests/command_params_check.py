@@ -12,9 +12,15 @@ assert p.parse('volume 35')==('os.volume',{'percent':'35'})
 assert not p.parse('volume 35 and delete my files')
 assert match('brightness 40',rows=p.rows(),classify=False)['values']=={'percent':'40'}
 assert not run_report('os.volume',p.rows())['ok']
-with patch.dict(os.environ,{'MARTIN_OS_TEST':'0'}),patch('subprocess.run') as run:
- assert p.execute('os.volume',{'percent':35})['ok'];assert run.call_args.args[0]==['wpctl','set-volume','-l','1.0','@DEFAULT_AUDIO_SINK@','35%']
- assert p.execute('os.brightness',{'percent':40})['ok'];assert run.call_args.args[0]==['brightnessctl','set','40%']
+if os.name=='nt':
+ from martin.host import desktop
+ with patch.dict(os.environ,{'MARTIN_OS_TEST':'0'}),patch.object(desktop,'set_volume',return_value=True) as volume,patch.object(desktop,'set_brightness',return_value=False) as light:
+  assert p.execute('os.volume',{'percent':35})['ok'];volume.assert_called_once_with(35)
+  assert not p.execute('os.brightness',{'percent':40})['ok'];light.assert_called_once_with(40)
+else:
+ with patch.dict(os.environ,{'MARTIN_OS_TEST':'0'}),patch('subprocess.run') as run:
+  assert p.execute('os.volume',{'percent':35})['ok'];assert run.call_args.args[0]==['wpctl','set-volume','-l','1.0','@DEFAULT_AUDIO_SINK@','35%']
+  assert p.execute('os.brightness',{'percent':40})['ok'];assert run.call_args.args[0]==['brightnessctl','set','40%']
 class Reminder:
  def __init__(self):self.items=[]
  def add_reminder(self,at,text):

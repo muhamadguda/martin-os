@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from platform_help import only_mine
 from martin import remote
 
 
@@ -57,7 +58,7 @@ def run():
             assert request('/api/command', [], cookie)[0] == 400
             state = json.loads(server.store.path.read_text())
             assert code not in json.dumps(state) and cookie.split('=',1)[1] not in json.dumps(state)
-            assert server.store.path.stat().st_mode & 0o777 == 0o600
+            assert only_mine(server.store.path)
             with server.store.transaction() as data:
                 del data['devices']['Test phone']
             assert request('/api/capabilities', token=cookie)[0] == 401
@@ -163,7 +164,7 @@ def protocol_checks():
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'Martin')
     fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'handle_text')
     module = ast.Module(body=[fn], type_ignores=[])
-    namespace = {}
+    namespace = {'guardrails': SimpleNamespace(panicked=lambda: False)}
     exec(compile(module, '<daemon handle_text>', 'exec'), namespace)
     calls = []
     fake = SimpleNamespace(ears=SimpleNamespace(capturing=False), locked=lambda:True,

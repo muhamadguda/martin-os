@@ -26,6 +26,7 @@ PORT_API, PORT_WS = 47951, 47952
 os.environ.update(MARTIN_NTFY_URL="http://127.0.0.1:47951/ntfy", MARTIN_HOOK_PORT="47953", MARTIN_TELEGRAM_HOME=str(TMP), MARTIN_TELEGRAM_API=f"http://127.0.0.1:{PORT_API}",
                   MARTIN_DAEMON_WS=f"ws://127.0.0.1:{PORT_WS}")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from platform_help import only_mine
 from martin import telegram_bridge as T  # noqa: E402
 from martin import telegram_commands as TC  # noqa: E402
 import websockets  # noqa: E402
@@ -187,8 +188,13 @@ async def main():
 
         # 5. a voice note
         ogg = TMP / "v.ogg"
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:duration=1",
-                        "-c:a", "libopus", str(ogg)], check=True)
+        import wave
+        import numpy as np
+        from martin import codec
+        with wave.open(str(TMP / "v.wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes((8000 * np.sin(2 * np.pi * 300 * np.arange(16000) / 16000)).astype(np.int16).tobytes())
+        codec.opus(str(TMP / "v.wav"), str(ogg))
         files["VOICE1"] = ogg.read_bytes()
         msg(OWNER, voice={"file_id": "VOICE1", "duration": 1})
         check("a voice note is decoded and sent as audio", await wait(lambda: any(
@@ -473,13 +479,37 @@ async def main():
         check("/stop cancels", await wait(lambda: any(m.get("cmd") == "cancel" for m in daemon_in)))
 
         # 9. the token never appears in what we print or store
-        check("the store is private", oct(T.STORE.stat().st_mode)[-3:] == "600")
-        check("the token file is private", oct(T.TOKEN_FILE.stat().st_mode)[-3:] == "600")
+        check("the store is private", only_mine(T.STORE))
+        check("the token file is private", only_mine(T.TOKEN_FILE))
         for t in tasks:
             t.cancel()
     srv.shutdown()
 
 
+def setup_check():
+    """`martin telegram setup`: a real person at the terminal says who gets in; without one nobody does."""
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from martin import cli as C, gate, telegram_bridge as T, vault
+    asked = []
+    class Bot:
+        def __init__(self, token): self.token = token
+        def call(self, *a, **k): return {"username": "lena_bot"}
+    def run(answer, tty):
+        with T.store() as d: d["pending"] = {"AB12CD34": {"uid": "77", "name": "Lena", "chat": 77, "ts": time.time()}}; d["allowed"].pop("77", None)
+        T.TOKEN_FILE.unlink(missing_ok=True)
+        with patch.object(T, "Telegram", Bot), patch.object(vault, "window", lambda *a, **k: "123456:" + "a" * 30), patch.object(T.sys, "stdin", SimpleNamespace(isatty=lambda: tty)), patch.object(T, "input", lambda q: asked.append(q) or answer, create=True), \
+             patch.object(T, "CODE_TTL", 2), patch("martin.host.supervise.service", lambda *a: 0):
+            r = C.run_command("telegram", ["setup"]) if hasattr(C, "run_command") else T.cli(["setup"])
+        with T.store() as d: return r, "77" in d["allowed"]
+    check("setup: yes at the terminal pairs", run("y", True) == (0, True) and "Lena" in asked[0] and "AB12CD34" in asked[0])
+    check("setup: no lets nobody in", run("n", True) == (1, False))
+    check("setup: without a person nobody is let in", run("y", False) == (0, False))
+    check("MARTIN himself has to ask before letting somebody in", all(gate.classify_tool("Bash", {"command": c}) for c in ("martin channel approve AB12CD34", "martin telegram setup", "martin remote pair")) and gate.classify_tool("Bash", {"command": "martin channel status"}) is None)
+
+
+setup_check()
 asyncio.run(main())
 print("\nFAILED: " + ", ".join(fails) if fails else "\nPASS: telegram bridge")
 sys.exit(1 if fails else 0)

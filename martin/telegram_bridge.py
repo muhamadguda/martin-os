@@ -1,5 +1,7 @@
 """Telegram: MARTIN as a 24/7 chat partner. Opt-in, off until you give it a bot token and pair.
 
+  martin telegram setup         everything in one go: the token goes into a window of its own, then you write to the bot and say yes here
+  (martin telegram and martin channel are the same)
   martin channel token          read a BotFather token from stdin (echo "$TOKEN" | martin channel token)
   martin channel start|stop     the martin-telegram.service unit
   martin channel pending        who asked to pair; `martin channel approve CODE` lets them in
@@ -26,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import fcntl
+from martin.host import WINDOWS, fcntl, private
 import json
 import os
 import re
@@ -45,6 +47,12 @@ TOKEN_FILE = HOME / "telegram.token"
 STORE = HOME / "telegram.json"
 API = os.environ.get("MARTIN_TELEGRAM_API", "https://api.telegram.org")
 DAEMON = os.environ.get("MARTIN_DAEMON_WS", "ws://127.0.0.1:47800")
+
+def _private(path: Path):
+    """On Windows chmod 0o600 would set the read-only attribute; the profile folder already restricts access."""
+    if not WINDOWS:
+        os.chmod(path, 0o600)
+
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_TTL = 10 * 60
@@ -70,7 +78,7 @@ def store():
         yield data
         tmp = STORE.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1))
-        os.chmod(tmp, 0o600)
+        _private(tmp)
         tmp.replace(STORE)
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -148,13 +156,11 @@ class Telegram:
 
 def decode_voice(data: bytes) -> bytes:
     """Telegram voice notes (Ogg/Opus) -> 16 kHz mono PCM16, which is what Parakeet takes."""
-    if not shutil.which("ffmpeg"):
-        raise RuntimeError("ffmpeg is missing")
-    out = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", "pipe:0", "-t", "300", "-f", "s16le",
-                          "-ac", "1", "-ar", "16000", "pipe:1"], input=data, capture_output=True, timeout=40)
-    if out.returncode or not out.stdout:
+    from martin import codec
+    try:
+        return codec.decode(data, 300)
+    except (ValueError, subprocess.TimeoutExpired):
         raise RuntimeError("couldn't decode that audio")
-    return out.stdout
 
 
 def chunks(text: str, n: int = CHUNK):
@@ -350,7 +356,10 @@ class Bridge:
     def synth_ogg(self, text: str) -> str | None:
         import tempfile
         import wave
-        from piper import PiperVoice
+        try:
+            from piper_tts import PiperVoice
+        except ImportError:             # its name before 1.9
+            from piper import PiperVoice
         arabic = bool(re.search(r"[\u0600-\u06FF]", text))
         name = "ar_JO-kareem-medium" if arabic else os.environ.get("MARTIN_TELEGRAM_VOICE", "en_US-ryan-high")
         if name not in self._voices:
@@ -362,8 +371,8 @@ class Bridge:
         wav, ogg = tmp / "r.wav", tmp / "r.ogg"
         with wave.open(str(wav), "wb") as w:
             self._voices[name].synthesize_wav(text, w)
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(wav), "-c:a", "libopus", "-b:a", "32k", str(ogg)],
-                       check=True, timeout=40)
+        from martin import codec
+        codec.opus(str(wav), str(ogg))
         return str(ogg)
 
     # ---- presence: how MARTIN looks from the phone ----
@@ -874,7 +883,7 @@ def hook_token() -> str:
     HOME.mkdir(parents=True, exist_ok=True)
     t = secrets.token_urlsafe(32)
     HOOK_TOKEN.write_text(t + "\n")
-    os.chmod(HOOK_TOKEN, 0o600)
+    _private(HOOK_TOKEN)
     return t
 
 
@@ -971,6 +980,50 @@ async def serve():
 
 
 # ---- the CLI (`martin channel ...`) ----
+def setup() -> int:
+    """Token, start and pairing. Whoever writes to the bot is let in only by a person at this terminal."""
+    if not read_token():
+        from martin import vault
+        print("In Telegram, write /newbot to @BotFather, and paste the token it gives you into the window that opens now.")
+        try:
+            token = vault.window("Telegram", "The token @BotFather gave you").strip()
+        except ValueError:
+            print("Nothing was changed."); return 1
+        if save_token(token):
+            return 1
+    cli(["restart"])
+    name = Telegram(read_token()).call("getMe", timeout=15).get("username")
+    print(f"\nNow write anything to @{name} in Telegram: https://t.me/{name}")
+    if not sys.stdin.isatty():
+        print("It answers with a code. Then, in a terminal: martin telegram approve <code>"); return 0
+    print("I wait here for up to ten minutes. Ctrl+C ends the waiting.")
+    asked, end = set(), time.time() + CODE_TTL
+    while time.time() < end:
+        with store() as d:
+            waiting = [(c, dict(p)) for c, p in d["pending"].items() if c not in asked and time.time() - p["ts"] < CODE_TTL]
+        for code, p in waiting:
+            asked.add(code)
+            if input(f"\n{p['name'] or 'Someone'} wrote to your bot; Telegram showed them the code {code}. Is that you? (y/n) ").strip().lower().startswith("y"):
+                return cli(["approve", code])
+            print("Not let in. I keep waiting.")
+        time.sleep(1.5)
+    print("Nobody wrote. Run this again when you are ready."); return 1
+
+
+def save_token(token: str) -> int:
+    if not re.fullmatch(r"\d+:[\w-]{20,}", token):
+        print("That doesn't look like a BotFather token (digits, a colon, then letters). Not saved."); return 1
+    try:
+        me = Telegram(token).call("getMe", timeout=15)
+    except RuntimeError as e:
+        print("Telegram rejected it:", redact(str(e), token)); return 1
+    HOME.mkdir(parents=True, exist_ok=True)
+    TOKEN_FILE.write_text(token + "\n")
+    _private(TOKEN_FILE)
+    print(f"Saved. Your bot is @{me.get('username')}.")
+    return 0
+
+
 def cli(argv: list[str]) -> int:
     cmd = argv[0] if argv else "status"
     rest = argv[1:]
@@ -990,20 +1043,25 @@ def cli(argv: list[str]) -> int:
             raise ValueError('Use wakeup schedule|status|awake')
         return 0
     if cmd == "token":
-        token = sys.stdin.read().strip()
-        if not re.fullmatch(r"\d+:[\w-]{20,}", token):
-            print("That doesn't look like a BotFather token (digits, a colon, then letters). Not saved."); return 1
-        try:
-            me = Telegram(token).call("getMe", timeout=15)
-        except RuntimeError as e:
-            print("Telegram rejected it:", redact(str(e), token)); return 1
-        HOME.mkdir(parents=True, exist_ok=True)
-        TOKEN_FILE.write_text(token + "\n")
-        os.chmod(TOKEN_FILE, 0o600)
-        print(f"Saved. Your bot is @{me.get('username')}. Message it on Telegram, then `martin channel approve CODE` "
-              "with the code it sends you. (Start it with: martin channel start)")
+        if save_token(sys.stdin.read().strip()):
+            return 1
+        print("Message it on Telegram, then `martin channel approve CODE` with the code it sends you. (Start it with: martin channel start)")
         return 0
+    if cmd == "setup":
+        try:
+            return setup()
+        except KeyboardInterrupt:
+            print("\nStopped waiting. `martin telegram setup` goes on from here."); return 1
+        except RuntimeError as e:
+            print("Telegram doesn't answer:", redact(str(e), read_token())); return 1
     if cmd in ("start", "stop", "restart"):
+        if WINDOWS:
+            from martin.host import supervise
+            if cmd == "stop":
+                (HOME / "telegram.disabled").write_text("")
+            else:
+                (HOME / "telegram.disabled").unlink(missing_ok=True)
+            return supervise.service(cmd, "martin.telegram_bridge")
         return subprocess.run(["systemctl", "--user", cmd, "martin-telegram"]).returncode
     if cmd == "pending":
         with store() as d:
@@ -1031,7 +1089,7 @@ def cli(argv: list[str]) -> int:
     if cmd == "ntfy":
         if rest:
             HOME.mkdir(parents=True, exist_ok=True)
-            NTFY_TOPIC.write_text(rest[0].strip() + "\n"); os.chmod(NTFY_TOPIC, 0o600)
+            NTFY_TOPIC.write_text(rest[0].strip() + "\n"); _private(NTFY_TOPIC)
             print(f"Saved. Install the ntfy app on your phone and subscribe to: {rest[0].strip()}  (urgent alerts will ring it too)")
         else:
             print("Usage: martin channel ntfy <a long random topic name>. Current: " + (NTFY_TOPIC.read_text().strip() if NTFY_TOPIC.exists() else "none"))
@@ -1074,7 +1132,11 @@ def cli(argv: list[str]) -> int:
     if cmd == "status":
         with store() as d:
             allowed = dict(d["allowed"])
-        active = subprocess.run(["systemctl", "--user", "is-active", "martin-telegram"], capture_output=True, text=True).stdout.strip()
+        if WINDOWS:
+            from martin.host import supervise
+            active = "running" if supervise.service_process("martin.telegram_bridge") else "inactive"
+        else:
+            active = subprocess.run(["systemctl", "--user", "is-active", "martin-telegram"], capture_output=True, text=True).stdout.strip()
         print(f"token: {'saved' if read_token() else 'missing'} | service: {active or 'unknown'} | paired: "
               + (", ".join(f"{v['name'] or k} ({k})" for k, v in allowed.items()) or "nobody"))
         return 0

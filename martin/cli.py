@@ -30,11 +30,12 @@
                list | rm <what> | pause|resume <what> | run <what>   standing checks MARTIN does on his own
   martin heartbeat [status|tick|think]   his self-invocation: senses, watches, check-ins
   martin quiet [minutes] | engaged [minutes] | auto   when he may speak up and keep listening
-  martin artifact show <file.json|-> | open <id> | last | close | pin | list
+  martin martifact show <file.json|-> | open <id> | last | close | pin | list
   martin calibrate [--replay]   tune MARTIN's ears to your room, voice and claps
   martin remote start|stop|status|pair|devices|revoke   paired phone companion
   martin listen            start listening (again = done talking)
   martin ask "text"        ask by text; spoken reply (add --quiet for notification only)
+  martin chat              a typed conversation here in the terminal (Ctrl+C stops an answer, or leaves)
   martin brain claude|codex   switch MARTIN's brain (same memory and tools)
   martin say "text"        speak text in MARTIN's voice (no AI)
   martin cancel            stop listening/thinking/speaking
@@ -60,6 +61,73 @@ def queue(msg):
     tmp.write_text(json.dumps(msg)); tmp.rename(p)
 
 
+async def answer(ws, text, show):
+    """Ask in writing and pass the answer to `show` as it grows; the whole of it comes back.
+    Permission questions open as MARTIN's own window."""
+    await ws.send(json.dumps({"cmd": "ask", "text": text, "speak": False, "seen": True}))
+    mine, doing = False, ""
+    async for raw in ws:
+        m = json.loads(raw)
+        kind, state = m.get("type"), m.get("state")
+        if kind == "state" and state == "thinking" and (m.get("heard") or "").strip() == text:
+            mine = True                                  # what was still going on before is over
+        if not mine:
+            continue
+        if kind == "activity" and m.get("activity") and m["activity"] != doing:
+            doing = m["activity"]
+            show("doing", doing)
+        elif kind == "reply":
+            show("reply", m.get("reply") or "")
+        elif kind == "state" and state == "idle":
+            show("done", m.get("reply") or "")
+            return m.get("reply") or ""
+    raise OSError("MARTIN went away")
+
+
+async def chat():
+    said = ""
+
+    def show(kind, text):
+        nonlocal said
+        if kind == "doing":
+            if not said:
+                print(f"\r\x1b[2K\x1b[2m{text}…\x1b[0m", end="", flush=True)
+            return
+        if text.startswith(said):
+            print(("" if said else "\r\x1b[2K") + text[len(said):], end="", flush=True)
+        else:                                            # the finished text can differ from what streamed
+            print("\n" + text, end="", flush=True)
+        said = text
+        if kind == "done":
+            print("" if text else "\r\x1b[2K(stopped)")
+
+    if sys.platform == "win32":
+        os.system("")                                    # turns on colours in the old console
+    try:
+        async with websockets.connect("ws://127.0.0.1:47800", open_timeout=2, max_size=None) as ws:
+            name = json.loads(await ws.recv()).get("name") or "MARTIN"
+            print(f"Write to {name}. An empty line leaves, Ctrl+C stops an answer.")
+            while True:
+                try:
+                    text = (await asyncio.to_thread(input, "\n> ")).strip()
+                except (EOFError, KeyboardInterrupt, asyncio.CancelledError):
+                    return 0
+                if not text:
+                    return 0
+                said = ""
+                turn = asyncio.ensure_future(answer(ws, text, show))
+                try:
+                    await asyncio.shield(turn)
+                except asyncio.CancelledError:           # Ctrl+C: stop the answer, keep the conversation
+                    asyncio.current_task().uncancel()
+                    await ws.send(json.dumps({"cmd": "cancel"}))
+                    await asyncio.wait([turn], timeout=5)
+                    turn.cancel()
+    except (OSError, websockets.exceptions.WebSocketException):
+        print("MARTIN is not running (" + ("martin restart" if sys.platform == "win32" else "systemctl --user start martin") + ")", file=sys.stderr)
+        return 1
+
+
 async def deliver(msg):
     try:
         async with websockets.connect("ws://127.0.0.1:47800", open_timeout=1.5) as ws:
@@ -67,7 +135,47 @@ async def deliver(msg):
     except Exception:
         queue(msg)
 
+BROWSERS = re.compile(r"chrome|msedge|firefox|brave|opera|vivaldi", re.I)
+
+
+async def start(msg) -> int:
+    """`open` and `launch`: have the daemon do it, then say what came of it: the window that opened, or the error."""
+    seen = lambda: []
+    if sys.platform == "win32":
+        from martin.uia import windows as seen
+    before = seen()
+    try:
+        async with websockets.connect("ws://127.0.0.1:47800", open_timeout=3) as ws:
+            await ws.recv(); await ws.send(json.dumps(dict(msg, answer=True)))
+            async with asyncio.timeout(20):
+                while (reply := json.loads(await ws.recv())).get("type") != "done":
+                    pass
+    except TimeoutError:
+        print("no answer from MARTIN, so it may not have opened", file=sys.stderr); return 1
+    except (OSError, websockets.WebSocketException):
+        queue(msg)
+        print("MARTIN isn't reachable from here; it will open this when it sees the request"); return 0
+    if reply["error"]:
+        print(reply["error"], file=sys.stderr); return 1
+    if sys.platform != "win32":
+        return 0
+    old = {w["w"] for w in before}
+    for _ in range(20):
+        await asyncio.sleep(0.25)
+        now = seen()
+        # A new window, or one that was open already and came to the front, or the browser there showing another page.
+        w = next((w for w in now if w["w"] not in old), None) or \
+            (now[0] if now and before and (now[0]["w"] != before[0]["w"] or msg["cmd"] == "open" and
+                                           now[0]["title"] != before[0]["title"] and BROWSERS.search(now[0]["exe"])) else None)
+        if w:
+            print(f'opened: {w["w"]} "{w["title"]}"'); return 0
+    print("started, but no new window after 5 seconds"); return 0
+
+
 def restart():
+    if sys.platform == "win32":
+        from martin.host import supervise
+        supervise.restart(); return
     import subprocess
     subprocess.run(["systemctl", "--user", "restart", "martin"])
 
@@ -129,7 +237,7 @@ def persona_cmd(rest):
     if sub == "edit":
         import os, subprocess
         p = P.find(rest[1]) if len(rest) > 1 else P.find(cfg.get("persona", "martin"))
-        subprocess.run([os.environ.get("EDITOR", "nano"), str(p["path"])])
+        subprocess.run([os.environ.get("EDITOR", "notepad" if sys.platform == "win32" else "nano"), str(p["path"])])
         restart(); return 0
     print(__doc__.strip()); return 2
 
@@ -187,14 +295,45 @@ async def job_rpc(msg):
                     return result
 
 
+def _inside(path: str, folder: str, cwd: str | None) -> bool:
+    """Is this file in that folder, however the path is spelled?"""
+    return bool(path) and Path(cwd or ".", path).resolve().is_relative_to(Path(folder).resolve())
+
+
+def mark_outside(tool: str):
+    """An MCP tool that brings outside text into this turn (taint.py)."""
+    from martin import host, taint
+    m = re.match(r"mcp__claude_ai_(\w+?)__", tool)
+    if m and re.search(r"gmail|mail|outlook|calendar|drive|slack|notion|docs", m.group(1), re.I):
+        taint.mark("your " + m.group(1).replace("_", " "))
+    elif not m and (m := re.match(r"mcp__(.+?)__", tool)) and m.group(1) not in host.MCP_LOCAL:
+        taint.mark(m.group(1).replace("_", " "))
+
+
 async def gate_hook():
     """Claude Code PreToolUse hook: risky tool calls need the user's yes via MARTIN."""
     from martin.gate import classify_tool, describe
     try:
-        ev = json.loads(sys.stdin.read() or "{}")
-    except ValueError:
-        return 0
+        ev = json.loads(sys.stdin.read())
+        ev["tool_name"]
+    except (ValueError, KeyError, TypeError):
+        print("MARTIN's gate couldn't read this tool call, so it's blocked.", file=sys.stderr)
+        return 2                                   # Claude Code blocks on 2 and lets everything else through
     tool, inp = ev.get("tool_name", ""), ev.get("tool_input") or {}
+    from martin import guardrails, record
+
+    def verdict(ok: bool, reason: str = "", by: str = "") -> int:
+        if tool not in ("Read", "Glob", "Grep"):
+            record.add(tool, inp, ok, by)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow" if ok else "deny",
+                                                 "permissionDecisionReason": reason}}))
+        return 0
+    try:
+        limit = guardrails.check(tool, inp, ev.get("cwd") or os.getcwd())
+    except Exception as e:
+        limit = "deny", f"MARTIN's limits couldn't be checked ({type(e).__name__}), so this is blocked."
+    if limit and (limit[0] == "deny" or "--readonly" in sys.argv or os.environ.get("MARTIN_CHECK")):
+        return verdict(False, limit[1] if limit[0] == "deny" else "Nobody is there to ask, and the user wants to be asked about this.", "a limit")
     if "--readonly" in sys.argv:
         # Background jobs (briefing.py): only reading verbs, and nobody to ask.
         words = set(re.split(r"[_\-]+|(?<=[a-z])(?=[A-Z])", tool.rsplit("__", 1)[-1].lower()))
@@ -202,25 +341,18 @@ async def gate_hook():
             and not words & {"send", "reply", "forward", "draft", "create", "update", "delete", "remove", "trash",
                              "label", "unlabel", "mark", "archive", "move", "modify", "add", "set", "accept",
                              "decline", "respond", "upload", "copy", "rename", "share", "post", "write", "edit"} \
-            and not classify_tool(tool, inp)
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                 "permissionDecision": "allow" if ok else "deny",
-                                                 "permissionDecisionReason": "" if ok else
-                                                 "Read-only job: this tool can change things, so it's blocked."}}))
-        return 0
+            and not classify_tool(tool, inp) or tool in ("Glob", "Grep")
+        return verdict(ok, "" if ok else "Read-only job: this tool can change things, so it's blocked.")
     if os.environ.get("MARTIN_CHECK"):
         # A silent heartbeat check (heartbeat.py): read-only, and nobody to ask. Anything risky is
         # refused outright; it may only write scratch files inside its own folder.
         path = str(inp.get("file_path") or inp.get("notebook_path") or "")
         bad = classify_tool(tool, inp) or (tool in ("Write", "Edit", "MultiEdit", "NotebookEdit")
-                                           and not path.startswith(os.environ["MARTIN_CHECK"]))
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                         "permissionDecision": "deny" if bad else "allow",
-                         "permissionDecisionReason": "A silent check is read-only: this would change something, so it's blocked." if bad else ""}}))
-        return 0
+                                           and not _inside(path, os.environ["MARTIN_CHECK"], ev.get("cwd")))
+        return verdict(not bad, "A silent check is read-only: this would change something, so it's blocked." if bad else "")
     if os.environ.get("MARTIN_JOB"):
         try:
-            result = await job_rpc(dict(action="gate",ref=os.environ["MARTIN_JOB"],tool=tool,input=inp,cwd=ev.get("cwd") or os.getcwd()))
+            result = await job_rpc(dict(action="gate",ref=os.environ["MARTIN_JOB"],tool=tool,input=inp,cwd=ev.get("cwd") or os.getcwd(),**({"limit":limit[1]} if limit else {})))
             ok,reason=bool(result.get("ok")),result.get("reason","Denied.")
             if ok:
                 from martin import checkpoints as C
@@ -230,14 +362,14 @@ async def gate_hook():
                 if paths:
                     try:C.save(paths,tool,turn="job-"+os.environ["MARTIN_JOB"])
                     except (OSError,ValueError):ok,reason=False,"The file checkpoint could not be saved; this action is blocked."
+            if ok:mark_outside(tool)
         except Exception:ok,reason=False,"MARTIN's job gate is unreachable; this action is blocked."
-        print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow" if ok else "deny","permissionDecisionReason":reason}}));return 0
-    desc = classify_tool(tool, inp)
+        return verdict(ok, reason, "you" if ok and "approved" in reason else "")
+    desc = classify_tool(tool, inp) or (limit[1] if limit else None)
     if not desc:
-        m = re.match(r"mcp__claude_ai_(\w+?)__", tool)
-        if m and re.search(r"gmail|mail|outlook|calendar|drive|slack|notion|docs", m.group(1), re.I):
-            from martin import taint                # outside text in this turn (taint.py)
-            taint.mark("your " + m.group(1).replace("_", " "))
+        mark_outside(tool)
+        if tool not in ("Read", "Glob", "Grep"):
+            record.add(tool, inp, True)
         return 0                                   # not risky: normal flow
     full = describe(str(inp.get("command", tool)), desc)
     ok, reason = False, "Declined: no answer from the user."
@@ -252,10 +384,7 @@ async def gate_hook():
         reason = "The user approved this by voice." if ok else "The user declined (or didn't answer). Don't retry; ask what they'd like instead."
     except Exception:
         reason = "Declined: MARTIN's confirmation gate is unreachable, so risky actions are blocked."
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                             "permissionDecision": "allow" if ok else "deny",
-                                             "permissionDecisionReason": reason}}))
-    return 0
+    return verdict(ok, reason, "you" if "user" in reason else "")
 
 
 def checkpoint_hook():
@@ -269,6 +398,10 @@ def checkpoint_hook():
             cwd=Path(ev.get("cwd") or os.getcwd())
             paths=[str(Path(path).expanduser() if Path(path).expanduser().is_absolute() else cwd/Path(path).expanduser()) for path in paths]
             C.save(paths, ev.get("tool_name", ""),turn="job-"+os.environ["MARTIN_JOB"] if os.environ.get("MARTIN_JOB") else None)
+        if ev.get("tool_name") in ("Write", "Edit", "MultiEdit", "NotebookEdit") and not os.environ.get("MARTIN_JOB"):
+            from martin import guardrails, record
+            if not any(r["scope"] in ("folder", "tool") for r in guardrails.rules()):    # else the gate saw it, and wrote it down
+                record.add(ev["tool_name"], ev.get("tool_input") or {}, True)
     except Exception as e:                       # a broken checkpoint must never stop the work
         print(f"checkpoint: {e!r}", file=sys.stderr)
     return 0
@@ -343,23 +476,27 @@ def transcript_cmd(rest):
         for line in f.read_text().splitlines()[-n:]:
             show(line)
     if "-f" in rest:
-        import subprocess
-        p = subprocess.Popen(["tail", "-n0", "-F", str(f)], stdout=subprocess.PIPE, text=True)
         try:
-            for line in p.stdout:
-                show(line)
+            while not f.exists():
+                time.sleep(0.5)
+            with open(f) as stream:
+                stream.seek(0, 2)
+                while True:
+                    line = stream.readline()
+                    show(line) if line else time.sleep(0.2)
         except KeyboardInterrupt:
             pass
     return 0
 
 
 async def artifact_cmd(rest):
-    """martin artifact show <file.json|->   put a finished artifact on screen
-       martin artifact new "Title" [--subtitle S] [--status S]   live artifact, prints id
-       martin artifact add <id> '<block json>'|file|-          append a block (animates in)
-       martin artifact status <id> "Reading jumia.com.eg…"     update the live status line
-       martin artifact done <id>                              finished (status + shimmer go)
-       martin artifact open <id> | last | close | pin | list"""
+    """martin martifact show <file.json|->   put a finished Martifact on screen
+       martin martifact new "Title" [--subtitle S] [--status S]   a live one, prints its id
+       martin martifact add <id> '<block json>'|file|-          append a block, or replace the one with the same "key"
+       martin martifact point <id> <key> <label> <value>...     a chart grows by a point, one value per series
+       martin martifact status <id> "Reading jumia.com.eg…"     update the live status line
+       martin martifact done <id>                              finished (the status goes)
+       martin martifact open <id> | last | close | pin | list"""
     from martin import artifacts as A
     import sys as _sys
     sub = rest[0] if rest else "list"
@@ -368,7 +505,7 @@ async def artifact_cmd(rest):
             print(f"  {a['created']}  {a['title']}   ({a['id']})")
         return 0
     if sub == "show" and len(rest) >= 2:
-        raw = _sys.stdin.read() if rest[1] == "-" else open(rest[1]).read()
+        raw = _sys.stdin.read() if rest[1] == "-" else Path(rest[1]).read_text(encoding="utf-8-sig")
         art = A.prepare(json.loads(raw))
         msg = {"cmd": "artifact", "id": art["id"]}
     elif sub == "open" and len(rest) >= 2:
@@ -376,7 +513,7 @@ async def artifact_cmd(rest):
     elif sub == "last":
         a = A.latest()
         if not a:
-            print("No artifacts yet"); return 1
+            print("No Martifacts yet"); return 1
         msg = {"cmd": "artifact", "id": a["id"]}
     elif sub == "new" and len(rest) >= 2:
         # Live artifact: on screen at once, then filled with `add`. Prints its id.
@@ -387,9 +524,12 @@ async def artifact_cmd(rest):
     elif sub == "add" and len(rest) >= 3:
         raw = _sys.stdin.read() if rest[2] == "-" else rest[2]
         if raw.strip().startswith("{") is False and Path(raw).exists():
-            raw = Path(raw).read_text()
+            raw = Path(raw).read_text(encoding="utf-8-sig")
         art = A.add_block(rest[1], json.loads(raw))
         await deliver({"cmd": "artifact", "id": art["id"]}); return 0
+    elif sub == "point" and len(rest) >= 5:
+        A.add_point(rest[1], rest[2], rest[3], rest[4:])
+        await deliver({"cmd": "artifact", "id": rest[1]}); return 0
     elif sub == "status" and len(rest) >= 3:
         A.update(rest[1], status=" ".join(rest[2:]))
         await deliver({"cmd": "artifact", "id": rest[1]}); return 0
@@ -556,9 +696,13 @@ async def heartbeat_cmd(rest):
 
 
 async def main(argv):
-    if not argv or argv[0] in ("-h", "--help"):
-        print(__doc__.strip()); return 0
+    from martin import abilities
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip() + "\n\nMore:\n" + abilities.help_text()); return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd in abilities.ALL:
+        mod = abilities.module(cmd)
+        return await asyncio.to_thread(getattr(mod, "cli_" + cmd.replace("-", "_"), mod.cli), rest)
     if cmd == "helper":
         task = " ".join(rest).strip()
         if not task:
@@ -626,7 +770,7 @@ async def main(argv):
     if cmd == "skills":
         from martin import doctor
         print(doctor.skills(rest[0] if rest else "list")); return 0
-    if cmd == "channel":
+    if cmd in ("channel", "telegram"):
         from martin import telegram_bridge
         return telegram_bridge.cli(rest)
     if cmd == "decision":
@@ -644,8 +788,11 @@ async def main(argv):
         return persona_cmd(rest)
     if cmd == "name":
         return rename_cmd(rest)
-    if cmd == "artifact":
-        return await artifact_cmd(rest)
+    if cmd in ("martifact", "artifact"):
+        try:
+            return await artifact_cmd(rest)
+        except (ValueError, OSError) as e:
+            print(f"martin martifact: {e}", file=sys.stderr); return 1
     if cmd == "day":
         return day_cmd(rest)
     if cmd == "checkpoint-hook":
@@ -669,6 +816,9 @@ async def main(argv):
                     break
                 await asyncio.sleep(1.0)
         units = ["martin"] + (["martin-overlay"] if "--all" in rest else [])
+        if sys.platform == "win32":
+            from martin.host import supervise
+            supervise.restart(); return 0
         subprocess.run(["systemctl", "--user", "restart", *units]); return 0
     if cmd == "transcript":
         return transcript_cmd(rest)
@@ -676,9 +826,9 @@ async def main(argv):
         # Files and links open in the user's session, never inside a brain's sandbox.
         t = rest[0]
         target = t if "://" in t else str(Path(t).expanduser().resolve())
-        await deliver({"cmd": "open", "target": target}); return 0
+        return await start({"cmd": "open", "target": target})
     if cmd == "launch" and rest:
-        await deliver({"cmd": "launch", "argv": rest}); return 0
+        return await start({"cmd": "launch", "argv": rest})
     if cmd == "router":
         from martin.router import cli as router_cli
         return await asyncio.to_thread(router_cli, rest)
@@ -709,10 +859,15 @@ async def main(argv):
         return await asyncio.to_thread(calibrate, rest)
     if cmd == "unlock":
         return unlock_cmd(rest)
+    if cmd == "chat":
+        return await chat()
     if cmd == "ask":
         quiet = "--quiet" in rest
         text = " ".join(a for a in rest if a != "--quiet")
         msg = {"cmd": "ask", "text": text, "speak": not quiet, "notify": quiet}
+    elif cmd == "notify" and sys.platform == "win32" and rest and rest[0] not in ("on", "off"):
+        from martin.host import desktop             # Windows has no notify-send
+        return 0 if desktop.notify(rest[0], " ".join(rest[1:])) else 1
     elif cmd in ("wake", "claps", "immersive", "chime", "notify"):
         key = {"wake": "wake_word", "claps": "clap_wake"}.get(cmd, cmd)
         msg = {"cmd": "set", "key": key, "value": (rest[:1] or ["on"])[0] in ("on", "true", "1", "yes")}
@@ -732,8 +887,10 @@ async def main(argv):
             await ws.send(json.dumps(msg))
             if cmd == "status":
                 print(json.dumps(json.loads(first), indent=2))
+    except TimeoutError:
+        print("MARTIN is running but doesn't answer. `martin restart` helps if this lasts.", file=sys.stderr); return 1
     except OSError:
-        print("MARTIN is not running (systemctl --user start martin)", file=sys.stderr); return 1
+        print("MARTIN is not running (" + ("martin restart" if sys.platform == "win32" else "systemctl --user start martin") + ")", file=sys.stderr); return 1
     return 0
 
 def unlock_cmd(rest):
@@ -799,7 +956,10 @@ def parse_mins(text):
 
 
 def run():
-    sys.exit(asyncio.run(main(sys.argv[1:])))
+    try:
+        sys.exit(asyncio.run(main(sys.argv[1:])))
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 if __name__ == "__main__":
     run()

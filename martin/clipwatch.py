@@ -20,6 +20,9 @@ import time
 import unicodedata
 from pathlib import Path
 
+from martin import host
+from martin.host import WINDOWS
+
 MAX = 20000          # characters read from the clipboard
 UI_MARK = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "martin-ui-paste"   # martin-ui pasting (ui.py)
 # "explain what I copied", "translate my clipboard", "what's the link I just copied?"
@@ -194,6 +197,8 @@ class ClipWatch:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
+        if WINDOWS:
+            return self._poll()
         while True:
             try:
                 p = subprocess.Popen(["wl-paste", "--watch", "echo", "clip"], stdout=subprocess.PIPE,
@@ -204,6 +209,33 @@ class ClipWatch:
                 print("clipwatch:", repr(e), flush=True)
             time.sleep(5)
 
+    def _poll(self):
+        from martin.host import desktop
+        seen = desktop.clipboard_stamp()
+        while True:
+            time.sleep(0.4)
+            now = desktop.clipboard_stamp()
+            if now != seen:
+                seen = now
+                try:
+                    self._changed()
+                except Exception as e:              # one odd clipboard must not end the watching
+                    print("clipwatch:", repr(e), flush=True)
+
+    @staticmethod
+    def _read():
+        """(text or None, whether a password manager marked it secret). Raises when it can't be read."""
+        if WINDOWS:
+            from martin.host import desktop
+            return desktop.read_clipboard()
+        types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=2).stdout
+        if "x-kde-passwordManagerHint" in types:
+            return None, True
+        if not re.search(r"^text/plain", types, re.M):
+            return None, False
+        return subprocess.run(["wl-paste", "-n", "-t", "text/plain"], capture_output=True, text=True,
+                              timeout=2).stdout, False
+
     def _changed(self):
         if not self.m.cfg.get("clip_watch", True) or time.time() < self.ignore_until or self.m.locked():
             return
@@ -213,17 +245,13 @@ class ClipWatch:
         except OSError:
             pass
         try:
-            types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=2).stdout
-        except (OSError, subprocess.SubprocessError):
-            return
-        if "x-kde-passwordManagerHint" in types or not re.search(r"^text/plain", types, re.M):
-            self.current = None
-            return
-        try:
-            text = subprocess.run(["wl-paste", "-n", "-t", "text/plain"], capture_output=True, text=True,
-                                  timeout=2).stdout[:MAX]
+            text, _secret = self._read()
         except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
             return
+        if text is None:
+            self.current = None
+            return
+        text = text[:MAX]
         if not text.strip() or text == self.last:
             return
         self.last = text
@@ -242,15 +270,12 @@ class ClipWatch:
     def read_now(self):
         """The clipboard's text right now, or (None, why not) — same rules as the watcher."""
         try:
-            types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=2).stdout
-            if "x-kde-passwordManagerHint" in types:
-                return None, "That came from your password manager, so I'm leaving it alone."
-            if not re.search(r"^text/plain", types, re.M):
-                return None, "There's no text on your clipboard right now."
-            text = subprocess.run(["wl-paste", "-n", "-t", "text/plain"], capture_output=True, text=True,
-                                  timeout=2).stdout[:MAX]
+            text, secret = self._read()
         except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
             return None, "I couldn't read your clipboard."
+        if secret:
+            return None, "That came from your password manager, so I'm leaving it alone."
+        text = (text or "")[:MAX]
         if not text.strip():
             return None, "There's no text on your clipboard right now."
         if looks_secret(text.strip()):
@@ -272,7 +297,7 @@ class ClipWatch:
 
     def copy(self, text):
         self.ignore_until = time.time() + 1.5
-        subprocess.run(["wl-copy", "--", text], timeout=3)
+        host.copy_text(text)
 
     def act(self, action):
         """A chip on the card was pressed."""

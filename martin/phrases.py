@@ -8,7 +8,6 @@ people don't say names every time) the name and its comma are dropped cleanly.
 
 import json
 import os
-import pwd
 import random
 import re
 import time
@@ -134,13 +133,9 @@ def _save(d):
 
 
 def default_name() -> str:
-    """The account's first name (GECOS), else the login name."""
-    try:
-        p = pwd.getpwuid(os.getuid())
-        first = (p.pw_gecos or "").split(",")[0].split(" ")[0].strip()
-        return first or p.pw_name
-    except (KeyError, OSError):
-        return os.environ.get("USER", "")
+    """The account's first name, else the login name."""
+    from martin.host import account_name
+    return account_name()
 
 
 def fill(template: str, name: str = "", use_name: bool = True, **kw) -> str:

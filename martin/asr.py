@@ -7,6 +7,7 @@ Parakeet files are present, and switches over automatically when they appear.
 """
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -24,8 +25,46 @@ def parakeet_ready() -> bool:
     return all((PARAKEET / f).exists() and (PARAKEET / f).stat().st_size >= n for f, n in PARAKEET_FILES.items())
 
 
+ARABIC = re.compile(r"[\u0600-\u06ff]")
+
+
+class Arabic:
+    """Spoken Egyptian Arabic, when its models are here (`martin parts get arabic`). A tiny model says which language it is;
+    Arabic then goes to the one trained on Egyptian speech. English stays with Parakeet."""
+    BIG, TINY = HOME / ".local/share/martin/asr/whisper-egyptian", HOME / ".local/share/martin/asr/whisper-tiny"
+
+    def __init__(self):
+        self.big = self.tiny = None
+        self.failed = False
+
+    def ready(self) -> bool:
+        if self.big or self.failed:
+            return bool(self.big)
+        if not all((d / "model.bin").exists() for d in (self.BIG, self.TINY)):
+            return False
+        try:
+            from faster_whisper import WhisperModel
+            self.tiny = WhisperModel(str(self.TINY), device="cpu", compute_type="int8", cpu_threads=1)
+            self.big = WhisperModel(str(self.BIG), device="cpu", compute_type="int8", cpu_threads=2)
+        except Exception as e:
+            self.failed = True
+            print("asr: arabic failed:", repr(e), flush=True)
+        return bool(self.big)
+
+    def hear(self, audio: np.ndarray) -> str | None:
+        """The words when this is Arabic, else None."""
+        if not self.ready():
+            return None
+        lang, sure, _ = self.tiny.detect_language(audio[:12 * 16000])
+        if lang != "ar" or sure < 0.55:
+            return None
+        parts, _ = self.big.transcribe(audio, language="ar", beam_size=1, condition_on_previous_text=False, vad_filter=False)
+        return " ".join(p.text.strip() for p in parts).strip()
+
+
 class ASR:
     def __init__(self):
+        self.arabic = Arabic()
         self.name = "none"
         self._engine = None
         self._lock = threading.Lock()
@@ -79,6 +118,12 @@ class ASR:
         with self._lock:
             engine, name = self._engine, self.name
         t = time.time()
+        try:
+            if said := self.arabic.hear(audio):
+                print(f"asr: arabic {len(audio)/16000:.1f}s audio -> {time.time()-t:.2f}s", flush=True)
+                return said
+        except Exception as e:
+            print("asr: arabic:", repr(e), flush=True)
         if name == "parakeet":
             text = engine.recognize(audio, sample_rate=16000)
         elif name == "whisper":

@@ -1,4 +1,5 @@
 """Real FTS matching and source validation, without encoders or network access."""
+import gc
 import json,os,sqlite3,tempfile,time
 from pathlib import Path
 from unittest.mock import patch
@@ -22,9 +23,9 @@ def fixture(home):
     return file,note,output,db
 
 def main():
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         home=Path(temp)
-        with patch.object(r,'home',return_value=home),patch.dict(os.environ,{'HOME':str(home)},clear=False):
+        with patch.object(r,'home',return_value=home),patch.dict(os.environ,{'HOME':str(home),'USERPROFILE':str(home)},clear=False):
             file,note,output,db=fixture(home)
             rows=r.search('Aurora')['items'];assert {x['kind'] for x in rows}=={'file','memory','output'},rows
             assert r.search('auro')['items'];assert r.search('الذكريات')['items']
@@ -39,6 +40,6 @@ def main():
             try:r.inspect(item);raise AssertionError('Changed symlink accepted')
             except ValueError:pass
             output.write_text('{broken');assert not any(x['kind']=='output' for x in r.search('Aurora')['items'])
-            db.unlink();assert 'not ready' in r.search('Aurora')['status']
+            gc.collect();db.unlink();assert 'not ready' in r.search('Aurora')['status']
     print('PASS real FTS/prefix/Arabic matching, literal/current preview, stale source, forged identity, symlink, malformed output and missing index')
 if __name__=='__main__':main()

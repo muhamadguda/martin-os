@@ -20,10 +20,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from martin.host import private
 
 HOME = Path.home()
 CONF = HOME / ".config/martin"
@@ -48,8 +49,9 @@ def _creds():
     c = Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
     if not c.valid and c.refresh_token:
         c.refresh(Request())
-        TOKEN.write_text(c.to_json())
-        os.chmod(TOKEN, stat.S_IRUSR | stat.S_IWUSR)
+        with TOKEN.open("w") as f:
+            f.write(c.to_json())
+            private(f.fileno())
     return c
 
 
@@ -74,8 +76,9 @@ def setup() -> int:
     creds = flow.run_local_server(port=0, prompt="consent", open_browser=True,
                                   authorization_prompt_message="A browser tab opens: allow MARTIN to manage your Google Tasks.")
     CONF.mkdir(parents=True, exist_ok=True)
-    TOKEN.write_text(creds.to_json())
-    os.chmod(TOKEN, stat.S_IRUSR | stat.S_IWUSR)
+    with TOKEN.open("w") as f:
+        f.write(creds.to_json())
+        private(f.fileno())
     lists = api("GET", "/users/@me/lists").get("items", [])
     print(f"Connected. {len(lists)} task list(s): " + ", ".join(l["title"] for l in lists))
     return 0

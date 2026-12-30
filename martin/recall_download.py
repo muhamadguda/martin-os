@@ -3,7 +3,7 @@
 Only model assets go over the network. Completed 4 MiB parts survive interrupted
 runs; a SHA-256 check precedes atomic publication. No optional packages needed.
 """
-import fcntl
+from martin.host import fcntl
 import hashlib
 import os
 import time
@@ -65,7 +65,7 @@ def download(target, url, size, checksum):
                         while block := source.read(1024 * 1024):
                             digest.update(block)
                             output.write(block)
-            if digest.hexdigest() != checksum:
+            if checksum and digest.hexdigest() != checksum:
                 for _, _, path in parts:
                     path.unlink(missing_ok=True)
                 raise ValueError(f'Recall model checksum mismatch: {target.name}; retry download')

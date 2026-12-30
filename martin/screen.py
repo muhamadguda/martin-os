@@ -15,6 +15,8 @@ import threading
 import time
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 PLUGIN = "martin-focus"
 MARK = "MARTIN_FOCUS="
 
@@ -30,6 +32,9 @@ report(workspace.activeWindow);
 """
 
 PRIVATE = re.compile(r"(Private Browsing|Incognito|InPrivate)\s*$", re.I)
+# Windows: the desktop, taskbar, Start menu and Smooth (which is MARTIN's own face) are not "the window you're in".
+SHELL_APPS = {"explorer", "smooth", "searchhost", "startmenuexperiencehost", "shellexperiencehost", "lockapp",
+              "applicationframehost", "textinputhost"}
 SECRET_APPS = re.compile(r"keepass|bitwarden|1password|seahorse|kwalletmanager|pinentry", re.I)
 
 
@@ -37,8 +42,23 @@ class Focus:
     def __init__(self):
         self.uuid = ""
         self.since = 0.0
+        if WINDOWS:
+            threading.Thread(target=self._poll, daemon=True).start()
+            return
         threading.Thread(target=self._follow, daemon=True).start()
         threading.Thread(target=self._load, daemon=True).start()
+
+    def _poll(self):
+        """Windows: remember the last window that isn't the desktop, the taskbar or MARTIN's own screen."""
+        from martin.host import desktop
+        self.window = None
+        while True:
+            w = desktop.front_window()
+            if w and w["title"] and w["exe"].lower() not in SHELL_APPS:
+                if w["id"] != self.uuid:
+                    self.uuid, self.since = w["id"], time.time()
+                self.window = w
+            time.sleep(1)
 
     def _qdbus(self, *args, timeout=5):
         return subprocess.run(["qdbus6", "org.kde.KWin", *args], capture_output=True, text=True,
@@ -75,6 +95,11 @@ class Focus:
         """{"app", "title", "class"} of the window you're in, or None."""
         if not self.uuid:
             return None
+        if WINDOWS:
+            w = self.window
+            if w["hidden"] or SECRET_APPS.search(w["exe"]) or SECRET_APPS.search(w["app"]):
+                return None
+            return {"app": w["app"], "title": clean_title(w["title"], w["app"]), "class": w["exe"]}
         try:
             out = self._qdbus("/KWin", "org.kde.KWin.getWindowInfo", self.uuid, timeout=1)
         except Exception:
@@ -85,19 +110,22 @@ class Focus:
         cls = info.get("resourceClass", "")
         if SECRET_APPS.search(cls) or SECRET_APPS.search(info.get("desktopFile", "")):
             return None
-        title = info["caption"].strip()
-        if PRIVATE.search(title):
-            title = ""
         app = app_name(info.get("desktopFile") or cls)
-        # "Page title — Mozilla Firefox": drop the app name that browsers and editors append
-        title = re.sub(r"\s+[—–-]\s+[^—–-]*$", "", title) if app and title.lower().endswith(app.lower()) else title
-        return {"app": app, "title": title[:160], "class": cls}
+        return {"app": app, "title": clean_title(info["caption"], app), "class": cls}
 
     def describe(self) -> str:
         w = self.active()
         if not w:
             return ""
         return f"active window: {w['app']}" + (f' — "{w["title"]}"' if w["title"] else " (private window)")
+
+
+def clean_title(title: str, app: str) -> str:
+    """"Page title — Mozilla Firefox" without the app name; nothing at all for a private window."""
+    title = title.strip()
+    if PRIVATE.search(title) or PRIVATE.search(re.sub(r"\s+[—–-]\s+[^—–-]*$", "", title)):
+        return ""
+    return (re.sub(r"\s+[—–-]\s+[^—–-]*$", "", title) if app and title.lower().endswith(app.lower()) else title)[:160]
 
 
 def app_name(desktop_id: str) -> str:

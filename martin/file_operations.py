@@ -6,7 +6,7 @@ Plans are private, short-lived and consumed before execution; interrupted effect
 are recorded as uncertain and are never automatically replayed.
 """
 import ctypes
-import fcntl
+from martin.host import fcntl, file_path
 import hashlib
 import json
 import os
@@ -17,7 +17,7 @@ import sys
 import subprocess
 import time
 import uuid
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 from martin.window_bundles import write as atomic_write
 
 MAX_BYTES = 200 * 1024 * 1024
@@ -39,7 +39,7 @@ def local(value):
         url = urlsplit(value)
         if url.netloc not in ('', 'localhost') or url.query or url.fragment:
             raise ValueError('Choose a local file URL.')
-        value = unquote(url.path, errors='strict')
+        value = file_path(url.path)
     path = Path(value)
     if not path.is_absolute() or '..' in path.parts:
         raise ValueError('Choose an absolute path without parent-directory shortcuts.')

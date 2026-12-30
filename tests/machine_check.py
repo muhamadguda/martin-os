@@ -21,6 +21,8 @@ hot = dict(base, temp_c=90)
 check("one hot reading is a blip, two are an alert", M.findings(hot, h) == [] and [f["key"] for f in M.findings(hot, h)] == ["hot"])
 check("a very hot machine is urgent", M.findings(dict(base, temp_c=98), {"hot": 5})[0]["urgency"] == "urgent")
 check("tight memory is flagged", [f["key"] for f in M.findings(dict(base, mem_free_pct=4), {})] == ["mem"])
+check("used swap with plenty of free memory is not", M.findings(dict(base, mem_free_pct=76, swap_used_pct=73), {}) == [])
+check("used swap while memory is short is", [f["key"] for f in M.findings(dict(base, mem_free_pct=15, swap_used_pct=73), {})] == ["mem"])
 h = {}
 busy = dict(base, top=[{"pid": 42, "cpu": 99.0, "mem": 1.0, "name": "stuckproc"}])
 res = [M.findings(busy, h) for _ in range(3)]

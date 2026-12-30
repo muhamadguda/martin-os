@@ -1,5 +1,5 @@
 """Bounded local receipt timeline and user-service state changes, read-only recovery."""
-import fcntl
+from martin.host import fcntl
 import json
 import os
 from pathlib import Path

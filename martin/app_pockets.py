@@ -4,7 +4,7 @@ Pocket windows park in private special workspaces, remain running, and remember
 their last floating size. Release brings a window back into the current mission.
 Names/layout persist; live membership is scoped to the compositor session.
 """
-import fcntl
+from martin.host import fcntl
 import json
 import re
 import subprocess

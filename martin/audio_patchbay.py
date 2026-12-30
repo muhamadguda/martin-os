@@ -1,5 +1,5 @@
 """Explicit single-channel PipeWire links, reviewed against stable object serials."""
-import fcntl
+from martin.host import fcntl
 import json
 import os
 from pathlib import Path

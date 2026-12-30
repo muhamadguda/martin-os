@@ -67,7 +67,8 @@ class UsageTests(unittest.TestCase):
         names = {'BrainError', 'Interrupted', 'ClaudeBrain', 'CodexBrain'}
         module = ast.Module(body=[n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in names], type_ignores=[])
         events = []
-        env = dict(threading=threading, time=time, json=json, sys=sys, TurnCapture=usage.TurnCapture, log=events.append)
+        from martin import context, host
+        env = dict(ctxmod=context, host=host, threading=threading, time=time, json=json, sys=sys, TurnCapture=usage.TurnCapture, log=events.append)
         exec(compile(module, 'daemon-brain-replay', 'exec'), env)
         def process(messages):
             return SimpleNamespace(poll=lambda: None, stdin=io.StringIO(), stdout=io.StringIO('\n'.join(map(json.dumps, messages))))

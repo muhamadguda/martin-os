@@ -6,12 +6,13 @@ Opening/revealing uses an explicitly selected indexed object, checked again at a
 import hashlib
 import json
 import os
+from martin.host import file_path
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit,unquote
+from urllib.parse import urlsplit
 from martin.recall_words import fts_query
 from martin import memory_policy
 
@@ -123,7 +124,7 @@ def inspect(value):
 def dropped(value):
     url=urlsplit(str(value.get('url','')))
     if url.scheme!='file' or url.netloc not in ('','localhost') or url.query or url.fragment:raise ValueError('Drop one local file.')
-    path=safe_file(unquote(url.path))
+    path=safe_file(file_path(url.path))
     if path is None:raise ValueError('This local file is unavailable.')
     resource=dict(kind='attachment',id=resource_id('attachment',path),path=str(path),title=path.name,sub='Selected local file',preview='',source='explicit file drop')
     return dict(**inspect(resource),resource=resource)

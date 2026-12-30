@@ -11,7 +11,7 @@ you just did", however many files it touched.
 
 `martin undo` / "undo that" restores the newest turn that hasn't been undone: files that
 existed get their old content back, files the brain created are moved to
-~/Martin/.checkpoints/<turn>/undone/ (never deleted outright). `martin undo --list` shows
+~/Martin/.checkpoints/<turn>/removed/ (never deleted outright). `martin undo --list` shows
 recent turns. Old checkpoints expire after 7 days.
 
 Covered: Claude's Write/Edit/MultiEdit/NotebookEdit, and rm/mv/cp/trash/redirects in Bash
@@ -20,7 +20,7 @@ over 200 MB aren't copied (noted in the manifest).
 """
 
 import glob
-import fcntl
+from martin.host import WINDOWS, fcntl, private
 import secrets
 from contextlib import contextmanager
 import hashlib
@@ -73,7 +73,7 @@ def turn_lock(turn):
     ROOT.mkdir(parents=True,exist_ok=True);ROOT.chmod(0o700)
     directory=ROOT/turn;directory.mkdir(parents=True,exist_ok=True);directory.chmod(0o700)
     with (directory/".lock").open("a") as stream:
-        os.fchmod(stream.fileno(),0o600)
+        private(stream.fileno())
         fcntl.flock(stream,fcntl.LOCK_EX)
         try:yield
         finally:fcntl.flock(stream,fcntl.LOCK_UN)
@@ -122,7 +122,7 @@ def _save(paths, tool: str, turn: str | None = None) -> int:
                 entry["skipped"] = str(e)[:120]
         d.mkdir(parents=True, exist_ok=True)
         with open(man, "a") as f:
-            os.fchmod(f.fileno(),0o600)
+            private(f.fileno())
             f.write(json.dumps(entry) + "\n")
         n += 1
     return n
@@ -130,6 +130,16 @@ def _save(paths, tool: str, turn: str | None = None) -> int:
 
 # ---- which paths a tool call is about to change ------------------------------------------
 MUTATING = re.compile(r"^(rm|unlink|rmdir|mv|cp|trash|trash-put|gio|truncate|shred|sed|tee|install|ln|touch|chmod|dd)$")
+
+
+def _from_git_bash(p: str) -> str:
+    """/c/Users/x and /tmp/x, as Git Bash writes them, are C:/Users/x and the temp folder to everyone else."""
+    if not WINDOWS:
+        return p
+    if p.startswith("/tmp/"):
+        import tempfile
+        return tempfile.gettempdir() + p[4:]
+    return re.sub(r"^/([a-zA-Z])/", r"\1:/", p)
 
 
 def paths_from_shell(cmd: str) -> list[str]:
@@ -141,7 +151,7 @@ def paths_from_shell(cmd: str) -> list[str]:
             if not m.group(1).startswith("/dev/"):
                 out.append(m.group(1))
         try:
-            words = shlex.split(part, posix=True)
+            words = shlex.split(part.replace("\\", "/") if WINDOWS else part, posix=True)
         except ValueError:
             continue
         if not words:
@@ -173,9 +183,35 @@ def paths_from_shell(cmd: str) -> list[str]:
         out += args
     expanded = []
     for p in out:
-        p = os.path.expanduser(p)
+        p = _from_git_bash(os.path.expanduser(p))
         hits = glob.glob(p) if any(c in p for c in "*?[") else [p]
         expanded += hits[:500]
+    return expanded
+
+
+POWERSHELL = {"remove-item", "ri", "rm", "rmdir", "rd", "del", "erase", "clear-content", "clc", "rename-item", "ren", "rni",
+              "set-content", "sc", "add-content", "ac", "out-file", "tee-object", "tee", "new-item", "ni",
+              "move-item", "mi", "mv", "move", "copy-item", "cpi", "cp", "copy"}
+
+
+def paths_from_powershell(cmd: str) -> list[str]:
+    """Best effort, as above. Takes every plain word of a changing command: a word that isn't a path costs
+    nothing, a path that was missed can't be undone."""
+    out = []
+    for part in re.split(r"[;|{}\n]|&&", cmd):
+        words = re.findall(r"\"[^\"]*\"|'[^']*'|[^\s,()]+", part)
+        out += [words[i + 1] for i, w in enumerate(words[:-1]) if re.fullmatch(r"1?>{1,2}", w)]
+        if words and words[0].lower() in POWERSHELL:
+            args = [w for w in words[1:] if not re.match(r"-[A-Za-z]", w)]
+            out += args
+            if words[0].lower() in ("move-item", "mi", "mv", "move", "copy-item", "cpi", "cp", "copy") and len(args) > 1:
+                out += [args[-1].strip("\"'") + "/" + re.split(r"[\\/]", a.strip("\"'"))[-1] for a in args[:-1]]   # into a folder
+    expanded = []
+    for p in out:
+        p = re.sub(r"(?i)\$env:(\w+)", r"%\1%", p.strip("\"'"))
+        p = os.path.expandvars(os.path.expanduser(re.sub(r"(?i)^\$home(?=[\\/]|$)", "~", p)))
+        if p and "$" not in p and "\n" not in p and len(p) < 400:           # its own variables only PowerShell knows
+            expanded += (glob.glob(p) if any(c in p for c in "*?[") else [p])[:500]
     return expanded
 
 
@@ -184,8 +220,10 @@ def paths_for_tool(tool: str, inp: dict) -> list[str]:
         return [inp.get("file_path", "")] if inp.get("file_path") else []
     if tool == "NotebookEdit":
         return [inp.get("notebook_path", "")] if inp.get("notebook_path") else []
-    if tool == "Bash":
+    if tool in ("Bash", "Monitor"):
         return paths_from_shell(inp.get("command", ""))
+    if tool == "PowerShell":
+        return paths_from_powershell(inp.get("command", ""))
     return []
 
 
@@ -209,14 +247,25 @@ def save_progress(directory,value):
     staging=directory/(".recovery-"+secrets.token_hex(6))
     try:
         with staging.open("w") as stream:
-            os.fchmod(stream.fileno(),0o600);json.dump(value,stream,indent=2);stream.flush();os.fsync(stream.fileno())
+            private(stream.fileno());json.dump(value,stream,indent=2);stream.flush();os.fsync(stream.fileno())
         os.replace(staging,directory/"recovery.json")
     finally:
         if staging.exists():staging.unlink()
 
+def own_errand(d: Path) -> bool:
+    """Changed by a check or the nightly tidy-up, which nobody asked for just now: "undo that" never means these."""
+    if not d.name.startswith("job-"):
+        return False
+    try:
+        job = json.loads((HOME / "Martin/jobs" / d.name[4:] / "job.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return job.get("kind") == "check" or str(job.get("title", "")).startswith("Dream:")
+
+
 def undo(turn: str | None = None, guard=None) -> dict:
     """Restore recorded paths; preserve every displaced version and retry failed paths."""
-    cands=[d for d in turns() if not (d/"UNDONE").exists() and (not turn or d.name==turn)]
+    cands=[d for d in turns() if not (d/"UNDONE").exists() and (d.name==turn if turn else not own_errand(d))]
     if not cands:return {"ok":False,"why":"There's nothing of mine to undo."}
     d=cands[-1]
     with turn_lock(d.name):
@@ -233,7 +282,7 @@ def undo(turn: str | None = None, guard=None) -> dict:
             try:
                 if not entry["existed"]:
                     if p.exists() or p.is_symlink():
-                        dest=d/"undone"/(hashlib.sha256(key.encode()).hexdigest()[:20]+"-"+secrets.token_hex(4))/p.name
+                        dest=d/"removed"/(hashlib.sha256(key.encode()).hexdigest()[:20]+"-"+secrets.token_hex(4))/p.name
                         dest.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(p),dest)
                         state["copies"][key]=str(dest);removed.append(key)
                 else:
@@ -256,7 +305,7 @@ def undo(turn: str | None = None, guard=None) -> dict:
                 applied.add(key);state["applied"]=sorted(applied);state["errors"]=[];save_progress(d,state)
             except OSError as error:failed.append(f"{p} ({error})")
         state["errors"]=failed;state["skipped"]=skipped;state["at"]=time.time();save_progress(d,state)
-        if not failed:(d/"UNDONE").write_text(time.strftime("%F %T"))
+        if not failed:(d/"UNDONE").write_text(time.strftime("%Y-%m-%d %H:%M:%S"))
         return {"ok":not failed,"partial":bool(failed or skipped),"turn":d.name,"restored":restored,"removed":removed,"skipped":skipped+failed,"retryable":bool(failed),"copies":state["copies"],"why":"Some recorded files could not be recovered. Review the remaining paths before retrying." if failed else ""}
 
 

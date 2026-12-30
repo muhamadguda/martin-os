@@ -696,11 +696,7 @@ def act_and_report(scope, fn, settle=0.3, patience=2.5):
 
 # ---------------------------------------------------------------- the gate
 
-RISKY = re.compile(r"\b(delete|remove|erase|wipe|format|uninstall|send|submit|post|publish|reply|forward|"
-                   r"pay|purchase|buy|order|checkout|transfer|empty trash|discard|don.?t save|overwrite|"
-                   r"sign out|log ?out|shut ?down|restart|reboot|power ?off|factory|reset|revoke|"
-                   r"permanently|move to trash|trash)\b", re.I)
-RISKY_KEYS = {"shift+delete", "ctrl+return", "ctrl+enter", "ctrl+shift+delete"}
+from martin.gate import RISKY_KEYS, RISKY_PRESS as RISKY  # noqa: E402
 
 
 def gate(what: str, o=None):

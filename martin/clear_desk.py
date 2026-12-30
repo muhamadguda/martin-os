@@ -5,7 +5,7 @@ member receives a compositor fullscreen override; its original compositor and
 client fullscreen states are restored on switch/return. Durable session receipts
 keep Return available after a shell restart. No windows move, close, or relaunch.
 """
-import fcntl
+from martin.host import fcntl
 import json
 import os
 import subprocess

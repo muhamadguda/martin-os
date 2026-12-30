@@ -16,6 +16,7 @@ import threading
 import time
 from unittest.mock import patch
 
+from platform_help import only_mine, runnable
 from martin import jobs as J
 
 
@@ -79,6 +80,7 @@ while True:
  i+=1
 ''')
     fake.chmod(0o700)
+    fake = runnable(fake)
     with patch.object(J, 'ROOT', root/'jobs'), patch.object(J, 'HOME', root), patch.object(J.shutil, 'which', return_value=str(fake)):
         m = Daemon(); jobs = J.Jobs(m); j = new_job(jobs)
         outcome = []
@@ -100,7 +102,7 @@ while True:
         j = new_job(jobs, ref='decisions')
         q = jobs.ask(j.id, 'Which currency?')
         assert jobs.pending(j)[0]['id'] == q
-        assert (j.dir/'pending.json').stat().st_mode & 0o777 == 0o600
+        assert only_mine(j.dir/'pending.json')
         assert 'Horus Repair' in jobs.waiting()
         jobs.steer(j.id, 'Also cover punctuality')
         assert jobs.pending(j)[0]['id'] == q  # Unrelated guidance is not an answer.

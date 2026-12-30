@@ -9,11 +9,12 @@ which costs well under a second more than asking the brain directly.
 
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
 from pathlib import Path
+
+from martin import host
 
 HOME = Path.home()
 WORK = HOME / "Martin"
@@ -21,7 +22,7 @@ LANE_DIR = HOME / ".local/share/martin/fast"      # no CLAUDE.md here: nothing a
 ESCALATE = "ESCALATE"
 
 PROMPT = """\
-You are {Name}, the voice of the AI that runs this laptop (Omarchy Linux, KDE Plasma).
+You are {Name}, the voice of the AI that runs {machine}.
 You are {Name}'s quick-reply side. {Name}'s full side has tools and does all the work;
 you hand a message over to it by replying with exactly the word ESCALATE and nothing else.
 
@@ -57,6 +58,36 @@ When you answer:
 """
 
 
+def claude_stop(proc):
+    """Ask Claude Code to stop its turn; the conversation stays."""
+    def send():
+        proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"int-{time.time_ns()}",
+                                     "request": {"subtype": "interrupt"}}) + "\n")
+        proc.stdin.flush()
+    return send
+
+
+def stop_turn(brain, send, seconds):
+    """Stop this turn politely, and end the program if it doesn't listen. Never waits: a program that has stopped
+    reading would block the write for good, and with it whoever asked."""
+    proc = brain.proc
+
+    def ask():
+        try:
+            send()
+        except (ValueError, OSError):
+            pass
+
+    def kill():
+        if brain.busy and brain.proc is proc and proc.poll() is None:
+            print(f"{getattr(brain, 'name', 'fast')}: interrupt ignored, killing", flush=True)
+            proc.kill()
+    threading.Thread(target=ask, daemon=True).start()
+    late = threading.Timer(seconds, kill)
+    late.daemon = True
+    late.start()
+
+
 class FastError(Exception):
     pass
 
@@ -90,17 +121,17 @@ class FastLane:
 
     @staticmethod
     def available():
-        return bool(shutil.which("claude") or (HOME / ".local/share/mise/shims/claude").exists())
+        return Path(host.claude_bin()).exists()
 
     def _prompt(self):
         name = self.persona.get("name", "Martin")
-        return (PROMPT.replace("{Name}", name)
+        return (PROMPT.replace("{Name}", name).replace("{machine}", host.MACHINE)
                 .replace("{personality}", self.persona.get("personality", "").strip())
                 .replace("{memory}", _memory()))
 
     def _spawn(self):
         LANE_DIR.mkdir(parents=True, exist_ok=True)
-        claude = shutil.which("claude") or str(HOME / ".local/share/mise/shims/claude")
+        claude = host.claude_bin()
         cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages",
                "--model", self.cfg.get("fast_model", "sonnet"), "--effort", "low",
@@ -135,18 +166,7 @@ class FastLane:
         if not self.busy or not self.proc:
             return
         self.interrupted = True
-        proc = self.proc
-        try:
-            proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"int-{time.time_ns()}",
-                                         "request": {"subtype": "interrupt"}}) + "\n")
-            proc.stdin.flush()
-        except (BrokenPipeError, ValueError, OSError):
-            pass
-
-        def kill():
-            if self.busy and proc.poll() is None:
-                proc.kill()
-        threading.Timer(3.0, kill).start()
+        stop_turn(self, claude_stop(self.proc), 3.0)
 
     def ask(self, text: str, first_token_timeout: float = 6.0):
         """The answer, or None when the full brain should take this one. Answer text

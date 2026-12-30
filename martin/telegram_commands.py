@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from martin import host
+
 HOME = Path.home()
 MEM = HOME / "Martin" / "memory"
 NOTES = MEM / "notes.md"
@@ -67,8 +69,8 @@ class Cmd:
 
 def run(cmd, timeout: float = 15, input: str | None = None) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=input,
-                           shell=isinstance(cmd, str))
+        r = subprocess.run(host.shell(cmd) if isinstance(cmd, str) else cmd, capture_output=True, text=True,
+                           timeout=timeout, input=input)
         return (r.stdout or r.stderr or "").strip()
     except subprocess.TimeoutExpired:
         return "(timed out)"
@@ -1044,6 +1046,11 @@ h_load = _only("load")
 h_runwatch = _watch("run")
 h_pausewatch = _watch("pause")
 h_resumewatch = _watch("resume")
+
+
+if host.WINDOWS:
+    from martin.host import commands as _windows
+    globals().update({k: v for k, v in vars(_windows).items() if k.startswith(("h_", "do_"))})
 
 
 def lookup(name: str) -> Cmd | None:

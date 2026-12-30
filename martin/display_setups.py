@@ -5,7 +5,7 @@ Only matching connected output identities can receive a saved layout. Each trial
 has a detached watchdog; confirmation marks a setup eligible for opt-in hotplug
 restoration. Runtime monitor rules leave user Hyprland config files untouched.
 """
-import fcntl
+from martin.host import fcntl
 import hashlib
 import json
 import math

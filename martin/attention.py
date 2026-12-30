@@ -34,6 +34,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 STATE = Path.home() / "Martin" / "memory" / "attention.json"
 
 MEETING = re.compile(r"zoom|teams|webex|skype|jitsi|google meet|meet\.google|whereby|gotomeeting|"
@@ -279,7 +281,7 @@ class Attention:
         """urgency: low | normal | urgent  ->  "speak" | "show" | "hold".
         hold = keep it for when the context clears (the heartbeat digests what was held)."""
         mode, ctx = self.current_mode(), self.context(playing=True)
-        if ctx["locked"]:
+        if ctx["locked"] and not (urgency == "urgent" and self.m.ambient.curtain()):
             return "hold"
         if self.m.state != "idle":
             return "show" if urgency != "low" else "hold"
@@ -338,6 +340,9 @@ class Attention:
 
 def media_playing() -> bool:
     """Any MPRIS player playing right now (Spotify, a browser tab...)."""
+    if WINDOWS:
+        from martin.host import desktop
+        return bool((desktop.now_playing() or {}).get("playing"))
     try:
         names = subprocess.run(["qdbus6"], capture_output=True, text=True, timeout=2).stdout.split()
         for n in (x for x in names if x.startswith("org.mpris.MediaPlayer2.")):

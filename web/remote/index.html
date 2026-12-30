@@ -1,7 +1,13 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080e20"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><title>MARTIN · With you</title></head>
-<body><main><header><span class="brand">M / OS</span><span id="connection" role="status">Connecting</span><button id="speak" aria-pressed="false" title="Read replies aloud on this phone">Voice off</button></header>
-<section class="presence"><div id="orb" data-state="idle" aria-hidden="true"><div></div></div><p class="eyebrow">YOUR INTELLIGENCE, WITH YOU</p><h1 id="name">MARTIN</h1><p id="state" aria-live="polite">Ready when you are.</p></section>
-<section id="pairing" hidden><h2>A trusted connection</h2><p>Name this phone to pair it with your laptop.</p><form id="pair-form"><input id="device" maxlength="48" placeholder="My phone" aria-label="Device name" required><button>Pair phone</button></form></section>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#16171a"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><title>MARTIN</title></head>
+<body><main>
+<header><div id="orb" data-state="idle" aria-hidden="true"><i></i></div><div class="who"><h1 id="name">MARTIN</h1><p id="state" aria-live="polite">Ready</p></div><button id="speak" class="quiet" aria-pressed="false" title="Read replies aloud on this phone">Voice off</button></header>
+<p id="connection" role="status">Connecting</p>
+<section id="pairing" class="card" hidden><h2>Pair this phone</h2><p>Give it a name, so you can remove it later.</p><form id="pair-form"><input id="device" maxlength="48" placeholder="My phone" aria-label="Device name" required><button class="primary">Pair</button></form></section>
 <section id="conversation" aria-label="Conversation"><p id="heard"></p><div id="reply" aria-live="polite"></div><div id="artifact"></div></section>
-<p id="message" role="status"></p><footer><button id="talk" class="talk" disabled aria-label="Hold to talk">Hold to talk <span>↟</span></button><button id="cancel" title="Cancel the current request">Stop</button><form id="ask-form"><input id="text" autocomplete="off" maxlength="8000" placeholder="Or write a thought…" aria-label="Message"><button aria-label="Send message">↗</button></form><p class="privacy">PAIRED WITH YOUR LAPTOP · ENCRYPTED</p></footer></main><script src="/app.js" defer></script></body></html>
+<section id="handed" class="card" hidden><h2>From your PC</h2><div id="items"></div></section>
+<section id="tasks" class="card" hidden><h2>At work</h2><div id="jobs"></div></section>
+<p id="message" role="status"></p>
+<footer><form id="ask-form"><input id="text" autocomplete="off" maxlength="8000" placeholder="Write to MARTIN" aria-label="Message"><button class="primary" aria-label="Send message">Send</button></form>
+<div class="row"><button id="talk" disabled>Hold to talk</button><button id="give" class="quiet" title="Hand this text or link to your PC">Give to PC</button><button id="cancel" class="quiet" title="Cancel the current request">Stop</button></div></footer>
+</main><script src="/app.js" defer></script></body></html>

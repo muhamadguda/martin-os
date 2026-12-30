@@ -2,6 +2,7 @@
 import json,tempfile,time,os
 from pathlib import Path
 from unittest.mock import patch
+from platform_help import runnable
 from martin import jobs as J
 class Daemon:
  cfg={'jobs_speak':False,'jobs_connectors':True}
@@ -20,7 +21,7 @@ settings=json.loads(args[args.index('--settings')+1]);assert settings['hooks']['
 Path('worker-args.json').write_text(json.dumps(args))
 message=json.loads(sys.stdin.readline());print(json.dumps(dict(message,isReplay=True)),flush=True)
 print(json.dumps(dict(type='result',result='Reviewed result',subtype='success',is_error=False)),flush=True)
-''');fake.chmod(0o700)
+''');fake.chmod(0o700);fake=runnable(fake)
  with patch.object(J,'ROOT',root/'jobs'),patch.object(J,'HOME',root),patch.object(J.shutil,'which',side_effect=lambda name:str(fake) if name=='claude' else None):
   jobs=J.Jobs(Daemon());jobs._pump=lambda:None;jobs._announce=lambda j:None
   for included in [False,True]:

@@ -38,6 +38,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 HOME = Path.home()
 MEM = HOME / "Martin" / "memory"
 WATCHES = MEM / "watches.json"
@@ -50,7 +52,9 @@ TONE = {"low": "info", "normal": "warn", "urgent": "urgent"}
 DREAM_PROMPT = ("Dream: consolidate MARTIN's memory, the way sleep does. Read today's journal (~/Martin/memory/journal/) and today's logs, "
                 "then update memory/user.md, preferences.md, the project files and self/history.md (true events only, nothing invented). "
                 "Merge duplicates, remove entries that are stale or wrong, keep every entry short and dated. Touch nothing outside "
-                "~/Martin/memory. Finish by appending a three-line summary of what changed to memory/dreams.md.")
+                "~/Martin/memory. The memory is an Obsidian vault: what you learned about a person, project or fact goes in its own note "
+                "(`martin notes save \"<title>\" \"<one fact>\" --in people|projects|facts --link \"<other notes>\"`), and something the user promised "
+                "or is waiting for in `martin notes promise \"<what>\" --to <who> --by <date>`; only what was really said. Finish by appending a three-line summary of what changed to memory/dreams.md.")
 
 CHECKLIST_TEMPLATE = """# Heartbeat checklist
 
@@ -150,6 +154,7 @@ class Heartbeat:
         self.stalled = {}
         self.machine_hist: dict = {}
         self.last_machine: dict = {}
+        self.waiting: dict[str, float] = {}         # watch id: when to ask the budget again
 
     # ---- files ----
     @staticmethod
@@ -199,6 +204,10 @@ class Heartbeat:
 
     def tick(self, force: bool = False):
         """One beat (once a minute): due watches always; the senses every few minutes."""
+        from martin import abilities, guardrails
+        if guardrails.panicked():
+            return
+        abilities.tick(self.m)
         if not self.enabled() and not force:
             return
         self.ticks += 1
@@ -260,7 +269,7 @@ class Heartbeat:
         except OSError:
             pass
         try:
-            out = subprocess.run(["systemctl", "--user", "--failed", "--no-legend", "--plain"],
+            out = "" if WINDOWS else subprocess.run(["systemctl", "--user", "--failed", "--no-legend", "--plain"],
                                  capture_output=True, text=True, timeout=5).stdout
             units = sorted(l.split()[0] for l in out.splitlines() if l.strip())
         except (OSError, subprocess.SubprocessError):
@@ -499,8 +508,13 @@ class Heartbeat:
             if live else "I'm not watching anything right now."
 
     def _due(self, w, now) -> bool:
-        if not w["active"] or w.get("job"):
+        if not w["active"]:
             return False
+        if w.get("job"):
+            j = self.m.jobs.jobs.get(w["job"])
+            if j and j.status in ("queued", "running"):
+                return False
+            w["job"] = None                 # cancelled, or MARTIN restarted under it: check_done never came
         if w.get("until") and now > w["until"]:
             w["active"] = False
             return False
@@ -519,12 +533,28 @@ class Heartbeat:
     def run_due_watches(self):
         now = time.time()
         for w in list(self.watches):
-            if self._due(w, now):
+            if self._due(w, now) and self._affordable(w, now):
                 self.run_watch(w)
         for w in list(self.watches):                  # finished one-offs go away; expired ones too
             if (w.get("once_at") and w["runs"] and not w.get("job")) or (w.get("until") and now > w["until"] + 86400):
                 self.watches.remove(w)
                 self._save_watches()
+
+    def _affordable(self, w, now) -> bool:
+        """The budget for what he does on his own. A watch that has to wait is due again as soon as there is room."""
+        if now < self.waiting.get(w["id"], 0):
+            return False
+        from martin import budget
+        ok, why = budget.allow(self.m.cfg, w["id"])
+        if ok:
+            self.waiting.pop(w["id"], None)
+            return True
+        self.waiting[w["id"]] = now + 900
+        self.m.log({"event": "budget-wait", "watch": w["id"], "why": why})
+        if "limit" in why:                          # once a day, for all of them together
+            self.alert("budget", "My own checks are waiting", why[0].upper() + why[1:] + ". What you ask for still runs.",
+                       urgency="low", cool=20 * 3600)
+        return False
 
     def run_watch(self, w):
         w["last_run"] = time.time()
@@ -553,9 +583,11 @@ class Heartbeat:
             w["job"], w["runs"] = None, w["runs"] + 1
         if j.status != "done" or not raw.strip():
             if w:
-                w["last_said"] = "(check failed: " + (j.error or "no answer")[:60] + ")"
+                w["last_said"] = "(check failed: " + (j.error or "no answer")[:200] + ")"
                 self._save_watches()
-            self.m.log({"event": "check-failed", "watch": wid, "error": (j.error or "")[:120]})
+            self.m.log({"event": "check-failed", "watch": wid, "error": (j.error or "")[:200]})
+            if w and w.get("once_at"):              # it won't come round again, and he is counting on it
+                self.alert(f"watch:{wid}:failed", w["title"], "I couldn't do this check. " + (j.error or "There was no answer."))
             return
         r = parse_check(raw)
         key = f"watch:{wid}" if wid != "_think" else "think"
@@ -574,6 +606,12 @@ class Heartbeat:
         if unchanged:
             return
         say = r["say"] or "Nothing new."
+        if w and w.get("then") and not r["nothing"]:    # a mail trigger: what the user wanted done when it comes
+            from martin import triggers
+            t = next((t for t in triggers.load() if t.get("watch") == w["id"]), None)
+            if t:
+                triggers.fire(self.m, t, say)
+                return
         acts = [{"id": f"a{i}", "label": a["label"], "request": a["request"]} for i, a in enumerate(r["actions"])]
         if getattr(j, "artifact", None):
             acts.insert(0, {"id": "show", "label": "Show", "job": j.id})
@@ -593,6 +631,9 @@ class Heartbeat:
                 return                                  # he's up and about: wait for a quiet moment
         if any(str(getattr(j, "title", "")).startswith("Dream") and j.status in ("queued", "running") for j in self.m.jobs.jobs.values()):
             return
+        from martin import budget
+        if not force and not budget.allow(self.m.cfg)[0]:
+            return
         self.state["dream_day"] = today
         self._save()
         self.m.jobs.start("Dream: tidy memory", DREAM_PROMPT)
@@ -611,6 +652,9 @@ class Heartbeat:
             return
         items = self.open_items()
         if not items and not force:
+            return
+        from martin import budget
+        if not force and not budget.allow(self.m.cfg)[0]:
             return
         self.last_think_job = now
         checklist = ""

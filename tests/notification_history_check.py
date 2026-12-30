@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import time
 from unittest.mock import patch
+from platform_help import only_mine
 from martin import notification_history as history
 
 with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,{'XDG_CONFIG_HOME':directory}):
@@ -11,7 +12,7 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,{'XDG_CONF
     assert history.write(dict(items=[row],quiet=True))['ok']
     assert history.read()['items'][0]['body']=='A notification'
     assert history.read()['quiet']
-    assert history.path().stat().st_mode & 0o777 == 0o600
+    assert only_mine(history.path())
     rows=[dict(row,key=str(i)) for i in range(150)]
     history.write(dict(items=rows+[dict(row,key='old',created=time.time()-history.MAX_AGE-1)]))
     assert len(history.read()['items'])==100 and history.read()['items'][0]['key']=='50'

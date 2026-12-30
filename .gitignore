@@ -12,3 +12,6 @@ identity/forge/__pycache__/
 
 # nested projects with their own repos (e.g. nota)
 projects/
+
+# fetched by install.ps1 from the newest release
+/smooth.exe

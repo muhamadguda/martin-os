@@ -1,5 +1,5 @@
 """Offline correctness checks: python tests/recall_check.py (venv numpy required)."""
-import fcntl
+from martin.host import fcntl
 import hashlib
 import io
 from unittest.mock import patch
@@ -12,7 +12,8 @@ import zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
-from martin.recall import Recall, MODELS, fuse, fts_query, configured_model
+from platform_help import only_mine
+from martin.recall import Recall, MODEL, MODELS, fuse, fts_query, configured_model
 
 
 class FakeEncoder:
@@ -45,7 +46,7 @@ def run():
         log = logs / '2026-01-01.jsonl'
         entry = dict(ts='2026-01-01T12:00:00Z', heard='dog', reply='dog walks')
         log.write_text(json.dumps(entry) + '\ninvalid\n' + json.dumps({'event': 'notice', 'heard': 'private', 'reply': 'private'}))
-        r = Recall(home=home, db=home / 'test.db')
+        r = Recall(home=home, db=home / 'test.db', model=MODEL)
         r.encoder = FakeEncoder()
         assert r.index('memory')['changed'] == 2
         assert r.stats()['chunks'] == 2
@@ -71,7 +72,7 @@ def run():
         assert r.index('files')['changed'] == 1
         assert len(r.search('cat', kind='files')) == 1
         # A separate instance must see subsequent commits and invalidations.
-        other = Recall(home=home, db=r.db)
+        other = Recall(home=home, db=r.db, model=MODEL)
         other.encoder = FakeEncoder()
         assert other.search('cat', kind='files')
         (docs / 'cats.txt').unlink()
@@ -117,17 +118,24 @@ def run():
             download.download(target, 'https://example.invalid/model', len(payload), hashlib.sha256(payload).hexdigest())
         assert target.read_bytes() == payload and 0 not in requests
         assert not list(home.glob('fixture.onnx.part-*'))
-        assert r.db.stat().st_mode & 0o777 == 0o600
+        assert only_mine(r.db)
         print('PASS: incremental reuse, append, deletion, filters, context, exclusions, external commits, private database, budget resume, DOCX/ODT, writer lock, resumable download')
 
 
 def hybrid_checks():
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         home = Path(tmp)
         memory = home / 'Martin/memory'
         memory.mkdir(parents=True)
         note = memory / 'BUG-1234.md'
         note.write_text('cat ' + 'filler ' * 70 + 'tailword المكتبة كِتَاب')
+        plans = memory / 'plans.md'
+        plans.write_text('# plans\nLisbon in March with Omar.')
+        w = Recall(home=home, db=home / 'words.db', model='words')         # no model, no download
+        assert w.index('memory')['complete'] and w.stats()['vectors'] == 0
+        assert w.search('lisbon')[0]['match'] == 'words' and not w.search('Portugal')
+        assert w.refresh()['complete']
+        plans.unlink()
         r = Recall(home=home, db=home / 'hybrid.db', model='all-MiniLM-L6-v2')
         r.encoder = FakeEncoder()
         r.index('memory')
@@ -168,7 +176,7 @@ def hybrid_checks():
         (memory / 'z.md').write_text('dog rareidentifier')
         r.index('memory')
         hits = r.search('cat rareidentifier', k=60)
-        assert next(h for h in hits if h['path'].endswith('/z.md'))['match'] == 'words'
+        assert next(h for h in hits if Path(h['path']).name == 'z.md')['match'] == 'words'
         assert r.search('unseen')[0]['match'] == 'meaning'
         assert r.search('cat')[0]['match'] == 'both'
         # Switching models suppresses stale vectors until explicit indexing, then reuses new ones.

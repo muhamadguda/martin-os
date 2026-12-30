@@ -13,7 +13,7 @@ or inference batch may overrun); initial download is outside the budget. Search
 and context_for are synchronous: warm up on a worker before serving requests.
 The private database contains source excerpts; no payloads are written to logs.
 """
-import fcntl
+from martin.host import fcntl, nice_thread
 import hashlib
 import json
 import os
@@ -49,6 +49,7 @@ MODELS = {
         },
     },
 }
+WORDS = 'words'
 REVISION = MODELS[MODEL]['revision']
 CHECKSUMS = {name: asset[1] for name, asset in MODELS[MODEL]['assets'].items()}
 
@@ -81,7 +82,7 @@ MAX_BYTES = 20 * 1024 * 1024
 TEXT_BYTES = 16384
 SKIP = {'node_modules', 'venv', 'env', '__pycache__', 'cache', 'caches',
         'passwords', 'password-store', 'browser', 'firefox', 'chromium', 'google-chrome',
-        'camoufox', 'brave', 'vivaldi', 'profiles', 'site-packages', 'dist', 'build'}
+        'camoufox', 'brave', 'vivaldi', 'profiles', 'site-packages', 'dist', 'build', 'target'}
 TEXT = set('txt md rst csv json yaml yml toml py js ts tsx jsx c h cpp rs go sh css html tex sql qml xml ini conf lua rb java kt swift cs php r service'.split())
 MEDIA = set('jpg jpeg png webp gif svg heic mp3 mp4 wav mov'.split())
 
@@ -99,7 +100,7 @@ def iso(value):
 def safe(path):
     if re.search(r'(password|credential|secret|token|id_rsa|id_ed25519|\.pem$|\.key$|\.kdbx?$)', path.name, re.I):
         return False
-    return not any(p.startswith('.') or p.lower() in SKIP for p in path.parts) and not path.is_symlink()
+    return not any(p.startswith('.') or p.lower() in SKIP for p in path.parts) and not path.is_symlink() and not path.is_junction()
 
 
 from martin.recall_words import pieces
@@ -167,13 +168,14 @@ class Encoder:
 class Recall:
     def __init__(self, db=None, home=None, model_dir=None, model=None):
         self.model = model or configured_model()
-        if self.model not in MODELS:
-            raise ValueError(f"Unsupported recall_model: {self.model}; choose {list(MODELS)}")
-        self.identity = f'{self.model}:{MODELS[self.model]["revision"]}:windows800:v2'
+        self.words = self.model == WORDS          # no download: matches what was written, not what was meant
+        if not self.words and self.model not in MODELS:
+            raise ValueError(f"Unsupported recall_model: {self.model}; choose {[WORDS, *MODELS]}")
+        self.identity = f'{WORDS}:v2' if self.words else f'{self.model}:{MODELS[self.model]["revision"]}:windows800:v2'
         self.home = Path(home or Path.home())
         data = Path.home() / '.local/share/martin'
         self.db = Path(db or os.environ.get('MARTIN_RECALL_DB', data / 'recall.db'))
-        self.encoder = Encoder(Path(model_dir or data / 'models' / self.model), self.model)
+        self.encoder = None if self.words else Encoder(Path(model_dir or data / 'models' / self.model), self.model)
         self.index_lock = threading.Lock()
         self.snapshot_lock = threading.Lock()
         self.snapshots = {}
@@ -236,7 +238,7 @@ class Recall:
 
     def paths(self, kind):
         def scan_error(error):
-            if not isinstance(error, FileNotFoundError):
+            if not isinstance(error, (FileNotFoundError, PermissionError)):
                 raise error
 
         roots = [self.home / 'Martin/memory', self.home / 'Martin/logs'] if kind == 'memory' else [self.home]
@@ -245,7 +247,7 @@ class Recall:
                 continue
             for base, dirs, files in os.walk(root, followlinks=False, onerror=scan_error):
                 dirs[:] = sorted(d for d in dirs if safe(Path(base) / d) and
-                                 (kind != 'files' or Path(base) / d != self.home / 'Martin'))
+                                 (kind != 'files' or Path(base) / d not in (self.home / 'Martin', self.home / 'AppData')))
                 if kind == 'memory' and root.name == 'logs':
                     dirs[:] = []
                 for name in sorted(files):
@@ -329,12 +331,11 @@ class Recall:
                 fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return {'busy': True}
-            if hasattr(os, 'getpriority'):
-                if os.getpriority(os.PRIO_PROCESS, 0) < 10:
-                    os.nice(10 - os.getpriority(os.PRIO_PROCESS, 0))
+            nice_thread()
             if budget_s == 0:
                 return {**result, 'complete': False, 'seconds': 0, 'cpu_seconds': 0}
-            self.encoder.prepare(download=True)
+            if not self.words:
+                self.encoder.prepare(download=True)
             deadline = time.monotonic() + budget_s if budget_s is not None else float('inf')
             with self.connect() as conn:
                 previous = conn.execute("SELECT value FROM meta WHERE key='model'").fetchone()[0]
@@ -395,7 +396,7 @@ class Recall:
                                 continue
                             chunks = list(self.extract(path, category, raw, stat.st_mtime))
                             records = [(source, when, text, hashlib.sha256(text.encode()).hexdigest()) for source, when, text in chunks]
-                            missing = {h: text for _, _, text, h in records if not conn.execute('SELECT 1 FROM vectors WHERE hash=?', (h,)).fetchone()}
+                            missing = {} if self.words else {h: text for _, _, text, h in records if not conn.execute('SELECT 1 FROM vectors WHERE hash=?', (h,)).fetchone()}
                             items = list(missing.items())
                             for offset in range(0, len(items), 8):
                                 if time.monotonic() >= deadline:
@@ -467,7 +468,7 @@ class Recall:
                     'ORDER BY bm25(chunks_fts), f.rowid LIMIT ?', (expression, kind, cutoff, limit))] if expression else []
         by_id = {r[0]: r for r in rows}
         cosine, meaning = {}, []
-        if ids and identity == self.identity:
+        if ids and not self.words and identity == self.identity:
             try:
                 scores = np.einsum('ij,j->i', matrix, self.encoder.query(query))
                 cosine = dict(zip(ids, map(float, scores)))
@@ -499,7 +500,7 @@ class Recall:
             json.dumps({key: h[key] for key in ('path', 'when', 'preview')}, ensure_ascii=False) for h in hits) + '\n[/Recalled memories]'
 
     def refresh(self, max_seconds=20):
-        if not all((self.encoder.directory / name).exists() for name in ('model.onnx', 'tokenizer.json')):
+        if not self.words and not all((self.encoder.directory / name).exists() for name in ('model.onnx', 'tokenizer.json')):
             return {'ready': False, 'reason': 'Run martin recall --index first'}
         return self.index('all', budget_s=max_seconds)
 
@@ -557,7 +558,10 @@ def memories_for(text, k=3, fresh_secs=3600):
         hits = default()._search(text, k=8)
     except (OSError, ValueError, sqlite3.Error):
         return pinned
-    floor = 0.45 if PAST.search(text.lower()) else 0.6
+    past = PAST.search(text.lower())
+    floor = 0.45 if past else 0.6
+    if default().words:                         # shared words prove little: only when they ask about the past
+        floor = -1 if past else 2
     now = time.time()
     keep = [h for h in hits if h['_cosine'] >= floor and now - stamp(h['when']) > fresh_secs][:k]
     if not keep:

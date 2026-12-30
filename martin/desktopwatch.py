@@ -15,6 +15,8 @@ import threading
 import time
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 PLUGIN = "martin-desktopwatch"
 MARK = "MARTIN_DESKTOP_COVERED="
 
@@ -57,6 +59,8 @@ class DesktopWatch:
         self.rect = None
         self._lock = threading.Lock()
         self._follower = None
+        if WINDOWS:                 # no desktop widget there: Smooth's orb lives in the bar
+            return
         threading.Thread(target=self._follow, daemon=True).start()
 
     _sd = {"t": 0.0, "v": False}
@@ -74,9 +78,11 @@ class DesktopWatch:
         return self._sd["v"]
 
     def widget_visible(self) -> bool:
-        return self.rect is not None and (self.showing_desktop() or not self.covered)
+        return not WINDOWS and self.rect is not None and (self.showing_desktop() or not self.covered)
 
     def set_rect(self, x, y, w, h):
+        if WINDOWS:
+            return
         rect = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
         with self._lock:
             if rect == self.rect:
@@ -88,7 +94,8 @@ class DesktopWatch:
         with self._lock:
             self.rect = None
             self.covered = True
-        self._unload()
+        if not WINDOWS:
+            self._unload()
 
     # ---- KWin script ----
     def _qdbus(self, *args):

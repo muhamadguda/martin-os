@@ -1,7 +1,8 @@
 """Private user memory visibility and pins; no model or daemon dependency."""
-import fcntl,json,os,tempfile
+import json,os,tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from martin.host import fcntl,private
 
 def path():return Path.home()/'.config/martin/memory-policy.json'
 def load():
@@ -16,7 +17,7 @@ def hidden(value,source,digest):return source in value['notes'] or digest in val
 def lock():
  folder=path().parent;folder.mkdir(parents=True,exist_ok=True)
  with (folder/'.memory-policy.lock').open('a') as stream:
-  os.fchmod(stream.fileno(),0o600);fcntl.flock(stream,fcntl.LOCK_EX)
+  private(stream.fileno());fcntl.flock(stream,fcntl.LOCK_EX)
   try:yield
   finally:fcntl.flock(stream,fcntl.LOCK_UN)
 def write(value):
@@ -27,7 +28,7 @@ def atomic(target,text):
  fd,stage=tempfile.mkstemp(prefix='.memory-',dir=target.parent)
  try:
   with os.fdopen(fd,'w') as stream:
-   os.fchmod(stream.fileno(),0o600);stream.write(text);stream.flush();os.fsync(stream.fileno())
+   private(stream.fileno());stream.write(text);stream.flush();os.fsync(stream.fileno())
   os.replace(stage,target)
  finally:
   if os.path.exists(stage):os.unlink(stage)

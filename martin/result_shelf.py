@@ -7,7 +7,8 @@ import os
 import re
 from pathlib import Path
 import tempfile
-from urllib.parse import urlsplit, unquote
+from martin.host import file_path, private
+from urllib.parse import urlsplit
 from martin import resource_search as R
 
 TYPES=set('text image gallery chart table options sources stats callout steps checklist list timeline code quote keyvalue hero progress timer media profile'.split())
@@ -22,7 +23,7 @@ def preview(artifact):
         if isinstance(value,str):
             if key in ('src','image'):
                 url=urlsplit(value)
-                raw=unquote(url.path) if url.scheme=='file' and url.netloc in ('','localhost') else value if not url.scheme else ''
+                raw=file_path(url.path) if url.scheme=='file' and url.netloc in ('','localhost') else value if not url.scheme else ''
                 path=R.safe_file(raw) if raw else None
                 return path.as_uri() if path and path.stat().st_size<=20_000_000 else ''
             cap=50000 if key in ('text','code') else 1000
@@ -86,7 +87,7 @@ def file_result(value):
     fd,name=tempfile.mkstemp(prefix='.result-',dir=path.parent)
     try:
         with os.fdopen(fd,'w') as stream:
-            os.fchmod(stream.fileno(),0o600);json.dump(artifact,stream,ensure_ascii=False,indent=2);stream.flush();os.fsync(stream.fileno())
+            private(stream.fileno());json.dump(artifact,stream,ensure_ascii=False,indent=2);stream.flush();os.fsync(stream.fileno())
         if value['version']!=fingerprint(path):raise ValueError('This result changed. Refresh before filing it.')
         os.replace(name,path)
     finally:

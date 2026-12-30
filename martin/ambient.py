@@ -20,8 +20,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from martin.host import WINDOWS
+
 
 def battery():
+    if WINDOWS:
+        from martin.host import desktop
+        b = desktop.battery()
+        return (b["pct"], b["status"].lower()) if b else (None, "")
     try:
         bat = next(Path("/sys/class/power_supply").glob("BAT*"))
         return int((bat / "capacity").read_text().strip()), (bat / "status").read_text().strip().lower()
@@ -68,18 +74,34 @@ class Ambient:
     def start(self):
         # Started while the screen is already locked (e.g. MARTIN restarted): know it.
         try:
-            out = subprocess.run(["qdbus6", "org.freedesktop.ScreenSaver", "/ScreenSaver",
+            out = "" if WINDOWS else subprocess.run(["qdbus6", "org.freedesktop.ScreenSaver", "/ScreenSaver",
                                   "org.freedesktop.ScreenSaver.GetActive"], capture_output=True, text=True, timeout=3).stdout
             if out.strip() == "true":
                 self.locked_since = time.time()
         except (OSError, subprocess.SubprocessError):
             pass
-        threading.Thread(target=self._watch_lock, daemon=True).start()
+        threading.Thread(target=self._poll_lock if WINDOWS else self._watch_lock, daemon=True).start()
         threading.Thread(target=self._watch_battery, daemon=True).start()
         # First start of the day with the screen already unlocked (e.g. just logged in).
         threading.Timer(8.0, lambda: self.maybe_brief()).start()
 
     # ---- lock / unlock ----
+    def _poll_lock(self):
+        """Windows: asking whether the session is locked costs microseconds, so just ask."""
+        from martin.host import desktop
+        while True:
+            locked = desktop.locked()
+            if locked != (self.locked_since is not None):
+                self._lock_changed(locked)
+            time.sleep(1)
+
+    def curtain(self) -> bool:
+        """Only Smooth's curtain is down, which also falls while you sit there: still in earshot, maybe."""
+        if not WINDOWS:
+            return False
+        from martin.host import desktop
+        return desktop.curtain()
+
     def _watch_lock(self):
         rule = "type='signal',interface='org.freedesktop.ScreenSaver',member='ActiveChanged'"
         while True:

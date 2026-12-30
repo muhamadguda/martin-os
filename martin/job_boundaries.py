@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 from martin.gate import classify_tool
-POLICIES={'read_only','review_changes'}
+POLICIES={'read_only','review_changes','practice'}
 READ_TOOLS={'Read','Glob','Grep','WebSearch','WebFetch','TodoWrite','TaskCreate','TaskUpdate','TaskGet','TaskList'}
 def tool_policy(job,tool,inp):
  policy=getattr(job,'policy','standard') or 'standard'
@@ -13,6 +13,7 @@ def tool_policy(job,tool,inp):
   name=tool.rsplit('__',1)[-1];words=set(re.split(r'[_\-]+|(?<=[a-z])(?=[A-Z])',name));words={w.lower() for w in words}
   safe=bool(words & {'get','list','search','read','fetch','query','find','lookup','describe'}) and not words & {'send','reply','forward','create','update','delete','remove','write','edit','draft','set','add','post','publish','share','invite','upload','move','rename','execute'} and not classify_tool(tool,inp)
   if safe:return 'allow','Connected read inside the selected task scope.'
+  if policy=='practice':return practised(job,tool,inp)
  elif tool in READ_TOOLS:return 'allow','Read or internal task-plan update.'
  elif tool=='Bash' and str(inp.get('command','')).strip()=='pwd':return 'allow','Read the starting directory.'
  elif tool in {'Write','Edit','MultiEdit','NotebookEdit'}:
@@ -21,8 +22,16 @@ def tool_policy(job,tool,inp):
    path=Path(str(raw)).expanduser()
    if not path.is_absolute():path=Path(getattr(job,'working_dir',None) or Path.home()/'Martin')/path
    if path.resolve().is_relative_to(job.dir.resolve()):return 'allow','Write this task’s own result or scratch file.'
+ if policy=='practice':
+  from martin.guardrails import _reads
+  if tool in ('Bash','PowerShell') and not classify_tool(tool,inp) and _reads(str(inp.get('command',''))):return 'allow','Only reads.'
+  return practised(job,tool,inp)
  if policy=='read_only':return 'deny','Read & report scope: this tool action is blocked. Use reading tools and save results inside the task folder.'
  return 'review',classify_tool(tool,inp) or 'run '+str(tool)+' outside read-only tools'
+
+def practised(job,tool,inp):
+ from martin.practice import note
+ return 'deny',note(job,tool,inp)
 
 def delegation(req,home):
  policy=req.get('policy')
