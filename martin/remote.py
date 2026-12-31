@@ -283,8 +283,48 @@ class Server(ThreadingHTTPServer):
         pass  # Disconnects must not log credentials or request payloads.
 
 
+class Outside(Server):
+    """The door to the internet (`martin phone outside on`). Tailscale Funnel brings the encrypted line here as it is, with a first
+    line saying who calls. Only phones that are paired already get anything; pairing, the page and the app are not to be had here.
+    It has its own room for callers, so a crowd at this door doesn't keep a phone at home waiting."""
+    ONLY = {"/api/status", "/api/events", "/api/image", "/api/command"}
+
+    def get_request(self):
+        sock, addr = self.socket.accept()
+        sock.settimeout(5)
+        return sock, addr
+
+    def process_request_thread(self, request, client_address):
+        try:
+            line = b""
+            while not line.endswith(b"\r\n"):
+                if len(line) > 107 or not (c := request.recv(1)):
+                    raise ValueError("no caller named")
+                line += c
+            said = line.decode("ascii").split()
+            if said[0] != "PROXY":
+                raise ValueError("no caller named")
+            caller = str(ipaddress.ip_address(said[2]))
+            request = self.tls.wrap_socket(request, server_side=True, do_handshake_on_connect=False)
+        except (OSError, ValueError, IndexError):
+            request.close()
+            self.slots.release()
+            return
+        super().process_request_thread(request, (caller, 0))
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        only = getattr(self.server, "ONLY", None)
+        if only and urlsplit(self.path).path not in only:
+            self.close_connection = True
+            self.respond(404, {"error": "Not found"})
+            return False
+        return True
 
     def log_message(self, *args):
         pass
@@ -515,7 +555,11 @@ def addresses():
 def ways(port) -> list[str]:
     """Where a paired app finds this PC: in the network it is in, and from anywhere through Tailscale (100.64.0.0/10)."""
     all_, far = addresses(), ipaddress.IPv4Network("100.64.0.0/10")
-    return [f"https://{a}:{port}" for i, a in enumerate(all_) if (i == 0 or ipaddress.IPv4Address(a) in far) and not a.startswith(("127.", "169.254."))]
+    try:
+        outside = [(home_path() / "remote.outside").read_text(encoding="utf-8").strip()]
+    except OSError:
+        outside = []
+    return [f"https://{a}:{port}" for i, a in enumerate(all_) if (i == 0 or ipaddress.IPv4Address(a) in far) and not a.startswith(("127.", "169.254."))] + outside
 
 
 def certificate(home):
@@ -538,12 +582,12 @@ def fingerprint(home) -> str:
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(cert).read_text())).hexdigest()
 
 
-def make_server(host="0.0.0.0", port=47801, home=None, asr=None):
+def make_server(host="0.0.0.0", port=47801, home=None, asr=None, kind=Server):
     """Return an unstarted HTTPS server. Run serve_forever in its own thread/process."""
     home = Path(home) if home is not None else home_path()
     store = Store(home)
     cert, key = certificate(home)
-    server = Server((host, port), Handler)
+    server = kind((host, port), Handler)
     server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.tls.minimum_version = ssl.TLSVersion.TLSv1_2
     server.tls.load_cert_chain(cert, key)
@@ -570,7 +614,8 @@ def cli(argv):
             return supervise.service(args.action, "martin.remote")
         return subprocess.run(["systemctl", "--user", args.action, "martin-remote.service"]).returncode
     if args.action == "serve":
-        with make_server(args.host, args.port) as server:
+        with make_server(args.host, args.port) as server, make_server("127.0.0.1", args.port + 1, kind=Outside) as outside:
+            threading.Thread(target=outside.serve_forever, kwargs={"poll_interval": 1}, daemon=True).start()
             print(f"MARTIN remote HTTPS listening on {args.host}:{server.server_port}", flush=True)
             server.serve_forever(poll_interval=1)
         return 0

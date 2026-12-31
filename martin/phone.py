@@ -1,6 +1,8 @@
 """Your phone: pairing, what is handed from the PC to it and back, doing things on it, and Telegram.
 
   martin phone on|off                 the phone page on your own network (encrypted, paired phones only)
+  martin phone outside on|off         paired phones reach this PC from anywhere, with nothing but the app; this PC gets an address on
+                                      the internet for that (Tailscale Funnel), behind which only paired phones get an answer
   martin phone pair                   a code to scan, good for five minutes and one phone
   martin phone send "<text or link>"  it waits on the phone's page under "From your PC"
   martin phone list                   what waits on either side
@@ -211,14 +213,14 @@ def intent(m, text):
 
 
 def far() -> bool:
-    """This PC is in a Tailscale network, so a paired phone reaches it from anywhere."""
+    """A paired phone reaches this PC from anywhere."""
     from martin import remote
-    return any(w.startswith("https://100.") for w in remote.ways(0)[-1:])
+    return (remote.home_path() / "remote.outside").exists()
 
 
 def page(m):
     d, on = load(), running()
-    rows = [{"id": "on", "group": "Phone", "glyph": "phone", "title": "Phone access", "text": "For phones you pair. " + ("From anywhere, through Tailscale" if far() else "Only at home; Tailscale on both makes it work anywhere"), "on": on},
+    rows = [{"id": "on", "group": "Phone", "glyph": "phone", "title": "Phone access", "text": "For phones you pair. " + ("From anywhere" if far() else "At home only"), "on": on},
             {"id": "pair", "group": "Phone", "glyph": "link", "title": "Pair a phone", "text": "Shows a code to scan", "actions": [{"id": "pair", "label": "Show code"}]}]
     rows += [{"id": "d:" + n, "group": "Phone", "glyph": "phone", "title": n, "text": "Paired", "at": x.get("paired", 0), "actions": [{"id": "revoke", "label": "Remove", "sure": True}]} for n, x in devices().items()]
     rows += [{"id": "g:" + x["id"], "group": "Phone", "glyph": "phone", "title": x["title"], "text": x["status"], "actions": [{"id": "halt", "label": "Stop"}]} for x in phonework.under_way()]
@@ -273,6 +275,42 @@ def call(m, cmd):
     raise ValueError("The phone can't ask for that.")
 
 
+def _tailscale(*a, wait=25):
+    import shutil
+    import subprocess
+    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
+    try:
+        r = subprocess.run([exe, *a], capture_output=True, stdin=subprocess.DEVNULL, timeout=wait, creationflags=0x08000000 if sys.platform == "win32" else 0)
+        return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
+    except FileNotFoundError:
+        raise ValueError("This needs Tailscale on this PC (tailscale.com), signed in.") from None
+    except subprocess.TimeoutExpired as e:           # it waits for a yes on its page
+        return 1, ((e.stdout or b"") + (e.stderr or b"")).decode("utf-8", "replace")
+
+
+def outside(on: bool) -> str:
+    """Tailscale passes the encrypted line on without opening it: the app still trusts this PC's own certificate and nothing else."""
+    import os
+    from martin import remote
+    mark = remote.home_path() / "remote.outside"
+    port = int(os.environ.get("MARTIN_REMOTE_PORT", "47801")) + 1
+    if not on:
+        mark.unlink(missing_ok=True)
+        code, said = _tailscale("funnel", "--tcp=443", "off")
+        if code and "not" not in said.lower():
+            raise ValueError("Tailscale didn't switch it off: " + said.strip()[-200:])
+        return "This PC can't be reached from the internet any more."
+    if not running():
+        switch(True)
+    code, said = _tailscale("funnel", "--bg", "--yes", "--proxy-protocol=1", "--tcp=443", f"tcp://127.0.0.1:{port}")
+    if code:
+        page = re.search(r"https://login\.tailscale\.com/\S+", said)
+        raise ValueError(f"Tailscale wants your yes once: open {page[0]} and allow Funnel. Then run this again." if page else "Tailscale refused: " + said.strip()[-300:])
+    name = json.loads(_tailscale("status", "--json")[1])["Self"]["DNSName"].strip(".")
+    mark.write_text(f"https://{name}:443", encoding="utf-8")
+    return "Paired phones reach this PC from anywhere now. The app learns the address the next time it is connected at home."
+
+
 def cli(rest):
     from martin import abilities
     act, rest = (rest[0] if rest else "list"), list(rest[1:])
@@ -280,6 +318,12 @@ def cli(rest):
         return phonework.cli(act, rest)
     if act in ("on", "off"):
         print(switch(act == "on"))
+    elif act == "outside" and rest in (["on"], ["off"]):
+        try:
+            print(outside(rest == ["on"]))
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
     elif act == "pair":
         return abilities.ask_cli("phone", action="pair")
     elif act == "send" and rest:

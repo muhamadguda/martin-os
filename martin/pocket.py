@@ -4,7 +4,7 @@ It needs PyTorch, which MARTIN himself doesn't, so it has an environment of its 
 talks through a pipe: a line of JSON goes in, pieces of 16-bit sound come out while the rest is still being made.
 The model and the voices come from huggingface.co/kyutai (CC BY 4.0) once, with `martin voice set marius`; after that nothing goes online.
 
-  python pocket.py get <voice> | say <voice>          what runs in that environment
+  python pocket.py get <voice> | say <voice> [0.3 to 0.8]      what runs in that environment; more is livelier
 """
 import json
 import os
@@ -54,11 +54,11 @@ def get(voice: str, progress=print):
 class Speaker:
     """MARTIN's end of the pipe. A sentence asked for early is made early, so there is no gap before it."""
 
-    def __init__(self, voice: str, cmd=None):
+    def __init__(self, voice: str, lively: float = 0.3, cmd=None):
         self.rate, self.up, self.gone = 24000, threading.Event(), False
         self._n, self._out, self._early = 0, {}, {}
         self._lock = threading.Lock()
-        self._p = subprocess.Popen(cmd or [str(python()), str(Path(__file__)), "say", voice], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self._p = subprocess.Popen(cmd or [str(python()), str(Path(__file__)), "say", voice, str(lively)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, env=_env(False), creationflags=0x08000000 if os.name == "nt" else 0)
         threading.Thread(target=self._hear, daemon=True, name="pocket").start()
 
@@ -133,7 +133,7 @@ class Speaker:
             self._p.kill()
 
 
-def main(act: str, voice: str):
+def main(act: str, voice: str, lively: str = "0.3"):
     out = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)                                    # whatever a library prints must not end up in the sound
     if os.name == "nt":
@@ -141,7 +141,7 @@ def main(act: str, voice: str):
         msvcrt.setmode(out.fileno(), os.O_BINARY)
     import numpy as np
     from pocket_tts import TTSModel
-    model = TTSModel.load_model(language="english")
+    model = TTSModel.load_model(language="english", temp=float(lively))
     state = model.get_state_for_audio_prompt(voice)
     if act == "get":
         return
@@ -179,4 +179,4 @@ def main(act: str, voice: str):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

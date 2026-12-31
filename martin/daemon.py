@@ -602,7 +602,7 @@ class PocketVoice(Voice):
             raise ValueError("One of the Piper voices is needed too: martin voice set joe")
         super().__init__(cfg, on_level, spare)
         self.id, self.rate = voice_id, 24000
-        self.live = pocket.Speaker(voice_id.removeprefix("pocket-"))
+        self.live = pocket.Speaker(voice_id.removeprefix("pocket-"), min(0.8, max(0.1, float(cfg.get("voice_lively", 0.3)))))
 
     def _said(self, sentence):
         for name, how in self.say_as.items():

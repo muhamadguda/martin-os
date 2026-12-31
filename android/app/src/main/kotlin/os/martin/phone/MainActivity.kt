@@ -408,10 +408,7 @@ private fun Settings(close: () -> Unit) {
             Choice("Reach me when the app is closed", if (free) "Allowed" else "Android may cut the line to save power. Tap to allow it.") {
                 if (!free) context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)))
             }
-            Choice("Away from home", if (Martin.far) "Your PC is reached through Tailscale, while that is on here too. Tap to open it." else "Works once Tailscale is on your PC and on this phone. Tap to get it.") {
-                val app = "com.tailscale.ipn"
-                context.packageManager.getLaunchIntentForPackage(app)?.let(context::startActivity) ?: open(context, "https://play.google.com/store/apps/details?id=$app")
-            }
+            Choice("Away from home", if (Martin.far) "Your PC can be reached from anywhere." else "Only at home so far. Ask MARTIN on your PC to let this phone in from outside, then connect once at home.") {}
             Choice("Notifications", "What MARTIN may show, and how loud") { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
             Choice(if (sure) "Tap again to unpair" else "Unpair from this PC", Martin.pc?.url?.removePrefix("https://").orEmpty(), if (sure) c.bad else c.text) { if (sure) { close(); Martin.forget() } else sure = true }
         }

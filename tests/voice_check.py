@@ -104,12 +104,13 @@ class Piper:
     def __init__(self, cfg, on_level, voice_id=None):
         self.id, self.on_level, self.say_as, self.stop_flag, self.proc = voice_id, on_level, {"Sam": "Sahm"}, threading.Event(), None
     def sound(self, s): return np.ones(777, np.int16)
-engine = lambda v: real_speaker(v, [sys.executable, str(fake), str(tmp / "asked")])
+lively = []
+engine = lambda v, l: lively.append(l) or real_speaker(v, l, [sys.executable, str(fake), str(tmp / "asked")])
 real_speaker, piper = pocket.Speaker, {k: getattr(Piper, k) for k in ("__init__", "sound")}
 (tmp / "voices").mkdir(); (tmp / "voices/en_US-joe-medium.onnx").touch()
 asked = lambda: [json.loads(l) for l in (tmp / "asked").read_text().splitlines()]
 with patch.object(pocket, "Speaker", engine), patch.multiple(D.Voice, **piper), patch.object(D, "DATA", tmp), patch.object(D.audio, "play_stream", lambda *a: Card()), patch.object(D, "speaker", lambda: None):
-    pv = D.make_voice({}, lambda l: None, "pocket-marius"); assert pv.live.up.wait(20) and pv.rate == 24000
+    pv = D.make_voice({"voice_lively": 0.7}, lambda l: None, "pocket-marius"); assert lively == [0.7] and pv.live.up.wait(20) and pv.rate == 24000
     assert len(pv.sound("Hi Sam.")) == 8 * 1920 and asked()[-1]["say"] == "Hi Sahm." and len(pv.sound("صباح الخير")) == 777
     import queue as Q
     q, at, off = Q.Queue(), [], 0

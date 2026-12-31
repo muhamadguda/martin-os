@@ -67,6 +67,32 @@ def run():
             with server.store.transaction() as data:
                 del data['devices']['Test phone']
             assert request('/api/capabilities', token=cookie)[0] == 401
+            # From the internet: only a paired phone gets anything, whoever calls is counted by the address Tailscale names.
+            out = remote.make_server('127.0.0.1', 0, tmp, kind=remote.Outside)
+            threading.Thread(target=out.serve_forever, daemon=True).start()
+            good = server.store.redeem(server.store.pair_code(), 'Far phone')
+            import socket
+            def far(path, token='', body=None, caller='PROXY TCP4 203.0.113.7 100.1.1.1 5555 443\r\n'):
+                raw = socket.create_connection(('127.0.0.1', out.server_port), timeout=8)
+                try:
+                    raw.sendall(caller.encode())
+                    with context.wrap_socket(raw, server_hostname='pc.tail1.ts.net') as s:
+                        s.sendall((f"{'POST' if body else 'GET'} {path} HTTP/1.1\r\nHost: pc.tail1.ts.net\r\nAuthorization: Bearer {token}\r\n"
+                                   f"Content-Type: application/json\r\nContent-Length: {len(body or '')}\r\nConnection: close\r\n\r\n{body or ''}").encode())
+                        return int(s.recv(4096).split()[1])
+                except (OSError, IndexError): return None
+                finally: raw.close()
+            code = server.store.pair_code()
+            assert [far(p) for p in ('/', '/martin.apk', '/api/capabilities', '/../api/status', '/api/audio')] == [404] * 5
+            assert far('/api/pair', body=json.dumps({'code': code, 'name': 'Stranger'})) == 404 and server.store.redeem(code, 'At home')
+            got = far('/api/status'), far('/api/status', good), far('/api/command', good, '{"cmd":"status"}'); assert got == (401, 503, 503), got       # let in, but there is no MARTIN in this test
+            assert far('/api/status', good, caller='') is None and far('/api/status', good, caller='GET / HTTP/1.1\r\n') is None and far('/api/status', good, caller='PROXY UNKNOWN\r\n') is None
+            for _ in range(10): far('/api/status', 'guess')
+            assert far('/api/status', good) == 429 and far('/api/status', good, caller='PROXY TCP6 2001:db8::1 ::1 5 443\r\n') == 503
+            idle = [socket.create_connection(('127.0.0.1', out.server_port)) for _ in range(30)]
+            assert request('/')[0] == 200
+            for s in idle: s.close()
+            out.shutdown(); out.server_close()
             code = server.store.pair_code()
             def redeem(i):
                 try: return server.store.redeem(code, 'Concurrent ' + str(i))
@@ -162,6 +188,8 @@ def protocol_checks():
                     at = json.loads(response.readline()); assert at['type'] == 'at' and all(x.startswith('https://') and x.endswith(f':{server.server_port}') for x in at['at']), at
                     with patch.object(remote, 'addresses', lambda: ['192.168.1.20', '100.101.7.9', '172.20.0.1', '169.254.1.1', '127.0.0.1']):
                         assert remote.ways(1) == ['https://192.168.1.20:1', 'https://100.101.7.9:1']
+                        (Path(tmp) / 'remote.outside').write_text('https://pc.tail1.ts.net:443')
+                        with patch.dict('os.environ', MARTIN_REMOTE_HOME=tmp): assert remote.ways(1)[-1] == 'https://pc.tail1.ts.net:443'
                     with patch.object(remote, 'addresses', lambda: ['127.0.0.1']): assert remote.ways(1) == []
                     got = [json.loads(response.readline()) for _ in range(3)]
                     assert [x['type'] for x in got] == ['state', 'state', 'push'] and 'level' not in got[1], got

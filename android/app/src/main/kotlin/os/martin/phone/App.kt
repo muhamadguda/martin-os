@@ -82,12 +82,12 @@ object Martin {
         prefs.edit().putBoolean("aloud", on).apply()
     }
 
-    /** Where the PC can be: at home, and from anywhere through Tailscale. The one that answered last comes first. */
+    /** Where the PC can be: at home, and from anywhere through its Tailscale address. The one that answered last comes first. */
     var ways: List<String>
         get() = prefs.getString("ways", "").orEmpty().split(" ").filter(String::isNotEmpty)
         set(all) = prefs.edit().putString("ways", all.filter { WAY.matches(it) }.take(6).joinToString(" ")).apply()
-    val far get() = ways.any { it.startsWith("https://100.") }
-    private val WAY = Regex("https://\\d{1,3}(\\.\\d{1,3}){3}:\\d{1,5}")
+    val far get() = ways.any { it.contains("https://100.") || it.contains(".ts.net:") }
+    private val WAY = Regex("https://(\\d{1,3}(\\.\\d{1,3}){3}|[a-z0-9-]+(\\.[a-z0-9-]+)+\\.ts\\.net):\\d{1,5}")
 
     /** The first address at which the PC answers. Whoever else is at one of them can't show its certificate, and gets no key. */
     fun reach(pc: Pc): Pair<Link, JSONObject> {
@@ -177,6 +177,6 @@ object Martin {
         is Trouble -> e.message!!
         is Refused -> if (e.code == 401) "Your PC doesn't know this phone any more. Pair it again." else e.message!!
         is javax.net.ssl.SSLException -> "This isn't the PC you paired, so nothing was sent to it."
-        else -> "Your PC can't be reached. Is it on? " + if (far) "Away from home, Tailscale has to be on here too." else "This phone has to be in the same network."
+        else -> "Your PC can't be reached. Is it on? " + if (far) "And is this phone online?" else "This phone has to be in the same network."
     }
 }

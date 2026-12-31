@@ -37,8 +37,8 @@ class LinkTest {
         thread(isDaemon = true) { runCatching { while (true) stranger.accept().use { asked.incrementAndGet() } } }
         app.getSharedPreferences("martin", 0).edit().putString("url", "https://127.0.0.1:${stranger.localPort}").putString("pin", pc.pin).putString("token", pc.token).commit()
         Martin.start(app)
-        Martin.ways = listOf("https://127.0.0.1:1", i.url, "http://127.0.0.1:2", "https://evil.example:3")
-        assertEquals(listOf("https://127.0.0.1:1", i.url), Martin.ways)
+        Martin.ways = listOf("https://127.0.0.1:1", i.url, "http://127.0.0.1:2", "https://evil.example:3", "https://ts.net.evil.example:443", "https://pc.tail1.ts.net:443")
+        assertEquals(listOf("https://127.0.0.1:1", i.url, "https://pc.tail1.ts.net:443"), Martin.ways)
         assertEquals("idle", Martin.reach(Martin.pc!!).second.text("state"))
         assertTrue(asked.get() > 0); assertEquals(i.url, Martin.pc!!.url)
         stranger.close()

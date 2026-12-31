@@ -58,6 +58,7 @@ RISKY_WINDOWS = [
     (r"\bmartin\s+update\s+(now|back|auto)\b", "change my own program"),
     (r"\bmartin\s+seen\s+(on|forget)\b", "change the record of what was on your screen"),
     (r"\bmartin\s+phone\s+(on|pair)\b", "open this PC to a phone"),
+    (r"\bmartin\s+phone\s+outside\s+on\b", "make this PC reachable from the internet, for your paired phones"),
     (r"\bmartin\s+remote\s+(start|pair|serve)\b", "open this PC to a phone"),
     (r"\bmartin\s+(channel|telegram)\s+(approve|setup|token|hook|start|restart)\b|\bmartin\.telegram_bridge\b", "let somebody reach me over Telegram"),
     (r"\bmartin\s+(vault|people)\s+(rm|forget|level)\b", "change your passwords or known voices"),

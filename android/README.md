@@ -1,6 +1,6 @@
 # MARTIN for Android
 
-A window to the MARTIN on your PC, at home over your own network and anywhere else through Tailscale. He can also act on the phone, and so can Gemma, who runs on the phone
+A window to the MARTIN on your PC, at home over your own network and, if you switch it on, from anywhere. He can also act on the phone, and so can Gemma, who runs on the phone
 itself for when the PC is away. At home nothing goes through a server; away from home Tailscale may pass the encrypted line on.
 
 - `Link.kt` talks to `martin/remote.py`. The code on the PC's screen carries the SHA-256 of the PC's certificate, and the app
@@ -27,7 +27,9 @@ here is about the phone alone, and only the phone can answer it.
 
 ## Away from home
 
-With [Tailscale](https://tailscale.com) on the PC and on the phone, both signed in to the same account, the app also works outside your
-network. Nothing is opened to the internet, and the app still trusts one certificate only: that of your PC. While the two are connected
-at home, the PC tells the app all its addresses (`ways()` in `martin/remote.py`); the app tries them in turn and keeps the one that
-answers (`Martin.reach`). So after Tailscale is on, let the app connect once at home.
+`martin phone outside on` lets paired phones in from anywhere, with nothing but this app. The PC needs [Tailscale](https://tailscale.com), whose
+Funnel gives it an address on the internet and passes the encrypted line on as it is. So the app still trusts one certificate only, that of your
+PC, and Tailscale can't read along. What answers there is a door of its own (`Outside` in `martin/remote.py`): only phones that are paired
+already get in, and pairing, the page and the download are not to be had there. While the app is connected at home, the PC tells it all its
+addresses (`ways()`); the app tries them in turn and keeps the one that answers (`Martin.reach`). With Tailscale on the phone as well, the
+PC's address in that network works too, and nothing has to be on the internet.
