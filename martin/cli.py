@@ -184,15 +184,15 @@ def name_check(name: str) -> tuple[bool, str]:
     """Say "Hey <name>" in the current voice and see if the offline recognizer hears it."""
     import numpy as np
     from vosk import Model, KaldiRecognizer, SetLogLevel
-    from martin.daemon import Voice, load_config, DATA
+    from martin.daemon import load_voice, load_config, DATA
     SetLogLevel(-1)
     cfg = load_config()
-    v = Voice(cfg, lambda l: None)
+    v = load_voice(cfg, lambda l: None)
     model = Model(str(DATA / "models/vosk-model-small-en-us-0.15"))
     heard_all = []
     ok = 0
     for phrase in (f"Hey {name}.", f"{name}.", f"Okay {name}, what time is it?"):
-        pcm = np.concatenate([c.audio_int16_array for c in v.voice.synthesize(phrase, v.syn)])
+        pcm = v.sound(phrase)
         x = np.interp(np.linspace(0, len(pcm), int(len(pcm) * 16000 / v.rate), endpoint=False),
                       np.arange(len(pcm)), pcm).astype(np.int16)
         r = KaldiRecognizer(model, 16000)

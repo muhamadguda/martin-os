@@ -406,6 +406,14 @@ class Voice:
             pcm = np.interp(np.arange(int(len(pcm) * self.rate / rate)) * rate / self.rate, np.arange(len(pcm)), pcm).astype(np.int16)
         return pcm
 
+    def pieces(self, sentence: str, following: str | None = None):
+        """The same in pieces, each with how long the whole sentence is or will be."""
+        pcm = self.sound(sentence)
+        yield pcm, len(pcm)
+
+    def close(self):
+        pass
+
     def stop(self):
         self.stop_flag.set()
         if self.proc and self.proc.poll() is None:
@@ -449,21 +457,24 @@ class Voice:
                 sentence, offset = item
                 if on_gap:
                     on_gap(False)
-                pcm = self.sound(sentence)
-                total = len(pcm)
-                for i in range(0, total, block):
+                done, at = 0, 0                     # a guessed length can grow, but the captions never go back
+                nxt = lambda: next((x[0] for x in list(sentences_q.queue)[:1] if x), None)
+                for piece, total in cut(self.pieces(sentence, nxt), block):
                     if self.stop_flag.is_set():
                         return False
-                    piece = pcm[i:i + block]
                     write(piece)
+                    done += len(piece)
                     ahead = played - (time.monotonic() - start)
                     if ahead > 0.12:
                         time.sleep(ahead - 0.12)
+                    elif ahead < 0:                 # the sound came late: count from here, or a stop would come late too
+                        start -= ahead
                     rms = float(np.sqrt(np.mean((piece.astype(np.float32) / 32768) ** 2))) if len(piece) else 0
                     self.on_level(min(1.0, rms * 5.5))
                     if on_chars:
-                        heard = max(0, i + len(piece) - int(self.rate * 0.12))
-                        on_chars(offset + int(len(sentence) * heard / max(total, 1)))
+                        heard = max(0, done - int(self.rate * 0.12))
+                        at = max(at, int(len(sentence) * min(1, heard / max(total, 1))))
+                        on_chars(offset + at)
                 if on_chars:
                     on_chars(offset + len(sentence))
                 spoke_any = True
@@ -493,26 +504,29 @@ class Voice:
         try:
             self.proc.stdin.write(lead.tobytes())
             played += len(lead) / self.rate
-            for sentence in sentences(text):
+            all_ = sentences(text)
+            for k, sentence in enumerate(all_):
                 s0 = text.find(sentence, pos)
                 s0 = pos if s0 < 0 else s0
-                pcm = self.sound(sentence)
-                total = len(pcm)
-                for i in range(0, total, block):
+                done, at, nxt = 0, 0, (all_[k + 1:k + 2] or [None])[0]
+                for piece, total in cut(self.pieces(sentence, lambda: nxt), block):
                     if self.stop_flag.is_set():
                         return False
-                    piece = pcm[i:i + block]
                     self.proc.stdin.write(piece.tobytes())
+                    done += len(piece)
                     played += len(piece) / self.rate
                     lead_s = played - (time.monotonic() - start)
                     if lead_s > 0.12:
                         time.sleep(lead_s - 0.12)
+                    elif lead_s < 0:
+                        start -= lead_s
                     rms = float(np.sqrt(np.mean((piece.astype(np.float32) / 32768) ** 2))) if len(piece) else 0
                     self.on_level(min(1.0, rms * 5.5))
                     if on_chars:
                         # ~0.12 s of audio is buffered ahead of the speaker; report what is audible.
-                        heard = max(0, i + len(piece) - int(self.rate * 0.12))
-                        on_chars(s0 + int(len(sentence) * heard / max(total, 1)))
+                        heard = max(0, done - int(self.rate * 0.12))
+                        at = max(at, int(len(sentence) * min(1, heard / max(total, 1))))
+                        on_chars(s0 + at)
                 pos = s0 + len(sentence)
                 if on_chars:
                     on_chars(pos)
@@ -577,7 +591,70 @@ class SilentVoice(Voice):
         return self._read(text, 0, on_chars)
 
 
+class PocketVoice(Voice):
+    """A voice of Pocket TTS (martin/pocket.py). Piper speaks when it can't: Arabic, while it starts, and if it ends."""
+    PACE = 15                                       # characters a second, to guess how long a sentence gets
+
+    def __init__(self, cfg, on_level, voice_id):
+        from martin import pocket, voices
+        spare = next((v for v in (cfg.get("spare_voice"), "en_US-joe-medium", *voices.CATALOGUE) if v and (DATA / "voices" / f"{v}.onnx").exists()), None)
+        if not spare:
+            raise ValueError("One of the Piper voices is needed too: martin voice set joe")
+        super().__init__(cfg, on_level, spare)
+        self.id, self.rate = voice_id, 24000
+        self.live = pocket.Speaker(voice_id.removeprefix("pocket-"))
+
+    def _said(self, sentence):
+        for name, how in self.say_as.items():
+            sentence = re.sub(rf"\b{re.escape(name)}\b", lambda _, how=how: str(how), sentence, flags=re.I)
+        return sentence
+
+    def pieces(self, sentence, following=lambda: None):
+        if not self.live.up.is_set() or ARABIC.search(sentence):
+            yield from super().pieces(sentence)
+            return
+        total, done, held = len(sentence) / self.PACE * self.rate, 0, b""
+        for data in self.live.say(self._said(sentence)):
+            held += data
+            if done or len(held) >= self.rate * 0.6:            # 0.3 s in hand before it begins, so it doesn't stutter
+                pcm, held = np.frombuffer(held, np.int16), b""
+                done += len(pcm)
+                yield pcm, max(total, done)
+                nxt = following()
+                if nxt and not ARABIC.search(nxt) and not self.stop_flag.is_set():
+                    self.live.early(self._said(nxt))
+        if held:
+            yield np.frombuffer(held, np.int16), len(held) // 2
+        elif not done and not self.stop_flag.is_set() and self.live.gone:
+            yield from super().pieces(sentence)
+
+    def sound(self, sentence):
+        if not self.live.up.is_set() or ARABIC.search(sentence):
+            return super().sound(sentence)
+        return np.concatenate([np.frombuffer(d, np.int16) for d in self.live.say(self._said(sentence))] or [np.zeros(1, np.int16)])
+
+    def stop(self):
+        super().stop()
+        self.live.stop()
+
+    def close(self):
+        self.live.close()
+
+
+def cut(pieces, block):
+    for pcm, total in pieces:
+        for i in range(0, len(pcm), block):
+            yield pcm[i:i + block], total
+
+
+def make_voice(cfg, on_level, vid) -> Voice:
+    return PocketVoice(cfg, on_level, vid) if vid.startswith("pocket-") else Voice(cfg, on_level, voice_id=vid)
+
+
 def load_voice(cfg, on_level) -> Voice:
+    from martin import voices
+    if cfg["voice"].startswith("pocket-") and voices.is_downloaded(cfg["voice"]):
+        return PocketVoice(cfg, on_level, cfg["voice"])
     if (DATA / "voices" / f"{cfg['voice']}.onnx").exists():
         return Voice(cfg, on_level)
     print(f"voice: {cfg['voice']} isn't installed, so replies are captions only", flush=True)
@@ -2780,7 +2857,9 @@ class Martin:
 
     def change_voice(self, vid: str, preview: bool):
         try:
-            v = Voice(self.cfg, self.set_level, voice_id=vid)
+            v = make_voice(self.cfg, self.set_level, vid)
+            if isinstance(v, PocketVoice):
+                v.live.up.wait(60)
         except Exception as e:
             print("voice load failed:", repr(e), flush=True)
             return
@@ -2788,6 +2867,7 @@ class Martin:
             line = f"Hello, I'm {self.name}. This is how I'd sound with this voice."
         else:
             self.voice.stop()
+            self.voice.close()
             self.voice = v
             self.cfg["voice"] = vid
             save_setting("voice", vid)
@@ -2800,6 +2880,8 @@ class Martin:
             line = random.choice(["How's this?", f"{self.name}, with a new voice. How do I sound?"])
         self.set_state("speaking", reply=line)
         self.speak(line, voice=v)
+        if preview:
+            v.close()
         self.set_state("idle")
 
     # ---- the stage: artifacts next to the orb ----

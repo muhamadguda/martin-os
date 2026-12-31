@@ -1,4 +1,4 @@
-"""Voice catalogue for MARTIN (Piper neural voices, offline).
+"""Voice catalogue for MARTIN (Pocket TTS and Piper neural voices, offline).
 
   martin voice list            curated voices, * = current, ✓ = downloaded
   martin voice preview <id>    hear a voice (downloads it if needed)
@@ -9,11 +9,14 @@ import json
 import urllib.request
 from pathlib import Path
 
+from martin import pocket
+
 VOICES_DIR = Path.home() / ".local/share/martin/voices"
 BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
 # id -> (label, description)
 CATALOGUE = {
+    **{"pocket-" + v: x for v, x in pocket.VOICES.items()},
     "ar_JO-kareem-medium":               ("Kareem",    "Arabic male · Jordanian locale"),
     "en_GB-alan-medium":                  ("Alan",      "British male · calm, JARVIS-like (default)"),
     "en_GB-northern_english_male-medium": ("Northern",  "British male · northern English, warm"),
@@ -47,10 +50,14 @@ def resolve(query: str) -> str | None:
 
 
 def is_downloaded(vid: str) -> bool:
+    if vid.startswith("pocket-"):
+        return pocket.ready(vid[7:])
     return (VOICES_DIR / f"{vid}.onnx").exists() and (VOICES_DIR / f"{vid}.onnx.json").exists()
 
 
 def download(vid: str, progress=print) -> Path:
+    if vid.startswith("pocket-"):
+        return pocket.get(vid[7:], progress)
     lang = vid.split("-")[0]             # en_GB
     family = lang.split("_")[0]          # en
     _, name, quality = vid.split("-", 2)

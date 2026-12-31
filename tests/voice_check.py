@@ -69,6 +69,62 @@ assert C.intent(m2, "what do captions cost") is None
 a = asr.Arabic(); a.big = NS(transcribe=lambda x, **k: ([NS(text=" ازيك "), NS(text="يا جودة")], None)); a.tiny = NS(detect_language=lambda x: ("ar", .9, []))
 assert a.hear(np.zeros(16000)) == "ازيك يا جودة"; a.tiny = NS(detect_language=lambda x: ("en", .9, [])); assert a.hear(np.zeros(16000)) is None
 
+# --- a voice in a program of its own: it streams, orders the next sentence early, stops at once, and Piper stands in
+from martin import pocket, voices  # noqa: E402
+fake = tmp / "engine.py"
+fake.write_text('''import json, os, queue, struct, sys, threading, time
+out, todo, upto = os.fdopen(os.dup(1), "wb"), queue.Queue(), [0]
+if os.name == "nt":
+    import msvcrt; msvcrt.setmode(out.fileno(), os.O_BINARY)
+log = open(sys.argv[1], "a")
+def send(n, b=b""): out.write(struct.pack("<II", n, len(b)) + b); out.flush()
+def listen():
+    for l in sys.stdin.buffer:
+        x = json.loads(l); log.write(l.decode()); log.flush()
+        if "stop" in x: upto[0] = x["stop"]
+        else: todo.put(x)
+    os._exit(0)
+threading.Thread(target=listen, daemon=True).start()
+send(0, b'{"rate": 24000}')
+while True:
+    x = todo.get()
+    if x["say"] == "Die.": os._exit(1)
+    for _ in range(max(3, len(x["say"]))):
+        if x["id"] <= upto[0]: break
+        time.sleep(.004); send(x["id"], b"\\x10\\x10" * 1920)
+    send(x["id"])
+''', encoding="utf-8")
+class Card:
+    def __init__(s): s.stdin, s.n = s, 0
+    def write(s, b): s.n += len(b)
+    def close(s): pass
+    wait = close
+    def poll(s): return 0
+class Piper:
+    def __init__(self, cfg, on_level, voice_id=None):
+        self.id, self.on_level, self.say_as, self.stop_flag, self.proc = voice_id, on_level, {"Sam": "Sahm"}, threading.Event(), None
+    def sound(self, s): return np.ones(777, np.int16)
+engine = lambda v: real_speaker(v, [sys.executable, str(fake), str(tmp / "asked")])
+real_speaker, piper = pocket.Speaker, {k: getattr(Piper, k) for k in ("__init__", "sound")}
+(tmp / "voices").mkdir(); (tmp / "voices/en_US-joe-medium.onnx").touch()
+asked = lambda: [json.loads(l) for l in (tmp / "asked").read_text().splitlines()]
+with patch.object(pocket, "Speaker", engine), patch.multiple(D.Voice, **piper), patch.object(D, "DATA", tmp), patch.object(D.audio, "play_stream", lambda *a: Card()), patch.object(D, "speaker", lambda: None):
+    pv = D.make_voice({}, lambda l: None, "pocket-marius"); assert pv.live.up.wait(20) and pv.rate == 24000
+    assert len(pv.sound("Hi Sam.")) == 8 * 1920 and asked()[-1]["say"] == "Hi Sahm." and len(pv.sound("صباح الخير")) == 777
+    import queue as Q
+    q, at, off = Q.Queue(), [], 0
+    for s in ("One.", "Two, a bit longer.", "Three."): q.put((s, off)); off += len(s) + 1
+    q.put(None); assert pv.say_stream(q, at.append) and at == sorted(at) and at[-1] == off - 1, at
+    assert [x["say"] for x in asked()[-3:]] == ["One.", "Two, a bit longer.", "Three."]
+    at.clear(); assert pv.say("One. And two.", at.append) and at == sorted(at) and at[-1] == 13
+    q = Q.Queue(); [q.put((s, 0)) for s in ("A long sentence that goes on and on and on.", "Never said, because it was stopped before.")]
+    threading.Timer(.4, pv.stop).start(); t0 = time.time(); assert pv.say_stream(q) is False and time.time() - t0 < 1
+    t0 = time.time(); next(pv.pieces("Now.")); assert time.time() - t0 < .3, "waits behind the old answer"
+    pv.stop(); pv.stop_flag.clear()
+    assert len(next(pv.pieces("Die."))[0]) == 777 and len(pv.sound("Still here.")) == 777         # it ended: Piper goes on
+    pv.close(); assert pv.live._p.poll() is not None
+assert voices.resolve("marius") == "pocket-marius" and voices.resolve("alan") == "en_GB-alan-medium" and voices.resolve("alba") == "pocket-alba"
+
 # --- voices: likeness decides; a stranger gets no brain with your things in it, and no yes
 f = V.fbank(np.random.default_rng(1).normal(0, .1, 16000)); assert f.shape == (98, 80) and abs(f.mean()) < 1e-3
 tone_ = V.fbank(np.sin(2 * np.pi * 1000 * np.arange(16000) / 16000) + 1e-4 * np.random.default_rng(1).normal(size=16000)); b = V._bank(); assert b.shape == (80, 256) and (b.sum(1) > 0).all()
