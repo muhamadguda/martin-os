@@ -136,7 +136,7 @@ assert JB.tool_policy(NS(policy="odd"), "Read", {})[0] == "deny"
 
 assert shield.test() == [], shield.test()
 G.put("app", "X", "never")
-m = NS(cfg={}, heartbeat=NS(watches=[dict(id="w1", title="Mail")]))
+m = NS(cfg={}, heartbeat=NS(watches=[dict(id="w1", title="Mail")]), brains={}, brain_options=lambda: {"model": "sonnet", "effort": "low", "models": [], "efforts": []})
 from martin import notes; notes.MEM = tmp / "notes"; notes.ensure()
 pages = {p["id"]: p for p in abilities.pages(m)}
 assert set(pages) == set(abilities.PAGES) and all(r["title"] and r["id"] for p in pages.values() for r in p["rows"])

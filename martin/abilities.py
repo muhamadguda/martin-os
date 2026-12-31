@@ -78,7 +78,10 @@ ALL: dict[str, tuple[str, str]] = {
     "practice": ("practice", "practice \"<title>\" \"<instructions>\": a run that only shows what would happen"),
     "shield": ("shield", "shield test: check the protection against hidden instructions"),
 }
+# Pages only the user reaches: there is no command for them. page -> section of settings.py
+SETTINGS = {"set-" + s: s for s in ("voice", "ears", "mind", "screen", "day", "you", "far")}
 GROUPS = {
+    "Settings": tuple(SETTINGS),
     "Working for you": ("goal", "plan", "routine", "trigger", "template", "teach", "habits", "tool", "project"),
     "Your days": ("money", "trip", "home", "health", "study", "music", "code", "invoice"),
     "This PC": ("windows", "mode", "sound", "capture", "app", "this", "repair", "apps", "tidy", "backup"),
@@ -92,6 +95,9 @@ _failed: dict[str, float] = {}
 
 
 def module(name: str):
+    if name in SETTINGS:
+        from martin import settings
+        return getattr(settings, SETTINGS[name])
     if name not in ALL:
         return None
     mod = ALL[name][0]

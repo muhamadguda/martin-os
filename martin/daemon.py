@@ -3995,13 +3995,14 @@ class Martin:
 
 def save_setting(key, value):
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    text = CONFIG.read_text() if CONFIG.exists() else "[martin]\n"
-    line = f"{key} = {'true' if value is True else 'false' if value is False else json.dumps(value)}"
+    text = CONFIG.read_text(encoding="utf-8") if CONFIG.exists() else "[martin]\n"
+    js = lambda v: json.dumps(v, ensure_ascii=False)
+    line = f"{key} = " + ("{ " + ", ".join(f"{js(k)} = {js(v)}" for k, v in value.items()) + " }" if isinstance(value, dict) else js(value))
     if re.search(rf"^{key}\s*=.*$", text, flags=re.M):
-        text = re.sub(rf"^{key}\s*=.*$", line, text, flags=re.M)
+        text = re.sub(rf"^{key}\s*=.*$", lambda _: line, text, flags=re.M)
     else:
         text = text.rstrip("\n") + "\n" + line + "\n"
-    CONFIG.write_text(text)
+    CONFIG.write_text(text, encoding="utf-8")
 
 
 def run():
