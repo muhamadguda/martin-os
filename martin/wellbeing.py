@@ -28,10 +28,11 @@ def step(d: dict, now: float, idle: float) -> dict:
     if idle >= PAUSE or now - d["last"] > PAUSE:
         d["since"] = 0.0
     if idle < 60:
-        d["since"] = d["since"] or now
+        quiet = int((now - d.get("active", 0)) / 60 + 0.5) if d["since"] else 1      # minutes of only reading or watching count as well
+        d["since"], d["active"] = d["since"] or now, now
         day = d["days"].setdefault(key, {"min": 0, "longest": 0, "end": ""})
-        day["min"] += 1
-        day["longest"] = max(day["longest"], int((now - d["since"]) / 60))
+        day["min"] += max(1, min(quiet, PAUSE // 60 + 1))
+        day["longest"] = min(day["min"], max(day["longest"], int((now - d["since"]) / 60)))
         day["end"] = f"{datetime.fromtimestamp(now):%H:%M}"
         for old in sorted(d["days"])[:-60]:
             del d["days"][old]

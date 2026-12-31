@@ -81,6 +81,11 @@ assert fails(SH.act, m, "set", "room", "80") and SH.intent(m, "turn off the noti
 # --- breaks: a pause of five minutes starts anew
 d = {**WB.load(), "breaks": 50}; t0 = 1_800_000_000.0; due = [i for i in range(120) if WB.step(d, t0 + 60 * i, 3)["break"]]; assert due == [50, 100], due
 WB.step(d, t0 + 60 * 120, 400); assert WB.step(d, t0 + 60 * 121, 1)["minutes"] == 0 and next(iter(d["days"].values()))["longest"] >= 118 and fails(WB.set_, "bed", "25:00") and "23:30" in WB.set_("bed", "23:30")
+d = {**WB.load(), "days": {}, "since": 0.0, "last": 0.0}      # reading: the mouse moves every third minute; then ten minutes away; then back
+for i in range(61): WB.step(d, t0 + 60 * i, 60 * (i % 3) + 1)
+day = next(iter(d["days"].values())); assert 58 <= day["min"] <= 62 and day["longest"] == 60, day
+for i in range(61, 71): WB.step(d, t0 + 60 * i, 60 * (i - 60) + 1)
+WB.step(d, t0 + 60 * 71, 1); assert 59 <= day["min"] <= 63 and day["longest"] == 60, day
 
 # --- music: an FL Studio file, loudness by the standard's own test tone, tempo, key
 def ev(n, d): return bytes([n]) + (d if n < 192 else bytes([len(d)]) + d)
