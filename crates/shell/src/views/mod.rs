@@ -136,6 +136,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(Menu::Keyboard) => VIEW | KEYBOARD,
         What::Menu(Menu::Desktops) => VIEW | APPS,
+        What::Menu(Menu::Martin | Menu::Choice(_)) => VIEW | MISSION,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Note => NOTES | ICONS,

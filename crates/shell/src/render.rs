@@ -320,7 +320,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.field = Some(Field::Chat);
             What::Chat
         }
-        "mission" | "mission-reply" | "mission-watches" | "mission-memory" | "mission-done" | "mission-undo" | "mission-empty" | "mission-off" | "mission-more" | "mission-page" => {
+        "mission" | "mission-reply" | "mission-watches" | "mission-memory" | "mission-done" | "mission-undo" | "mission-empty" | "mission-off" | "mission-more" | "mission-page" | "mission-settings" | "menu-martin" | "menu-choice" => {
             use smooth_core::mission::*;
             let now = os::util::now();
             let s = |t: &str| t.to_string();
@@ -331,7 +331,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 "mission-watches" => Desk::Watches,
                 "mission-memory" => Desk::Memory,
                 "mission-done" | "mission-undo" => Desk::Done,
-                "mission-more" | "mission-page" => Desk::More,
+                "mission-more" | "mission-page" | "mission-settings" | "menu-choice" => Desk::More,
                 _ => Desk::Now,
             };
             let mut all = Mission::default();
@@ -371,7 +371,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     memory("4", true, "Old address", "Until March", false, true),
                 ]);
             }
-            if matches!(name, "mission-more" | "mission-page") {
+            if matches!(name, "mission-more" | "mission-page" | "mission-settings" | "menu-martin" | "menu-choice") {
                 let line = |id: &str, group: &str, glyph: &str, title: &str, text: &str| Line { id: s(id), group: s(group), glyph: s(glyph), title: s(title), text: s(text), ..Default::default() };
                 let deed = |id: &str, label: &str, sure| Deed { id: s(id), label: s(label), sure };
                 let page = |id: &str, glyph: &str, title: &str, text: &str, ask: &str, lines| Page { id: s(id), glyph: s(glyph), title: s(title), text: s(text), ask: s(ask), lines, ..Default::default() };
@@ -389,6 +389,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     Page { group: "Private and safe".into(), ..page("limits", "shield", "Limits", "3 set by you", "", vec![]) },
                     Page { group: "Private and safe".into(), ..page("budget", "gauge", "Budget", "0.42 of 2.00 used today", "", vec![]) },
                 ];
+                if matches!(name, "mission-settings" | "menu-martin" | "menu-choice") {
+                    let pick = |id: &str, group: &str, title: &str, text: &str, now: &str, all: &[&str]| Line { value: s(now), options: all.iter().map(|o| deed(o, o, false)).collect(), ..line(id, group, "sound", title, text) };
+                    let voice = vec![
+                        pick("voice", "How he sounds", "Voice", "The voices on this PC", "Michael, male", &["Marius, male", "Michael, male", "Javert, male", "Alba, female", "Anna, female"]),
+                        pick("lively", "How he sounds", "Liveliness", "How much his tone moves", "Very lively", &["Calm", "Lively", "Very lively"]),
+                        Line { on: Some(true), ..line("cut", "In a conversation", "sound", "Lets you cut in", "Talk over him and he stops") },
+                        Line { on: Some(false), ..line("music", "Sounds", "sound", "Pauses your music", "While he listens or speaks") },
+                    ];
+                    let own = |id: &str, glyph: &str, title: &str, lines| Page { group: s("Settings"), ..page(id, glyph, title, "", "", lines) };
+                    let mut settings = vec![own("set-voice", "sound", "Voice", voice), own("set-ears", "mic", "Listening", vec![]), own("set-mind", "memory", "Thinking", vec![]), own("set-screen", "screen", "On the screen", vec![]),
+                        own("set-day", "clock", "Your day", vec![]), own("set-you", "person", "You and him", vec![]), own("set-far", "phone", "Phone and chat", vec![])];
+                    settings.append(&mut all.pages);
+                    all.pages = settings;
+                    st.mission.page = Some(s("set-voice"));
+                }
                 if name == "mission-page" {
                     st.mission.page = Some(s("goals"));
                     st.mission.armed = Some((s("panic"), s("on")));
@@ -404,7 +419,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.mission.undo = Some(Undo { turn: s("1"), token: s("x"), files: vec![f("packing.md", true), f("todo.md", false)] });
             }
             st.mission.all = (name != "mission-off").then_some(all);
-            crate::state::What::Mission
+            match name {
+                "menu-martin" => crate::state::What::Menu(Menu::Martin),
+                "menu-choice" => crate::state::What::Menu(Menu::Choice(s("voice"))),
+                _ => crate::state::What::Mission,
+            }
         }
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");

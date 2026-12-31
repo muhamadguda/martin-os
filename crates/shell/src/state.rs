@@ -111,6 +111,10 @@ pub enum Menu {
     AtRest,
     /// What the web is searched with.
     Engine,
+    /// What the orb offers: MARTIN himself, and everything about him that can be set.
+    Martin,
+    /// What a line on the open page of mission control can be set to.
+    Choice(String),
     /// The drives the disk island can be about.
     Drive,
     /// The network adapters to measure.
@@ -218,6 +222,8 @@ impl Desk {
 /// What can be pressed there. Everything is named by its id, so a press never lands on what has taken its place.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
+    /// Mission control, open at this page.
+    Go(String),
     Allow(String, bool),
     Answer(String),
     Offer(String, String),

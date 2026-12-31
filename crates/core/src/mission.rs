@@ -73,6 +73,9 @@ pub struct Line {
     /// How much of something is used, up to 1.
     pub meter: Option<f32>,
     pub actions: Vec<Deed>,
+    /// What it can be set to, and which of them it is.
+    pub options: Vec<Deed>,
+    pub value: String,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Deed {
@@ -193,6 +196,7 @@ impl Mission {
                     empty: text(p, "empty"),
                     ask: text(p, "ask"),
                     lines: list(&p["rows"], |r| {
+                        let deeds = |k: &str| list(&r[k], |a| Some(Deed { id: a["id"].as_str()?.into(), label: text(a, "label"), sure: a["sure"] == true }));
                         Some(Line {
                             id: r["id"].as_str()?.into(),
                             title: text(r, "title"),
@@ -202,7 +206,9 @@ impl Mission {
                             at: time(r, "at"),
                             on: r["on"].as_bool(),
                             meter: r["meter"].as_f64().map(|m| m.clamp(0.0, 1.0) as f32),
-                            actions: list(&r["actions"], |a| Some(Deed { id: a["id"].as_str()?.into(), label: text(a, "label"), sure: a["sure"] == true })),
+                            actions: deeds("actions"),
+                            options: deeds("options"),
+                            value: text(r, "value"),
                         })
                     }),
                 })

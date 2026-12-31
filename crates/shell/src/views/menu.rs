@@ -19,6 +19,8 @@ struct Item {
     act: Act,
     bad: bool,
 }
+/// Pages of mission control that belong to the settings of MARTIN as well.
+const MORE: [&str; 5] = ["people", "limits", "budget", "backup", "update"];
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
 /// Marks a line that only says something.
@@ -224,6 +226,31 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let used = Some(now).filter(|n| !n.is_empty()).map(|n| line(n, n));
             let others = st.fonts.iter().filter(|f| !f.eq_ignore_ascii_case(now)).map(|f| line(f, f));
             [line("", tr("Like Windows"))].into_iter().chain(used).chain([None]).chain(others).collect()
+        }
+        Menu::Martin => {
+            let busy = st.martin.as_ref().is_some_and(|m| matches!(m.state.as_str(), "listening" | "thinking" | "speaking"));
+            let mut v = vec![
+                if busy { i(g::STOP, tr("Stop"), Act::MartinStop) } else { i(g::MIC, tr("Talk"), Act::MartinListen) },
+                i(g::CHAT, tr("Conversation"), Act::Open(What::Chat)),
+                i(g::TODO, tr("Mission control"), Act::Open(What::Mission)),
+            ];
+            let pages = st.mission.all.as_ref().map_or(&[][..], |a| &a.pages);
+            let line = |p: &smooth_core::mission::Page| i(super::mission::glyph(&p.glyph), &p.title, Act::Mission(Press::Go(p.id.clone())));
+            // First what is only there to be set, then the pages on which more can be set than done.
+            for part in [pages.iter().filter(|p| p.group == "Settings").map(line).collect::<Vec<_>>(), MORE.iter().filter_map(|id| pages.iter().find(|p| p.id == *id)).map(line).collect()] {
+                if !part.is_empty() {
+                    v.push(None);
+                    v.extend(part);
+                }
+            }
+            v
+        }
+        Menu::Choice(id) => {
+            let line = st.mission.open_page().and_then(|p| p.lines.iter().find(|l| l.id == *id));
+            let one = |l: &smooth_core::mission::Line, o: &smooth_core::mission::Deed| {
+                i(if o.id == l.value { g::CHECK } else { NONE }, &o.label, Act::Mission(Press::Line(l.id.clone(), o.id.clone(), false)))
+            };
+            line.map_or(vec![], |l| l.options.iter().map(|o| one(l, o)).collect())
         }
         Menu::Engine => {
             let now = st.cfg.search.engine;

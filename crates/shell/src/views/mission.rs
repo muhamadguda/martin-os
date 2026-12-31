@@ -479,6 +479,15 @@ fn line(ui: &mut Ui, l: &Line, r: Rect) {
     if let Some(on) = l.on {
         ui.toggle(q, 10.0, 14.0, on, &l.title, act("", false));
         room = 62.0;
+    } else if !l.options.is_empty() {
+        let now = l.options.iter().find(|o| o.id == l.value).map_or("", |o| o.label.as_str());
+        let w = (ui.p.measure(now, 13.0, 600) + 50.0).min(q.w * 0.5);
+        let b = rect(q.right() - room - w, q.y, w, ROW - 3.0).center(w, 30.0);
+        let s = ui.button(b, None, "", Kind::Normal, Act::Open(What::Menu(Menu::Choice(l.id.clone()))));
+        s.label = format!("{}: {now}", l.title);
+        ui.text(now, rect(b.x + 14.0, b.y, b.w - 40.0, b.h), 13.0, 600, c.text);
+        ui.p.icon(g::DOWN, rect(b.right() - 28.0, b.y, 18.0, b.h), 9.0, c.dim);
+        room += w + 6.0;
     } else {
         // From the right, the first one last, so that it is next to the words.
         for d in l.actions.iter().take(3).rev() {

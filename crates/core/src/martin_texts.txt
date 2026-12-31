@@ -18,7 +18,7 @@ Write to {}
 Send
 Stop
 Ask anything, typed or out loud
-Right click to write
+Right click for the menu
 All quiet
 Allow
 Answer

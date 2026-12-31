@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.8.1
+
+### New
+
+- MARTIN has an app for Android: talk to him from the phone, give him things, and let him do things on the phone. It is `martin.apk` on this page.
+- MARTIN speaks with natural voices that are made on your PC. Ask him for the voice Marius, Michael, Javert, Alba or Anna.
+- A right click on the orb opens a menu with everything about MARTIN that can be set, in pages: voice, listening, thinking, screen, your day.
+- MARTIN's data can go to a private GitHub repository of yours every day.
+
+### Fixed
+
+- MARTIN no longer wakes by himself from noises that sound like three claps, and waits when your sentence isn't finished.
+- MARTIN's question cards were cut off at the bottom.
+- An answer of MARTIN's could show twice.
+- "Was that a good answer?" no longer comes after a noise or a wake-up.
+
 ## 0.8.0
 
 ### New

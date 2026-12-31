@@ -24,9 +24,19 @@ impl App {
             self.to_martin(wire::recall());
         }
     }
+    /// Mission control, open at this page.
+    fn show_page(&mut self, page: String) {
+        self.open_mission();
+        self.open(What::Mission, Some(self.here()), None);
+        let m = &mut self.st.mission;
+        (m.desk, m.page) = (Desk::More, Some(page));
+        self.set_field(None);
+        self.ask_mission();
+    }
     /// Ask how things are: one question at a time, however often something changes.
     pub fn ask_mission(&mut self) {
-        if self.panel() != Some(&What::Mission) {
+        let menu = self.shown.menu.as_ref().is_some_and(|p| p.what == What::Menu(Menu::Martin));
+        if self.panel() != Some(&What::Mission) && !menu {
             return;
         }
         let m = &mut self.st.mission;
@@ -101,14 +111,7 @@ impl App {
                 }
             }
             News::Stir => self.ask_mission(),
-            News::Open(page) => {
-                self.open_mission();
-                self.open(What::Mission, Some(self.here()), None);
-                let m = &mut self.st.mission;
-                (m.desk, m.page) = (Desk::More, Some(page));
-                self.set_field(None);
-                self.ask_mission();
-            }
+            News::Open(page) => self.show_page(page),
             News::Said(text) => {
                 if !text.is_empty() {
                     let name = crate::views::bar::martin_name(&self.st).to_string();
@@ -170,6 +173,7 @@ impl App {
                 }
             }
             Press::Leave => m.undo = None,
+            Press::Go(page) => self.show_page(page),
             Press::Page(id) => {
                 (m.page, m.armed) = (id, None);
                 self.st.drafts.insert(Field::Page, TextBox::default());
@@ -186,8 +190,12 @@ impl App {
                 m.armed = None;
                 // A switch follows the finger; the answer puts it right if it has to.
                 let line = m.all.as_mut().and_then(|a| a.pages.iter_mut().find(|p| p.id == page)).and_then(|p| p.lines.iter_mut().find(|l| l.id == this.0));
-                if let Some(on) = line.filter(|_| this.1.is_empty()).and_then(|l| l.on.as_mut()) {
-                    *on = !*on;
+                if let Some(l) = line {
+                    match &mut l.on {
+                        Some(on) if this.1.is_empty() => *on = !*on,
+                        _ if l.options.iter().any(|o| o.id == this.1) => l.value = this.1.clone(),
+                        _ => {}
+                    }
                 }
                 self.to_martin(wire::page(&page, &this.0, &this.1, ""));
             }

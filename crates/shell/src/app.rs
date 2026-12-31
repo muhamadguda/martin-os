@@ -3042,6 +3042,10 @@ impl App {
             _ => {}
         }
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
+        if self.shown.menu.as_ref().is_some_and(|p| p.what == What::Menu(Menu::Martin)) {
+            self.st.mission.asked = false;
+            self.ask_mission();
+        }
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
