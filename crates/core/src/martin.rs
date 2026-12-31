@@ -135,6 +135,8 @@ pub struct Martin {
     pub sign: Sign,
     /// Snapshots seen; the first one after connecting is old news.
     pub seen: u32,
+    /// It has thought since it was last idle, so what it says is an answer and not a greeting.
+    pub thought: bool,
 }
 impl Martin {
     /// Takes in one event. `true` when an answer has just been given, the moment to ask how good it was.
@@ -145,7 +147,9 @@ impl Martin {
                 if !name.is_empty() {
                     self.name = name;
                 }
-                let answered = self.seen > 0 && self.talking() && state == "idle" && !reply.is_empty();
+                let answered = self.seen > 0 && self.thought && state == "idle" && !reply.is_empty();
+                // While it still makes out what was said it thinks too, with nothing heard and its last words still there.
+                self.thought = state == "thinking" && !heard.is_empty() || self.thought && state != "idle";
                 (self.state, self.heard, self.reply, self.activity, self.stage) = (state, heard, reply, activity, stage);
                 if let Some(j) = jobs {
                     self.jobs = j;
@@ -238,7 +242,7 @@ impl Talk {
                     if !going && !heard.is_empty() {
                         let typed = self.turns.iter().position(|t| t.waits && t.asked == *heard);
                         self.now = Some(typed.unwrap_or_else(|| self.add(Turn { asked: heard.clone(), ..Default::default() })));
-                    } else if !going && !reply.is_empty() {
+                    } else if !going && !reply.is_empty() && state == "speaking" {
                         self.now = Some(self.add(Turn::default()));
                     }
                 }
@@ -351,6 +355,17 @@ mod tests {
         assert!(m.apply(state("idle", "It is noon.")));
         assert!(!m.apply(state("idle", "It is noon.")), "the same idle snapshot again");
         assert!(!m.apply(state("listening", "")) && !m.apply(state("idle", "")), "nothing was said");
+        for s in ["speaking", "listening", "idle"] {
+            assert!(!m.apply(state(s, "Listening.")), "woken, and nothing was asked");
+        }
+        let unclear = |reply: &str| parse(&json!({"type": "state", "state": "thinking", "heard": "", "reply": reply}).to_string()).unwrap();
+        for e in [state("speaking", "Listening."), state("listening", "Listening."), unclear("Listening."), state("idle", "Listening.")] {
+            assert!(!m.apply(e), "woken, and only noise was heard");
+        }
+        for s in ["thinking", "speaking", "listening"] {
+            assert!(!m.apply(state(s, "It is noon.")));
+        }
+        assert!(m.apply(state("idle", "It is noon.")), "it listened on after the answer");
     }
     #[test]
     fn the_newest_live_job_is_shown_with_the_count() {
@@ -392,6 +407,12 @@ mod tests {
         t.hear(&say("speaking", "three", "Again"));
         t.hear(&say("idle", "three", "Again"));
         assert_eq!(t.turns[2..].iter().map(|x| x.answer.as_str()).collect::<Vec<_>>(), ["Third", "Again"]);
+
+        // The next words are still being made out, and the last answer is still there.
+        t.hear(&say("listening", "", "Again"));
+        t.hear(&say("thinking", "", "Again"));
+        assert_eq!(t.turns.len(), 4, "the same answer is not a new one");
+        t.hear(&say("idle", "", "Again"));
 
         // It speaks up by itself.
         t.hear(&say("speaking", "", "Your timer is done."));
