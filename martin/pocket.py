@@ -18,11 +18,11 @@ from pathlib import Path
 PACKAGES = ("pocket-tts==4.0.1", "tokenizers==0.23.3")      # tokenizers 1.0 lost a call that Pocket TTS 4.0.1 makes
 ENV = Path(sys.prefix).parent / "pocket"
 VOICES = {
-    "marius": ("Marius", "Natural male · warm"),
-    "javert": ("Javert", "Natural male · slow and thoughtful"),
-    "michael": ("Michael", "Natural male · Scottish"),
-    "alba": ("Alba", "Natural female · casual, Scottish"),
-    "anna": ("Anna", "Natural female · English"),
+    "marius": ("Marius", "Natural male"),
+    "javert": ("Javert", "Natural male · slower"),
+    "michael": ("Michael", "Natural male · quicker"),
+    "alba": ("Alba", "Natural female · casual"),
+    "anna": ("Anna", "Natural female"),
 }
 
 
