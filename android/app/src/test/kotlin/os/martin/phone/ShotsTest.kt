@@ -56,6 +56,14 @@ class ShotsTest {
         shot("conversation")
     }
 
+    /** As on a phone whose own "Bold text" is on. */
+    @Test fun boldPhone() {
+        RuntimeEnvironment.getApplication().resources.configuration.fontWeightAdjustment = 300
+        Martin.talk.value = Talk(name = "Martin", turns = listOf(Turn("Hey", "Hey Sam. How can I help?"), Turn("I'm messaging from the phone", "Then the link works. You're talking to me from your phone right now.")))
+        show { Conversation(Here.Connected) }
+        shot("bold-phone")
+    }
+
     @Test fun light() {
         Martin.talk.value = full.copy(card = null, items = emptyList(), state = "thinking", turns = full.turns.dropLast(1) + Turn("Compare the three laptops we looked at"), doing = "Reading three pages")
         show(false) { Conversation(Here.Connected) }
@@ -68,6 +76,44 @@ class ShotsTest {
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.mainClock.advanceTimeBy(1200)
         shot("settings-away")
+    }
+
+    private fun gemma(model: Model) { Gemma.model.value = model; Gemma.tasks.value = listOf(
+        Task("Wake me at half past six", listOf("Set an alarm for 06:30"), "Your alarm is set for 06:30."),
+        Task("Tell Anna on Signal that I'm ten minutes late", listOf("Open Signal", "Look at the screen", "Tap “Anna”", "Write “I'm ten minutes late.”")),
+    ) }
+
+    @Test fun gemmaAsks() {
+        Martin.talk.value = Talk()
+        gemma(Model.Ready); Gemma.doing.value = "Tap “Send”"
+        Gemma.question.value = Question("Tap “Send”?", "Gemma wants to do this in the open app.", kotlinx.coroutines.CompletableDeferred())
+        show { Conversation(Here.Away) }
+        shot("gemma-asks")
+        Gemma.question.value = null; Gemma.doing.value = ""; Gemma.tasks.value = emptyList(); Gemma.model.value = Model.None
+    }
+
+    @Test fun fromThePc() {
+        Martin.talk.value = full.copy(card = null, items = emptyList(), jobs = listOf(Job("Phone: Archive old chats", "Waiting to start", true)))
+        Far.doing.value = "Scroll down"
+        show(false) { Conversation(Here.Connected) }
+        shot("pc-works")
+        Gemma.question.value = Question("Let MARTIN use WhatsApp?", "MARTIN on your PC reads the screen there and can tap and type until this task is done. What he reads goes to your PC and to the AI he uses there, such as Claude.", kotlinx.coroutines.CompletableDeferred(), "MARTIN")
+        rule.mainClock.advanceTimeBy(1200)
+        shot("pc-asks")
+        Gemma.question.value = null; Far.doing.value = ""
+    }
+
+    @Test fun gemmaSettings() {
+        Martin.talk.value = full
+        Gemma.model.value = Model.Ready
+        show(false) { Conversation(Here.Connected) }
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.mainClock.advanceTimeBy(1200)
+        shot("gemma-settings")
+        Gemma.model.value = Model.Coming(0.42f, false)
+        rule.mainClock.advanceTimeBy(1200)
+        shot("gemma-coming")
+        Gemma.model.value = Model.None
     }
 
     @Test fun listening() {

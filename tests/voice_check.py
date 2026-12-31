@@ -9,6 +9,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from martin import asr, captions as C, daemon as D, dictate as W, guardrails, oneshot, phone as P, remote, tone as T, voiceid as V  # noqa: E402
 tmp = Path(tempfile.mkdtemp(prefix="voice-check-"))
+from martin import artifacts as _art; _art.ROOT = tmp / "artifacts"      # not among the user's own
 V.FILE, T.FILE, W.FILE, P.FILE, P.CONF, guardrails.DIR = tmp / "v.json", tmp / "t.json", tmp / "w.json", tmp / "h.json", tmp, tmp / "cfg"
 
 # --- cutting in: his own words coming back are not you

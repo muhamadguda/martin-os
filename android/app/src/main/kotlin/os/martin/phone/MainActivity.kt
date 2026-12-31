@@ -162,8 +162,22 @@ internal fun Conversation(here: Here) {
     var more by rememberSaveable { mutableStateOf(false) }
     var consent by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
-    val on = here == Here.Connected && !talk.locked
-    val busy = talk.state == "thinking" || talk.state == "speaking"
+    val model by Gemma.model.collectAsState()
+    val chosen by Martin.local.collectAsState()
+    val tasks by Gemma.tasks.collectAsState()
+    val doing by Gemma.doing.collectAsState()
+    val question by Gemma.question.collectAsState()
+    val far by Far.doing.collectAsState()
+    val pc = here == Here.Connected && !talk.locked
+    val gemma = model == Model.Ready && (chosen || !pc)
+    val on = gemma || pc
+    val busy = if (gemma) doing.isNotEmpty() else talk.state == "thinking" || talk.state == "speaking"
+    var asks by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<Boolean>?>(null) }
+    val androids = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asks?.complete(it) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        Gemma.permit = { what -> if (!Martin.seen) false else kotlinx.coroutines.CompletableDeferred<Boolean>().also { asks = it; androids.launch(what) }.await() }
+        onDispose { Gemma.permit = { false } }
+    }
     BackHandler(more) { more = false }
 
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -178,15 +192,17 @@ internal fun Conversation(here: Here) {
     fun send() { if (text.isNotBlank() && on) { Martin.ask(text); text = "" } }
 
     LaunchedEffect(word) { if (word.isNotEmpty()) { delay(7000); Martin.word.value = "" } }
-    LaunchedEffect(talk.turns, talk.card, talk.items.size) { if (list.layoutInfo.totalItemsCount > 0) list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1, 100_000) }
+    LaunchedEffect(talk.turns, talk.card, talk.items.size, tasks, question, gemma, far.isEmpty()) { if (list.layoutInfo.totalItemsCount > 0) list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1, 100_000) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Orb(if (hearing) "listening" else talk.state, 46.dp, level, here != Here.Connected)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Words(talk.name, size = 17, bold = true)
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 3.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Orb(if (hearing) "listening" else if (gemma) (if (busy) "thinking" else "idle") else talk.state, 46.dp, level, !on)
+            Column(Modifier.weight(1f).padding(start = 6.dp, end = 12.dp)) {
+                Words(if (gemma) "Gemma" else talk.name, size = 20, bold = true)
                 AnimatedContent(
                     when {
+                        gemma && hearing -> "Listening"
+                        gemma -> doing.ifEmpty { if (chosen) "On this phone" else if (talk.locked) "On this phone, as your PC is locked" else "On this phone, as your PC is away" }
                         here == Here.Reaching -> "Connecting to your PC…"
                         here == Here.Away -> "Your PC is away"
                         talk.locked -> "Your PC is locked"
@@ -201,13 +217,19 @@ internal fun Conversation(here: Here) {
         }
         AnimatedVisibility(more) { Settings { more = false } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (gemma) {
+                if (tasks.isEmpty()) item("hello") { Words("Ask me to set an alarm, find a number, write a message, read your notifications, or do something in another app. It all happens on this phone.", Modifier.padding(vertical = 24.dp), color = c.dim) }
+                items(tasks.size, { "g$it" }) { Done(tasks[it], it == tasks.lastIndex && busy && question == null) }
+                asks(question, far)
+                return@LazyColumn
+            }
             if (talk.turns.isEmpty() && talk.items.isEmpty()) item("empty") {
                 Words(if (talk.locked) "While your PC is locked, nothing is shown here. Unlock it to talk to MARTIN." else "Ask him something, or give your PC a text or a link.", Modifier.padding(vertical = 24.dp), color = c.dim)
             }
             items(talk.turns.size, { "t$it" }) { Exchange(talk.turns[it], it == talk.turns.lastIndex && talk.state == "thinking") }
             talk.card?.let { card -> item("card") { Card(card) } }
             if (talk.jobs.isNotEmpty()) item("jobs") {
-                Panel("Under way") { talk.jobs.forEach { Row(Modifier.padding(vertical = 6.dp)) { Words(it.title, Modifier.weight(1f), 15); Words(it.status, Modifier.padding(start = 12.dp).widthIn(max = 150.dp), 13, c.dim, lines = 2) } } }
+                Panel("Under way") { talk.jobs.forEach { Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Words(it.title, Modifier.weight(1f), 15); Words(it.status, Modifier.padding(start = 12.dp).widthIn(max = 150.dp), 13, c.dim, lines = 2); if (it.here) Small("Stop") { Far.stop(true) } } } }
             }
             if (talk.items.isNotEmpty()) item("items") {
                 Panel("From your PC") {
@@ -222,8 +244,9 @@ internal fun Conversation(here: Here) {
                     }
                 }
             }
+            asks(question, far)
         }
-        AnimatedVisibility(word.isNotEmpty()) { Words(word, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), 14, c.dim) }
+        AnimatedVisibility(word.isNotEmpty()) { Words(word, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), 14, c.dim) }
         AnimatedVisibility(consent) {
             Column(Modifier.padding(16.dp, 6.dp)) {
                 Panel("Speech recognition") {
@@ -235,22 +258,40 @@ internal fun Conversation(here: Here) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp, 6.dp, 12.dp, 12.dp), Arrangement.spacedBy(6.dp), Alignment.Bottom) {
-            AnimatedVisibility(text.isNotBlank() && !hearing) {
+        if (model == Model.Ready) Row(Modifier.padding(16.dp, 2.dp), Arrangement.spacedBy(8.dp)) {
+            Tab("Your PC", !gemma) { Martin.answers(false); if (!pc) Martin.word.value = "Your PC can't answer right now, so Gemma does." }
+            Tab("This phone", gemma) { Martin.answers(true) }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp, 6.dp, 16.dp, 12.dp), Arrangement.spacedBy(6.dp), Alignment.Bottom) {
+            AnimatedVisibility(text.isNotBlank() && !hearing && !gemma) {
                 Round(R.drawable.pc, "Give this text to your PC", fill = c.card, on = on) {
                     scope.launch { if (Martin.give(text)) { text = ""; Martin.word.value = "Your PC has it." } }
                 }
             }
             if (hearing) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.card).padding(18.dp, 12.dp)) { Words(heard.ifEmpty { "I'm listening…" }, color = if (heard.isEmpty()) c.faint else c.text) }
-            else Field(text, { text = it }, "Message MARTIN", Modifier.weight(1f)) { send() }
+            else Field(text, { text = it }, "Message ${if (gemma) "Gemma" else talk.name}", Modifier.weight(1f)) { send() }
             when {
                 hearing -> { Round(R.drawable.stop, "Cancel", fill = c.card) { Voice.cancel() }; Round(R.drawable.send, "Send what I said", fill = c.accent, ink = c.onAccent) { Voice.enough() } }
                 text.isNotBlank() -> Round(R.drawable.send, "Send", fill = c.accent, ink = c.onAccent, on = on) { send() }
-                busy -> Round(R.drawable.stop, "Stop", fill = c.card, ink = c.text) { Voice.hush(); Martin.stop() }
+                busy -> Round(R.drawable.stop, "Stop", fill = c.card, ink = c.text) { Voice.hush(); if (gemma) Gemma.stop() else Martin.stop() }
                 else -> Round(R.drawable.mic, "Talk to MARTIN", fill = c.accent, ink = c.onAccent, on = on) { listen() }
             }
         }
     }
+}
+
+/** What is done here for the PC, and whatever needs a yes. */
+private fun androidx.compose.foundation.lazy.LazyListScope.asks(question: Question?, far: String) {
+    if (far.isNotEmpty() && question == null) item("far") {
+        Panel("MARTIN works on this phone") { Row(verticalAlignment = Alignment.CenterVertically) { Words(far, Modifier.weight(1f), 15, lines = 2); Small("Stop") { Far.stop() } } }
+    }
+    question?.let { q -> item("question") {
+        Panel("") {
+            Words(q.text, size = 17, bold = true)
+            Words(q.detail, Modifier.padding(top = 4.dp, bottom = 12.dp), 15, c.dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Don't") { q.answer.complete(false) }; Pill("Allow", main = true) { q.answer.complete(true) } }
+        }
+    } }
 }
 
 @Composable
@@ -258,7 +299,7 @@ private fun Field(text: String, change: (String) -> Unit, hint: String, modifier
     text, change, modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(24.dp)).padding(18.dp, 12.dp),
     textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 22.sp, textDirection = TextDirection.Content), cursorBrush = SolidColor(c.accent), maxLines = 6,
     keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { done() }),
-    decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) { if (text.isEmpty()) Words(hint, color = c.faint, lines = 1); inner() } },
+    decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) { if (text.isEmpty()) Words(hint, Modifier.padding(start = 3.dp), color = c.faint, lines = 1); inner() } },
 )
 
 @Composable
@@ -266,9 +307,24 @@ private fun Exchange(t: Turn, thinking: Boolean) = Column(Modifier.fillMaxWidth(
     if (t.you.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
         SelectionContainer(Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(c.raised).padding(15.dp, 10.dp)) { Words(t.you) }
     }
-    if (t.martin.isNotEmpty()) SelectionContainer(Modifier.padding(horizontal = 4.dp)) { Words(t.martin, Modifier.fillMaxWidth(), 17) }
+    if (t.martin.isNotEmpty()) SelectionContainer { Words(t.martin, Modifier.fillMaxWidth()) }
     else if (thinking) Orb("thinking", 26.dp)
 }
+
+/** A task of Gemma's: what was asked, each step, and what she says to it. */
+@Composable
+private fun Done(t: Task, thinking: Boolean) = Column(Modifier.fillMaxWidth().animateContentSize(), Arrangement.spacedBy(10.dp)) {
+    Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
+        SelectionContainer(Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(c.raised).padding(15.dp, 10.dp)) { Words(t.you) }
+    }
+    if (t.did.isNotEmpty()) Column { t.did.forEach { Words(it, size = 14, color = c.dim, lines = 2) } }
+    if (t.answer.isNotEmpty()) SelectionContainer { Words(t.answer, Modifier.fillMaxWidth()) } else if (thinking) Orb("thinking", 26.dp)
+}
+
+@Composable
+private fun Tab(text: String, on: Boolean, action: () -> Unit) = Box(
+    Modifier.press(action = action).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(if (on) c.raised else androidx.compose.ui.graphics.Color.Transparent).padding(horizontal = 16.dp), Alignment.Center,
+) { Words(text, size = 14, color = if (on) c.text else c.dim, bold = on) }
 
 @Composable
 private fun Panel(title: String, content: @Composable () -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(18.dp)).padding(16.dp, 14.dp)) {
@@ -290,7 +346,7 @@ private fun open(context: android.content.Context, link: String) {
 private fun Card(card: JSONObject) {
     val context = LocalContext.current
     Panel("") {
-        Words(card.text("title"), size = 17, bold = true)
+        Words(card.text("title"), size = 18, bold = true)
         card.text("subtitle").takeIf { it.isNotEmpty() }?.let { Words(it, size = 14, color = c.dim) }
         card.optJSONArray("blocks").objects().forEach { b ->
             Spacer(Modifier.height(10.dp))
@@ -325,12 +381,36 @@ private fun Settings(close: () -> Unit) {
     val context = LocalContext.current
     val aloud by Martin.aloud.collectAsState()
     var sure by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf(false) }
+    // What Android allows is changed in its settings, so it is looked at again on the way back.
+    var notes by remember { mutableStateOf(false) }
+    var eyes by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { notes = Notes.now != null; eyes = Eyes.now != null; onPauseOrDispose {} }
+    val model by Gemma.model.collectAsState()
     val free = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    Column(Modifier.padding(16.dp, 4.dp)) {
+    Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(16.dp, 4.dp), Arrangement.spacedBy(10.dp)) {
+        Panel("Gemma on this phone") {
+            when (val m = model) {
+                Model.None -> Choice("Get Gemma", "2.5 GB, over Wi-Fi, once. Then this phone can answer and do things by itself.") { Gemma.load() }
+                is Model.Failed -> Choice("Get Gemma", m.why, c.bad) { Gemma.load() }
+                is Model.Coming -> Choice("Getting Gemma: ${(m.share * 100).toInt()} %", if (m.waits) "Waiting for Wi-Fi. Tap to stop." else "You can close the app. Tap to stop.") { Gemma.remove() }
+                Model.Checking -> Choice("Checking Gemma", "This takes a few seconds.") {}
+                Model.Ready -> Choice(if (gone) "Tap again to delete Gemma" else "Delete Gemma", "Frees 2.5 GB", if (gone) c.bad else c.text) { if (gone) { gone = false; Gemma.remove() } else gone = true }
+            }
+        }
+        Panel("For MARTIN on your PC, and Gemma") {
+            val ways = "If Android refuses: App info, the three dots, “Allow restricted settings”."
+            Choice("Use other apps", if (eyes) "Allowed. You are asked for each app." else "Not allowed yet. $ways") { context.startActivity(Hands.settings(Hands.TOUCH)) }
+            Choice("Read notifications", if (notes) "Allowed. You are asked each time." else "Not allowed yet. $ways") { context.startActivity(Hands.settings(Hands.NOTES)) }
+        }
         Panel("") {
             Choice("Read answers aloud", if (aloud) "On" else "Only when you asked by voice") { Martin.readAloud(!aloud) }
             Choice("Reach me when the app is closed", if (free) "Allowed" else "Android may cut the line to save power. Tap to allow it.") {
                 if (!free) context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)))
+            }
+            Choice("Away from home", if (Martin.far) "Your PC is reached through Tailscale, while that is on here too. Tap to open it." else "Works once Tailscale is on your PC and on this phone. Tap to get it.") {
+                val app = "com.tailscale.ipn"
+                context.packageManager.getLaunchIntentForPackage(app)?.let(context::startActivity) ?: open(context, "https://play.google.com/store/apps/details?id=$app")
             }
             Choice("Notifications", "What MARTIN may show, and how loud") { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
             Choice(if (sure) "Tap again to unpair" else "Unpair from this PC", Martin.pc?.url?.removePrefix("https://").orEmpty(), if (sure) c.bad else c.text) { if (sure) { close(); Martin.forget() } else sure = true }

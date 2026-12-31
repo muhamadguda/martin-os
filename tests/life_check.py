@@ -10,6 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from martin import abilities, business as BZ, coding as CO, gate, guardrails, habits as HB, money as MO, music as MU, oneshot, outings as OU, planner as PL, seen as SE, smarthome as SH, store, study as ST, teach as TE, templates, vault as VA, wellbeing as WB  # noqa: E402
 tmp = Path(tempfile.mkdtemp(prefix="life-check-"))
+from martin import artifacts as _art; _art.ROOT = tmp / "artifacts"      # not among the user's own
 SE.DIR = tmp / "seen"; HB.FILE, MO.FILE, OU.FILE, PL.FILE, WB.FILE, MU.FILE, CO.FILE, CO.LOGS, BZ.FILE, BZ.DIR, ST.DIR, VA.FILE, SH.FILE, templates.FILE, TE.FILE, guardrails.DIR = (tmp / x for x in ("hb", "mo", "ou", "pl", "wb", "mu", "co", "logs", "bz", "inv", "study", "vault.json", "home.json", "tpl", "teach.jsonl", "cfg"))
 def fails(f, *a, **k):
     try: f(*a, **k)
@@ -140,10 +141,17 @@ for cmd in ("martin seen find cairo", "martin vault list", "martin money list", 
 for n in ("seen", "habits", "teach", "plan", "money", "trip", "health", "music", "code", "invoice", "study", "vault"): assert abilities.module(n).page(m)["title"], n
 # The pairing code is shown whole: a wide picture with a file address, on a card that is finished.
 from martin import phone as _P, artifacts as _A, remote as _R
-_shown = []
+_shown, _P_put = [], _P._put_away
 with patch.object(_P, "running", lambda: True), patch.object(_R, "addresses", lambda: ["10.0.0.5"]), patch.object(_A, "ROOT", tmp / "art"), patch.object(_P, "HOME", tmp), \
-     patch.object(_R, "home_path", lambda: tmp / "rh"), patch.object(_R, "Store", lambda h: NS(pair_code=lambda: "TEST")):
+     patch.object(_R, "home_path", lambda: tmp / "rh"), patch.object(_P, "_put_away", lambda *a: None):
     (tmp / "rh").mkdir(exist_ok=True); _P.pair(NS(show_artifact=_shown.append))
+    assert _R.public_artifact(_shown[0]) is None and _R.public_artifact({"title": "x"})["title"] == "x"      # it is for this screen, not for a phone that is paired already
+    # Used, the card goes and the phone is named; run out, it goes too; another card in its place stays.
+    st, said, shut = _R.Store(tmp / "rh"), [], []
+    pc = NS(artifact={"id": "a"}, notice=lambda *a, **k: said.append(a[1:]), close_artifact=lambda: shut.append(1))
+    code = st.pair_code(); st.redeem(code, "Lena phone"); _P_put(pc, {"id": "a"}, code, set(), 0, 5); assert said == [("Phone paired", "Lena phone")] and shut == [1], (said, shut)
+    _P_put(pc, {"id": "a"}, st.pair_code(), {"Lena phone"}, 0.01, 0.05); assert len(said) == 1 and len(shut) == 2
+    _P_put(pc, {"id": "b"}, code, {"Lena phone"}, 0, 5); assert len(shut) == 2
 _a = _shown[0]; assert _a["blocks"][0]["src"].startswith("file:///") and not _a["live"] and not _a["status"], _a
 from PIL import Image as _I; from urllib.request import url2pathname as _u
 _s = _I.open(_u(_a["blocks"][0]["src"][7:])).size; assert _s[0] > 2 * _s[1], _s

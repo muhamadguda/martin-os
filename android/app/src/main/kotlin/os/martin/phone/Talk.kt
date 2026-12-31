@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 data class Turn(val you: String, val martin: String = "")
 data class Given(val id: String, val text: String, val link: Boolean)
-data class Job(val title: String, val status: String)
+data class Job(val title: String, val status: String, val here: Boolean = false)
 
 /** What is known of the conversation. [take] is the only place that reads the PC's events. */
 data class Talk(
@@ -45,6 +45,6 @@ data class Talk(
 
     fun handed(e: JSONObject) = copy(
         items = e.optJSONArray("items").objects().map { Given(it.text("id"), it.text("text"), it.optBoolean("link")) },
-        jobs = e.optJSONArray("tasks").objects().map { Job(it.text("title"), it.text("status")) },
+        jobs = e.optJSONArray("tasks").objects().map { Job(it.text("title"), it.text("status"), it.optBoolean("here")) },
     )
 }

@@ -32,7 +32,7 @@ class StartTest {
         s.startCommand(0, 1)
         assertTrue(shadowOf(s.get()).isStoppedBySelf)
         s.destroy()
-        assertEquals(3, app.getSystemService(NotificationManager::class.java).notificationChannels.size)
+        assertEquals(5, app.getSystemService(NotificationManager::class.java).notificationChannels.size)
     }
 
     @Test fun `a paired phone is remembered and the line begins`() {

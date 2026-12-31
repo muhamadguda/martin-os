@@ -3,6 +3,7 @@
   martin backup to "<drive or folder>"           where they go: another disk is best
   martin backup add "<folder>" | leave "<folder>" what is in them (Documents, Pictures, Desktop and MARTIN's memory to begin with)
   martin backup now | list | test                 test brings files back into a temporary folder and compares every byte
+  martin backup github | github off               MARTIN's own data (~/Martin) goes to its private GitHub repository, once a day from then on
   martin backup restore "<file or folder>" [--when 2027-01-10] [--into "<folder>"]
 
 Every backup holds all files as they were, but only new contents take room. It runs once a day when the disk is there, and is
@@ -14,7 +15,9 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -144,6 +147,65 @@ def now() -> str:
     return f"Backed up {len(files)} files, {words(new)} of it new." + (f" {len(missed)} were open and are missing, such as {Path(missed[0]).name}." if missed else "")
 
 
+# ---- GitHub ------------------------------------------------------------------------------------------------------------
+KEYS = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY|\bsk-ant-[\w-]{20}|\bsk-(?:proj-)?[A-Za-z0-9]{32}|\b(?:ghp|gho|ghs|github_pat)_\w{20}"
+                  rb"|\bAKIA[A-Z0-9]{16}\b|\bAIza[\w-]{35}\b|\bxox[abp]-[\w-]{10}|\bhf_[A-Za-z]{30}|\b\d{8,10}:AA[\w-]{33}\b")
+
+
+class Away(ValueError):
+    """GitHub can't be asked right now."""
+
+
+def _run(*a):
+    return subprocess.run(a, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, creationflags=0x08000000 if sys.platform == "win32" else 0)
+
+
+def _public(repo: str) -> bool:
+    r = _run("gh", "repo", "view", repo, "--json", "visibility", "-q", ".visibility")
+    if r.returncode:
+        raise Away("GitHub can't be reached, or this PC isn't signed in there.")
+    return r.stdout.strip() != "PRIVATE"
+
+
+def github() -> str:
+    """~/Martin to the repository it belongs to: only while that is private, and only without keys in it."""
+    root = HOME / "Martin"
+    git = lambda *a: _run("git", "-C", str(root), *a)
+    repo = re.search(r"github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", git("remote", "get-url", "origin").stdout.strip())
+    if not repo:
+        raise ValueError("MARTIN's data has no GitHub repository yet.")
+    if _public(repo[1]):
+        raise ValueError(f"{repo[1]} isn't private, so nothing was sent there.")
+    git("add", "-A")
+    changed = [x for x in git("diff", "--cached", "--name-only", "--diff-filter=d", "-z").stdout.split("\0") if x]
+    for x in changed:
+        p = root / x
+        if p.is_file() and (p.stat().st_size > 95_000_000 or KEYS.search(p.read_bytes())):       # GitHub refuses 100 MB
+            raise ValueError(f"{x} is too big for GitHub or has a key in it, so nothing was sent.")
+    if git("diff", "--cached", "--quiet").returncode:
+        name, mail = (git("log", "-1", "--format=%an%n%ae").stdout.splitlines() + ["MARTIN", "martin@localhost"])[:2]
+        r = git("-c", f"user.name={name}", "-c", f"user.email={mail}", "commit", "-q", "-m", f"MARTIN data and memory, {datetime.now():%Y-%m-%d}")
+        if r.returncode:
+            raise ValueError("The backup couldn't be written: " + r.stderr.strip()[-200:])
+    r = git("push", "-q", "origin", "HEAD")
+    if r.returncode:
+        raise Away("GitHub didn't take the backup: " + r.stderr.strip()[-200:])
+    _save(github=True, github_last=time.time())
+    return f"MARTIN's data is on GitHub, in the private {repo[1]}. {len(changed)} files were new or changed."
+
+
+def _daily_github(m, d, t, away):
+    if not d.get("github") or t - d.get("github_last", 0) < (22 if away else 36) * 3600 or t - d.get("github_tried", 0) < 3600:
+        return
+    _save(github_tried=t)
+    try:
+        m.log({"event": "backup", "said": github()})
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        if not isinstance(e, Away) or t - d.get("github_last", t) > 7 * 86400:
+            m.heartbeat.alert("backup-github", "MARTIN's data didn't go to GitHub", str(e), cool=86400)
+
+
 # ---- bringing back ----------------------------------------------------------------------------------------------------
 def _bring(root: Path, entry: list, to: Path):
     """Write one file and compare it on the way. ValueError, and no file, when it isn't what was kept."""
@@ -230,6 +292,7 @@ def test(most: int = 40, most_bytes: int = 300 << 20) -> str:
 def tick(m):
     from martin import host
     d, t = load(), time.time()
+    _daily_github(m, d, t, host.idle() >= 120)
     if not d.get("to"):
         return
     try:
@@ -251,11 +314,13 @@ def tick(m):
 
 def page(m):
     d = load()
+    hub = [{"id": "github", "group": "MARTIN's own data", "glyph": "globe", "title": "In your private GitHub repository", "text": "Every day", "at": d.get("github_last", 0),
+            "actions": [{"id": "github", "label": "Back up"}]}] if d.get("github") else []
     if not d.get("to"):
-        return {"title": "Backup", "glyph": "disk", "text": "Not set up", "rows": [], "ask": "Where should backups go? A drive like E:", "empty": "Name a disk, and your files are kept there every day and tested every week"}
+        return {"title": "Backup", "glyph": "disk", "text": "Only MARTIN's data" if hub else "Not set up", "rows": hub, "ask": "Where should backups go? A drive like E:", "empty": "Name a disk, and your files are kept there every day and tested every week"}
     rows = [{"id": "now", "group": "Backup", "glyph": "disk", "title": f"{d.get('count', 0)} files at {d['to']}", "text": "" if d.get("last") else "Not yet", "at": d.get("last", 0), "actions": [{"id": "now", "label": "Back up"}]},
             {"id": "test", "group": "Backup", "glyph": "warn" if d.get("bad") else "check", "title": "The last test found damage" if d.get("bad") else f"{d['sample']} files brought back and compared" if d.get("tested") else "Not tested yet", "text": "", "at": d.get("tested", 0), "actions": [{"id": "test", "label": "Test"}]}]
-    rows += [{"id": "f:" + f, "group": "What is in it", "glyph": "folder", "title": Path(f).name, "text": f, "actions": [{"id": "leave", "label": "Leave out", "sure": True}]} for f in folders()]
+    rows += hub + [{"id": "f:" + f, "group": "What is in it", "glyph": "folder", "title": Path(f).name, "text": f, "actions": [{"id": "leave", "label": "Leave out", "sure": True}]} for f in folders()]
     return {"title": "Backup", "glyph": "disk", "text": "Damaged" if d.get("bad") else "Tested" if d.get("tested") else "", "rows": rows, "ask": "Another folder to keep"}
 
 
@@ -281,6 +346,8 @@ def folder(what: str, on: bool) -> str:
 
 def press(m, row, action):
     from martin import care
+    if action == "github":
+        return care._behind(m, "Backing up to GitHub", github)
     if action in ("now", "test"):
         return care._behind(m, "Backing up" if action == "now" else "Testing the backup", now if action == "now" else test)
     return folder(row.split(":", 1)[1], False)
@@ -299,6 +366,8 @@ def cli(rest):
             print(set_place(" ".join(rest)))
         elif act in ("add", "leave") and rest:
             print(folder(" ".join(rest), act == "add"))
+        elif act == "github":
+            print(github() if rest != ["off"] else _save(github=False) or "MARTIN's data no longer goes to GitHub. What is there stays.")
         elif act == "now":
             print(now())
         elif act == "test":
@@ -311,7 +380,7 @@ def cli(rest):
         else:
             print(__doc__.strip())
             return 2
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
         print(e, file=sys.stderr)
         return 1
     return 0

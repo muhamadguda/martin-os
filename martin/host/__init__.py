@@ -10,6 +10,7 @@ folder next to them would hide Python's own module of that name.
 
 from __future__ import annotations
 
+import mimetypes
 import os
 import shutil
 import signal
@@ -145,7 +146,16 @@ def link(dest: Path, source: Path):
 def open_target(target: str, env: dict | None = None):
     """Open a file, folder or link with the user's own program for it."""
     if WINDOWS:
-        os.startfile(target)                        # noqa: S606
+        try:
+            os.startfile(target)                    # noqa: S606
+        except OSError as e:
+            if getattr(e, "winerror", 0) != 1155:   # no program for it, or the one Windows remembers is gone
+                raise
+            player = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Windows Media Player/wmplayer.exe"
+            if (mimetypes.guess_type(target)[0] or "").startswith(("audio/", "video/")) and player.is_file():
+                subprocess.Popen([str(player), target])
+            else:
+                os.startfile(target, "openas")      # noqa: S606  Windows asks which one, and remembers it
     else:
         subprocess.Popen(["xdg-open", target], env=env, start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

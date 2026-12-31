@@ -1,9 +1,11 @@
-"""Your phone: pairing, what is handed from the PC to it and back, and Telegram.
+"""Your phone: pairing, what is handed from the PC to it and back, doing things on it, and Telegram.
 
   martin phone on|off                 the phone page on your own network (encrypted, paired phones only)
   martin phone pair                   a code to scan, good for five minutes and one phone
   martin phone send "<text or link>"  it waits on the phone's page under "From your PC"
   martin phone list                   what waits on either side
+  martin phone do <tool> [name=value …] | wait | tools | task "<what>" | gemma "<what>" | work | stop
+                                      acts on the phone through the MARTIN app there (phonework.py)
 
 On the phone, "Give to PC" sends text or a link back: it waits in mission control and "open what my phone sent" opens it. A
 conversation and its tasks are the same on both, so a task begun on one goes on on the other.
@@ -18,10 +20,14 @@ import threading
 import time
 from pathlib import Path
 
+from martin import phonework
+
 HOME = Path.home()
 CONF = HOME / ".config/martin"
 FILE = HOME / ".local/share/martin/handoff.json"
+ACTS = ("do", "wait", "tools", "task", "gemma", "work", "stop")
 _lock = threading.RLock()
+tick = phonework.tick
 
 
 def load() -> dict:
@@ -114,6 +120,22 @@ def _wide(code, to: Path):
     page.save(to)
 
 
+def _put_away(m, art, code, known, every=1.0, lasts=305):
+    """A code that was used or has run out is no use on screen: its card goes, and a new phone is greeted by name."""
+    from martin import remote
+    store, mark, end = remote.Store(remote.home_path()), remote.digest(code), time.monotonic() + lasts
+    while time.monotonic() < end:
+        time.sleep(every)
+        with store.transaction() as d:
+            waits, new = mark in d["pairs"], [n for n in d["devices"] if n not in known]
+        if not waits:
+            if new:
+                m.notice("info", "Phone paired", new[-1], ttl=8)
+            break
+    if (m.artifact or {}).get("id") == art["id"]:
+        m.close_artifact()
+
+
 def pair(m) -> str:
     """The code goes on this screen only; it works once, within five minutes."""
     from martin import artifacts, remote
@@ -124,16 +146,17 @@ def pair(m) -> str:
         raise ValueError("This PC isn't in a network right now.")
     import os
     port = os.environ.get("MARTIN_REMOTE_PORT", "47801")
-    url = f"https://{addrs[0]}:{port}/#pair=" + remote.Store(remote.home_path()).pair_code() + "&fp=" + remote.fingerprint(remote.home_path())
+    known, code = set(devices()), remote.Store(remote.home_path()).pair_code()
+    url = f"https://{addrs[0]}:{port}/#pair=" + code + "&fp=" + remote.fingerprint(remote.home_path())
     blocks = [{"type": "text", "text": "Scan it with the MARTIN app, in the same network. Without the app, the phone's camera opens the web page; it warns about the certificate once, because this PC made it itself. Good for five minutes and one phone."}]
     try:
         import segno
         art = artifacts.new("Pair a phone")
         f = HOME / "Martin/artifacts" / art["id"] / "code.png"
         f.parent.mkdir(parents=True, exist_ok=True)
-        code = io.BytesIO()
-        segno.make(url, error="m").save(code, kind="png", scale=8, border=4)
-        _wide(code, f)
+        drawn = io.BytesIO()
+        segno.make(url, error="m").save(drawn, kind="png", scale=8, border=4)
+        _wide(drawn, f)
         blocks.insert(0, {"type": "image", "src": f.as_uri(), "caption": ""})
         away = threading.Timer(310, lambda: f.unlink(missing_ok=True))
         away.daemon = True
@@ -141,20 +164,22 @@ def pair(m) -> str:
     except ImportError:
         art = artifacts.new("Pair a phone")
         blocks.insert(0, {"type": "text", "text": url})
-    art.update(blocks=blocks, live=False, status="")
+    art.update(blocks=blocks, live=False, status="", here=True)
     m.show_artifact(art)
+    threading.Thread(target=_put_away, args=(m, art, code, known), daemon=True).start()
     return ""
 
 
 def summary(m) -> dict:
     """What the phone page shows besides the conversation."""
-    jobs = [j.public() for j in list(m.jobs.jobs.values()) if j.status in ("running", "queued", "waiting")][-8:]
-    out = [{"title": j.get("title", ""), "status": j.get("activity") or j.get("status", "")} for j in jobs]
+    jobs = [j for j in list(m.jobs.jobs.values()) if j.status in ("running", "queued", "waiting")][-8:]
+    out = [{"title": j.title, "status": getattr(j, "activity", "") or j.status, "here": getattr(j, "one", "") == "phone"} for j in jobs]      # here: the phone can stop it
     try:
         from martin import goals
         out += [{"title": g["title"], "status": g["status"]} for g in goals.load() if g["status"] in ("planning", "running", "checking", "waiting")][:5]
     except Exception:
         pass
+    out += [{"title": x["title"], "status": x["status"], "here": True} for x in phonework.under_way()]
     return {"items": load()["phone"][::-1], "tasks": out}
 
 
@@ -179,14 +204,24 @@ def intent(m, text):
         return open_it(m) or "Here it is."
     if re.fullmatch(r"(?:martin\W+)?(?:please )?pair (?:my|a) phone", t, re.I):
         return pair(m) or "Scan this with your phone."
+    if (on := phonework.lamp(text)) is not None:
+        r = phonework.do(m, "flashlight", {"on": on}, turn=str(time.time()))
+        return f"Your phone's flashlight is {'on' if on else 'off'}." if r["ok"] and r["text"].startswith("It is") else r["text"]
     return None
+
+
+def far() -> bool:
+    """This PC is in a Tailscale network, so a paired phone reaches it from anywhere."""
+    from martin import remote
+    return any(w.startswith("https://100.") for w in remote.ways(0)[-1:])
 
 
 def page(m):
     d, on = load(), running()
-    rows = [{"id": "on", "group": "Phone", "glyph": "phone", "title": "Phone access", "text": "For phones you pair, on your own network", "on": on},
+    rows = [{"id": "on", "group": "Phone", "glyph": "phone", "title": "Phone access", "text": "For phones you pair. " + ("From anywhere, through Tailscale" if far() else "Only at home; Tailscale on both makes it work anywhere"), "on": on},
             {"id": "pair", "group": "Phone", "glyph": "link", "title": "Pair a phone", "text": "Shows a code to scan", "actions": [{"id": "pair", "label": "Show code"}]}]
     rows += [{"id": "d:" + n, "group": "Phone", "glyph": "phone", "title": n, "text": "Paired", "at": x.get("paired", 0), "actions": [{"id": "revoke", "label": "Remove", "sure": True}]} for n, x in devices().items()]
+    rows += [{"id": "g:" + x["id"], "group": "Phone", "glyph": "phone", "title": x["title"], "text": x["status"], "actions": [{"id": "halt", "label": "Stop"}]} for x in phonework.under_way()]
     rows.append({"id": "tg", "group": "Phone", "glyph": "chat", "title": "Telegram", "text": telegram()})
     rows += [{"id": "p:" + x["id"], "group": "From your phone", "glyph": "globe" if x["link"] else "text", "title": x["text"][:120], "text": "", "at": x["at"], "actions": [{"id": "open", "label": "Open" if x["link"] else "Copy"}, {"id": "drop", "label": "Remove"}]} for x in d["pc"][::-1]]
     rows += [{"id": "w:" + x["id"], "group": "Waiting for your phone", "glyph": "globe" if x["link"] else "text", "title": x["text"][:120], "text": "", "at": x["at"], "actions": [{"id": "back", "label": "Take back"}]} for x in d["phone"][::-1]]
@@ -204,6 +239,9 @@ def press(m, row, action):
         return "" if remote.cli(["revoke", key]) == 0 else "That phone is gone already."
     if action == "open":
         return open_it(m, key)
+    if action == "halt":
+        phonework.stop(m)
+        return ""
     _take("pc" if kind == "p" else "phone", key)
     return ""
 
@@ -228,12 +266,18 @@ def call(m, cmd):
         return {"text": pair(m) or "The code is on the screen."}
     if a == "send":
         return {"text": send(m, text)}
+    if a == "hands":
+        return phonework.heard(m, cmd)
+    if a in ACTS:
+        return phonework.call(m, cmd)
     raise ValueError("The phone can't ask for that.")
 
 
 def cli(rest):
     from martin import abilities
     act, rest = (rest[0] if rest else "list"), list(rest[1:])
+    if act in ACTS:
+        return phonework.cli(act, rest)
     if act in ("on", "off"):
         print(switch(act == "on"))
     elif act == "pair":

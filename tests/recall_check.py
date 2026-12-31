@@ -135,6 +135,11 @@ def hybrid_checks():
         assert w.index('memory')['complete'] and w.stats()['vectors'] == 0
         assert w.search('lisbon')[0]['match'] == 'words' and not w.search('Portugal')
         assert w.refresh()['complete']
+        with w.connect() as c:                                             # a damaged word index is made again by itself
+            c.execute("UPDATE chunks_fts_data SET block=x'0102' WHERE id>1"); c.commit()
+        plans.write_text(plans.read_text(encoding='utf-8') + '\nzanzibar\n', encoding='utf-8')
+        assert w.index('memory').get('repaired') and w.index('memory')['complete']
+        assert w.search('zanzibar') and w.search('lisbon')
         plans.unlink()
         r = Recall(home=home, db=home / 'hybrid.db', model='all-MiniLM-L6-v2')
         r.encoder = FakeEncoder()

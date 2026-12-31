@@ -171,6 +171,31 @@ B.now()
 assert "good" in B.test()
 assert "in" in B.folder(str(d), True) and "docs" in B.folder("in", False) and fails(B.folder, "docs", False)
 
+# --- MARTIN's own data goes to GitHub: only to a private repository, never with a key in it
+import subprocess  # noqa: E402
+home, hub = tmp / "hub-home", tmp / "hub.git"
+data = home / "Martin"
+data.mkdir(parents=True)
+g = lambda *a: subprocess.run(["git", "-C", str(data), "-c", "user.name=T", "-c", "user.email=t@t", *a], check=True, capture_output=True, text=True).stdout.strip()
+subprocess.run(["git", "init", "-q", "--bare", str(hub)], check=True)
+g("init", "-q", "-b", "main"); (data / "a.md").write_text("one"); g("add", "-A"); g("commit", "-q", "-m", "first")
+g("remote", "add", "origin", "https://github.com/x/data.git"); g("config", f"url.{hub.as_uri()}.insteadOf", "https://github.com/x/data.git")
+real, B.HOME, kept = B._run, home, B.HOME
+said = ["PRIVATE"]
+B._run = lambda *a: NS(returncode=0, stdout="https://github.com/x/data.git", stderr="") if "get-url" in a else NS(returncode=0 if said[0] else 1, stdout=said[0], stderr="") if a[0] == "gh" else real(*a)
+there = lambda: subprocess.run(["git", "--git-dir", str(hub), "log", "--format=%an %s", "main"], capture_output=True, text=True).stdout.splitlines()
+(data / "a.md").write_text("two")
+said[0] = "PUBLIC"; assert "isn't private" in fails(B.github) and not there()
+said[0] = ""; assert "can't be reached" in fails(B.github) and not there()
+said[0] = "PRIVATE"; assert "1 files" in B.github() and len(there()) == 2 and there()[0].startswith("T MARTIN data") and B.load()["github"]
+assert "0 files" in B.github() and len(there()) == 2
+(data / "k.txt").write_text("gh" + "p_" + "a1" * 18); assert "k.txt" in fails(B.github) and len(there()) == 2
+(data / "k.txt").unlink(); told = []
+hm = NS(log=told.append, heartbeat=NS(alert=lambda *a, **k: told.append(a)))
+B._daily_github(hm, B.load(), time.time(), True); assert not told
+B._daily_github(hm, B.load(), time.time() + 23 * 3600, True); assert "is on GitHub" in told.pop()["said"]
+B._run, B.HOME = real, kept
+
 m = NS(cfg={}, attention=NS(presence=lambda: {"idle": 999}), heartbeat=NS(alert=lambda *a, **k: None))
 for p in ("repair", "apps", "tidy", "backup"):
     assert abilities.module(p).page(m)["title"], p

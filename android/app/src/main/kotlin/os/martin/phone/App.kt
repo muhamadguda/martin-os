@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.IOException
 
 enum class Here { Unpaired, Reaching, Connected, Away }
@@ -23,10 +24,14 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Martin.start(this)
+        Gemma.start(this)
+        Far.start(this)
         getSystemService(NotificationManager::class.java).createNotificationChannels(
             listOf(
                 NotificationChannel(Stay.QUIET, "Connection to your PC", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
                 NotificationChannel(Stay.SAY, "From MARTIN", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(Stay.WORK, "Work on this phone", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(Stay.ASK, "Questions before he does something", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(Stay.URGENT, "Urgent, from MARTIN", NotificationManager.IMPORTANCE_HIGH),
             ),
         )
@@ -60,6 +65,7 @@ object Martin {
     fun start(context: Context) {
         app = context.applicationContext
         aloud.value = prefs.getBoolean("aloud", false)
+        local.value = prefs.getBoolean("local", false)
         val url = prefs.getString("url", null)
         if (url != null) {
             pc = Pc(url, prefs.getString("pin", "")!!, prefs.getString("token", "")!!)
@@ -74,6 +80,29 @@ object Martin {
     fun readAloud(on: Boolean) {
         aloud.value = on
         prefs.edit().putBoolean("aloud", on).apply()
+    }
+
+    /** Where the PC can be: at home, and from anywhere through Tailscale. The one that answered last comes first. */
+    var ways: List<String>
+        get() = prefs.getString("ways", "").orEmpty().split(" ").filter(String::isNotEmpty)
+        set(all) = prefs.edit().putString("ways", all.filter { WAY.matches(it) }.take(6).joinToString(" ")).apply()
+    val far get() = ways.any { it.startsWith("https://100.") }
+    private val WAY = Regex("https://\\d{1,3}(\\.\\d{1,3}){3}:\\d{1,5}")
+
+    /** The first address at which the PC answers. Whoever else is at one of them can't show its certificate, and gets no key. */
+    fun reach(pc: Pc): Pair<Link, JSONObject> {
+        var why: IOException? = null
+        for (way in (listOf(pc.url) + ways).distinct()) try {
+            val link = Link(pc.copy(url = way))
+            val said = link.status()
+            if (way != pc.url) { prefs.edit().putString("url", way).apply(); this.pc = pc.copy(url = way) }
+            return link to said
+        } catch (e: Refused) {
+            throw e // that is the PC
+        } catch (e: IOException) {
+            why = why ?: e
+        }
+        throw why!!
     }
 
     suspend fun pair(text: String) {
@@ -94,7 +123,8 @@ object Martin {
     }
 
     fun forget() {
-        prefs.edit().remove("url").remove("pin").remove("token").apply()
+        Far.stop()
+        prefs.edit().remove("url").remove("ways").remove("pin").remove("token").apply()
         pc = null
         waiting = false
         talk.value = Talk()
@@ -115,7 +145,13 @@ object Martin {
         }
     }
 
+    /** Gemma answers here, by choice or because the PC can't. */
+    val local = MutableStateFlow(false)
+    fun answers(byGemma: Boolean) { local.value = byGemma; prefs.edit().putBoolean("local", byGemma).apply() }
+    fun byGemma() = Gemma.model.value == Model.Ready && (local.value || here.value != Here.Connected || talk.value.locked)
+
     fun ask(text: String) {
+        if (byGemma()) return Gemma.ask(text)
         val said = text.trim().take(8000)
         if (said.isEmpty()) return
         waiting = true
@@ -141,6 +177,6 @@ object Martin {
         is Trouble -> e.message!!
         is Refused -> if (e.code == 401) "Your PC doesn't know this phone any more. Pair it again." else e.message!!
         is javax.net.ssl.SSLException -> "This isn't the PC you paired, so nothing was sent to it."
-        else -> "Your PC can't be reached. Is it on, and is this phone in the same network?"
+        else -> "Your PC can't be reached. Is it on? " + if (far) "Away from home, Tailscale has to be on here too." else "This phone has to be in the same network."
     }
 }

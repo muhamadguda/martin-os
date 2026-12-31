@@ -12,7 +12,6 @@ picture and by its keys: Space play or stop, F5 playlist, F6 channel rack, F7 pi
 """
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import struct
@@ -22,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from martin import store
+from martin import host, store
 
 HOME = Path.home()
 FILE = HOME / ".local/share/martin/music.json"
@@ -293,7 +292,7 @@ def find(words: str, bpm: float = 0, k: str = "") -> list[tuple[str, dict]]:
 
 
 def tick(m):
-    from martin import host, modes
+    from martin import modes
     if host.idle() > 300 and not modes.saving() and folders() and (FILE.exists() or any(HOME.glob("Documents/Image-Line"))):
         if any(str(p) not in load()["heard"] for p in files(SOUND)[:4000]):
             scan(20)
@@ -328,7 +327,7 @@ def press(m, row, action):
     if action == "mix":
         from martin import care
         return care._behind(m, "Listening to the mix", lambda: show(m, Path(row)))
-    os.startfile(row)
+    host.open_target(row)
     return ""
 
 

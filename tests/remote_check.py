@@ -3,6 +3,7 @@ import concurrent.futures
 import asyncio
 import ast
 from types import SimpleNamespace
+from unittest.mock import patch
 from websockets.sync.server import serve
 import http.client
 import json
@@ -158,6 +159,10 @@ def protocol_checks():
                     import hashlib
                     assert hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() == remote.fingerprint(tmp)
                     response = conn.getresponse()
+                    at = json.loads(response.readline()); assert at['type'] == 'at' and all(x.startswith('https://') and x.endswith(f':{server.server_port}') for x in at['at']), at
+                    with patch.object(remote, 'addresses', lambda: ['192.168.1.20', '100.101.7.9', '172.20.0.1', '169.254.1.1', '127.0.0.1']):
+                        assert remote.ways(1) == ['https://192.168.1.20:1', 'https://100.101.7.9:1']
+                    with patch.object(remote, 'addresses', lambda: ['127.0.0.1']): assert remote.ways(1) == []
                     got = [json.loads(response.readline()) for _ in range(3)]
                     assert [x['type'] for x in got] == ['state', 'state', 'push'] and 'level' not in got[1], got
                     assert got[2] == {'type':'push', 'title':'Build done', 'body':'All tests pass', 'urgency':'normal'}
@@ -168,6 +173,12 @@ def protocol_checks():
                     conn.request('POST', '/api/command', json.dumps({'cmd':'ask', 'text':'locked'}), {'Authorization':'Bearer ' + token, 'Content-Type':'application/json'})
                     assert conn.getresponse().status == 423
                     conn.close()
+                    # Only the phone's own look for steps gets through; what it may have is for phonework to say.
+                    for a, passes in (('hands', True), ('page', False)):
+                        try: asyncio.run(remote.daemon_command({'cmd':'ability', 'name':'phone', 'action':a, 'do':'next'}))
+                        except remote.Locked: assert not passes
+                        except TimeoutError: assert passes
+                        else: assert passes
                     locked[0] = False
                     print('PASS: the app is told apart from the page, and a locked PC says so')
                     if shutil.which('ffmpeg'):

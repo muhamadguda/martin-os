@@ -264,8 +264,8 @@ def press(m, row, action):
         b["sources"] = [s for s in b["sources"] if "s:" + s["id"] != row]
         return _save(b) or ""
     if action == "play":
-        import os
-        os.startfile(b["talk"])
+        from martin import host
+        host.open_target(b["talk"])
         return ""
     return care._behind(m, "Making cards" if action == "cards" else "Making the conversation", lambda: cards(m, b["id"]) if action == "cards" else talk(m, b["id"]))
 

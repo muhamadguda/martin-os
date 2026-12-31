@@ -429,6 +429,14 @@ class Recall:
             with self.snapshot_lock:
                 self.snapshots.clear()
             return {**result, 'seconds': round(time.monotonic() - start, 3), 'cpu_seconds': round(time.process_time() - cpu, 3)}
+        except sqlite3.DatabaseError as e:
+            if 'malformed' not in str(e) and str(e) != 'constraint failed':      # what fts5 says then; a table of ours is named
+                raise
+            with self.connect() as conn:         # the word index can be made again from the texts it holds; the next pass goes on
+                conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
+                conn.commit()
+            print('recall index: the word index was damaged and has been made again', flush=True)
+            return {**result, 'complete': False, 'repaired': True}
         finally:
             if lock_fd is not None:
                 os.close(lock_fd)

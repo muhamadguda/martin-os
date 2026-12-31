@@ -35,7 +35,7 @@ import tomllib
 import wave
 from datetime import datetime
 
-from martin import abilities, budget, checkpoints, dictate, feeds, guardrails, habits, host, local, modes, notes, phrases, selection, tone, voiceid, windowing, workspace, decision
+from martin import abilities, budget, checkpoints, dictate, feeds, guardrails, habits, host, local, modes, notes, phonework, phrases, selection, tone, voiceid, windowing, workspace, decision
 from martin.host import WINDOWS, audio
 from martin import context as ctxmod
 from martin.fast import claude_stop, stop_turn
@@ -56,6 +56,7 @@ CHUNK = 512                     # samples per mic read (32 ms)
 
 DEFAULTS = {
     "user_name": "",
+    "say_as": {},                  # names the voice gets wrong: {"Siobhan": "Shivawn"}
     "wake_word": True,
     "clap_wake": True,
     "persona": "martin",
@@ -382,6 +383,7 @@ class Voice:
                                    noise_scale=float(cfg.get("voice_variation", 0.75)),
                                    noise_w_scale=float(cfg.get("voice_rhythm", 0.95)))
         self.rate = self.voice.config.sample_rate
+        self.say_as = dict(cfg.get("say_as") or {})
         self.on_level = on_level
         self.stop_flag = threading.Event()
         self.proc = None
@@ -389,6 +391,8 @@ class Voice:
 
     def sound(self, sentence: str):
         """One sentence as 16-bit sound at self.rate; an Arabic one in the Arabic voice when that is here."""
+        for name, how in self.say_as.items():       # only for the ear: what is shown keeps its spelling
+            sentence = re.sub(rf"\b{re.escape(name)}\b", lambda _, how=how: str(how), sentence, flags=re.I)
         voice, syn = self.voice, self.syn
         letters = [c for c in sentence if c.isalpha()]
         if letters and sum(bool(ARABIC.match(c)) for c in letters) * 2 > len(letters) and not self.id.startswith("ar_"):
@@ -1739,6 +1743,7 @@ class Martin:
         self.turn_spoken = True      # was the current request spoken (voice) or typed?
         self.home_brain = self.cfg.get("brain", "claude")   # the brain you chose; failover is temporary
         self.failover_at = 0.0
+        self.turn_from = ""          # "phone" while a message from the app on a paired phone is being answered
         self.turn_chat = None        # "telegram" while a chat message is being answered (telegram_bridge.py)
         self.chat_clients = set()    # connected chat bridges (they said hello with role "chat")
         self.chat_confirms = {}      # gate questions waiting for an Allow / Deny tap in chat
@@ -1757,7 +1762,7 @@ class Martin:
         from martin import persona as P
         p = P.find(self.cfg["persona"]) or P.parse(P.ensure_default(self.cfg["voice"]))
         self.name = p["name"]
-        P.render(p, self.cfg["voice"])        # keep CLAUDE.md/AGENTS.md in sync with the persona
+        P.render(p, self.cfg["voice"], self.cfg.get("user_name") or "")        # keep CLAUDE.md/AGENTS.md in sync with the persona
         from martin.asr import ASR
         self.asr = ASR()
         self.voice = load_voice(self.cfg, self.set_level)
@@ -2240,6 +2245,7 @@ class Martin:
             self.brain.interrupt()             # keeps the conversation; kills only if ignored
             if self.fast:
                 self.fast.interrupt()
+            phonework.stop(self, key="talk")
         self.set_state("idle", partial="", activity="")
 
     def barge_in(self):
@@ -2248,6 +2254,7 @@ class Martin:
             self.brain.interrupt()
             if self.fast:
                 self.fast.interrupt()
+            phonework.stop(self, key="talk")
         self.voice.stop()
         self.state = "idle"
         self.wake()
@@ -2382,7 +2389,7 @@ class Martin:
         try:
             yield
         finally:
-            self.turn_chat = None
+            self.turn_chat, self.turn_from = None, ""
 
     def handle_text(self, text: str, speak=True, notify_reply=False, seen=False, shown=None, source="unknown", remote=False,
                     untrusted=None, chat=None):
@@ -2408,6 +2415,7 @@ class Martin:
             if not guardrails.private() and source in ("voice", "typed", "unknown") and not remote:
                 habits.heard(text)
         with self.busy, self._chat_turn(chat):
+            self.turn_from = source
             from martin import checkpoints
             checkpoints.set_turn(f"{datetime.now():%Y%m%d-%H%M%S}-{self.exchange}")   # undo groups by turn
             self.set_state("thinking", heard=shown or text, partial="", reply="", activity="")
@@ -2787,7 +2795,7 @@ class Martin:
             p = P.find(self.cfg["persona"])
             if p:
                 P.write(p["name"], vid, p["personality"])
-                P.render(P.find(self.cfg["persona"]), vid)
+                P.render(P.find(self.cfg["persona"]), vid, self.cfg.get("user_name") or "")
             self.push()
             line = random.choice(["How's this?", f"{self.name}, with a new voice. How do I sound?"])
         self.set_state("speaking", reply=line)
@@ -3218,7 +3226,7 @@ class Martin:
     def ask_fast(self, text: str):
         """The quick lane's answer, "" if it was stopped, or None to use the full brain."""
         from martin.fast import FastError
-        prefix = self.situation() + "\n" + self._recalled(text) + self._missed_for("fast")
+        prefix = self.situation() + "\n" + self._from_where() + self._recalled(text) + self._missed_for("fast")
         try:
             return self.fast.ask(prefix + text)
         except FastError as e:
@@ -3365,6 +3373,11 @@ class Martin:
         facts = self.live_facts()
         return facts[:-1] + "; " + "; ".join(extra) + "]" if extra else facts
 
+    def _from_where(self) -> str:
+        """Who writes from the phone isn't looking at this screen."""
+        return ("(This came from their paired phone, so the phone link works. They read your answer there and may be away from this PC: "
+                "words, tables, links and pictures you show appear on the phone, but windows you open don't. \"Here\" and \"this phone\" mean that phone: `martin phone do` acts on it.)\n") if self.turn_from == "phone" else ""
+
     def with_context(self, text: str) -> str:
         facts = self.situation()
         if self.last_talk:
@@ -3376,7 +3389,7 @@ class Martin:
         if self.carry and self.brain.fresh:
             carry = f"(Summary of our conversation before it was compacted: {self.carry})\n"
             self.carry = ""
-        return facts + "\n" + selection.context(self, text) + self.jobs.context(text) + self._recalled(text) + carry + self._with_history(text)
+        return facts + "\n" + self._from_where() + selection.context(self, text) + self.jobs.context(text) + self._recalled(text) + carry + self._with_history(text)
 
     def _recalled(self, text: str) -> str:
         """Older conversations and notes relevant to this request (recall.memories_for,

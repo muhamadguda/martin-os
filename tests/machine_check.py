@@ -34,6 +34,21 @@ off = dict(base, on_ac=False, battery_pct=70)
 check("a power cut is flagged after two checks", M.findings(off, h) == [] and [f["key"] for f in M.findings(off, h)] == ["battery"])
 check("low battery off the charger is urgent", M.findings(dict(off, battery_pct=15), {"battery_n": 3})[0]["urgency"] == "urgent")
 check("an error storm is flagged", [f["key"] for f in M.findings(dict(base, journal_errors_1h=900), {})] == ["journal"])
+# A file whose program is gone: sound and film play anyway, for the rest Windows asks.
+from unittest.mock import patch
+from martin import host
+def gone(t, how="open"):
+    said.append(how)
+    if how == "open":
+        e = OSError("No application is associated"); e.winerror = 1155; raise e
+if host.WINDOWS:
+    for name, want in (("a.wav", "wmplayer"), ("b.mp3", "wmplayer"), ("c.flac", "wmplayer"), ("d.mp4", "wmplayer"), ("e.pdf", "openas"), ("f.odd", "openas")):
+        said = []
+        with patch.object(host.os, "startfile", gone), patch.object(host.subprocess, "Popen", lambda a, **k: said.append(Path(a[0]).stem)):
+            host.open_target(name)
+        if said != ["open", want]:
+            fails.append(f"{name}: {said}")
+
 print()
 print("FAILED: " + ", ".join(fails) if fails else "PASS: machine health")
 sys.exit(1 if fails else 0)

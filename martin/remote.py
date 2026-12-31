@@ -112,11 +112,15 @@ class Store:
             data["devices"][name] = {"hash": digest(token), "paired": int(time.time())}
         return token
 
-    def valid(self, token):
+    def who(self, token):
+        """The name of the device this key belongs to, or None."""
         if not token or len(token) > 200:
-            return False
+            return None
         with self.transaction() as data:
-            return any(secrets.compare_digest(d["hash"], digest(token)) for d in data["devices"].values())
+            return next((n for n, d in data["devices"].items() if secrets.compare_digest(d["hash"], digest(token))), None)
+
+    def valid(self, token):
+        return self.who(token) is not None
 
 
 class Failures:
@@ -149,6 +153,11 @@ def command(payload):
         text = payload.get("text", "")
         if isinstance(text, str) and len(text) <= 4000:
             return {"cmd": "ability", "name": "phone", "action": payload["action"], "text": text}
+    if cmd == "hands" and payload.get("do") in ("next", "note", "done", "stop"):      # the app asks for its steps and says how they went
+        forms = {"id": r"[0-9a-f]{0,24}", "busy": r"[0-9a-f ]{0,80}", "able": r"[\w. ]{0,80}"}
+        said = {k: payload.get(k, "") for k in (*forms, "text")}
+        if all(isinstance(v, str) for v in said.values()) and len(said["text"]) <= 14000 and all(re.fullmatch(f, said[k]) for k, f in forms.items()):
+            return {"cmd": "ability", "name": "phone", "action": "hands", "do": payload["do"], **said}
     raise ValueError("Command not allowed or invalid text.")
 
 
@@ -162,7 +171,7 @@ def image_path(src):
 
 
 def public_artifact(art):
-    if not isinstance(art, dict):
+    if not isinstance(art, dict) or art.get("here"):     # meant for this PC's own screen, like a pairing code
         return None
     out = {k: art.get(k, "") for k in ("id", "title", "subtitle")}
     out["blocks"] = []
@@ -198,7 +207,7 @@ def public_artifact(art):
 def public_event(payload):
     kind = payload.get("type")
     fields = {"state": ("state", "level", "heard", "partial", "reply", "activity", "name"),
-              "push": ("title", "body", "urgency"), "reply": ("reply",), "notice": ("kind", "title", "body", "sub"), "artifact": (), "handoff": ()}
+              "push": ("title", "body", "urgency"), "reply": ("reply",), "notice": ("kind", "title", "body", "sub"), "artifact": (), "handoff": (), "hands": ()}
     if kind == "state" and (not payload.get("remoteSafe") or payload.get("remoteLocked")):
         return {"type": "state", "state": payload.get("state", "idle"),
                 "name": payload.get("name", "MARTIN"), "heard": "", "reply": "", "artifact": None,
@@ -212,7 +221,7 @@ def public_event(payload):
 
 
 class Locked(ValueError):
-    """The PC is locked, and then nothing goes to or comes from a phone."""
+    """The PC is locked, and then nothing goes to or comes from a phone but the steps of what was begun there before (phonework._may)."""
 
 
 async def daemon_command(payload):
@@ -220,9 +229,10 @@ async def daemon_command(payload):
         return {"ok": True, "capture": "phone"}
     async with websockets.connect(DAEMON, open_timeout=3, close_timeout=1, max_size=2**22) as ws:
         initial = json.loads(await asyncio.wait_for(ws.recv(), 3))
-        if payload["cmd"] in ("ask", "ability") and initial.get("remoteLocked"):
+        locked = initial.get("remoteLocked") and payload.get("action") != "hands"
+        if payload["cmd"] in ("ask", "ability") and locked:
             raise Locked
-        if payload["cmd"] in ("ask", "ability") and (not initial.get("remoteSafe") or initial.get("remoteLocked")):
+        if payload["cmd"] in ("ask", "ability") and not initial.get("remoteSafe"):
             raise ValueError("Daemon safety guard missing or laptop locked")
         if payload["cmd"] == "ability":            # built by command(), never as the phone sent it
             await ws.send(json.dumps(payload))
@@ -230,7 +240,7 @@ async def daemon_command(payload):
             while (left := until - time.monotonic()) > 0:
                 got = json.loads(await asyncio.wait_for(ws.recv(), left))
                 if got.get("type") == "ability_result":
-                    return {k: got[k] for k in ("items", "tasks") if k in got}
+                    return {k: got[k] for k in ("items", "tasks", "steps", "stop") if k in got}
             raise TimeoutError
         await ws.send(json.dumps(command(payload)))
         if payload["cmd"] == "status":
@@ -361,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not self.server.failures.check(self.client_address[0]):
                 self.respond(429, {"error": "Wait one minute before trying again."}); return
-            limit = 4_000_000 if path == "/api/audio" else 16384
+            limit = 4_000_000 if path == "/api/audio" else 65536 if path == "/api/command" else 16384
             length = int(self.headers.get("Content-Length", "0"))
             if self.headers.get("Transfer-Encoding") or not 0 < length <= limit:
                 self.respond(413, {"error": "Missing or oversized body."}); return
@@ -382,7 +392,10 @@ class Handler(BaseHTTPRequestHandler):
                 token = self.server.store.redeem(code, name)
                 self.respond(200, {"ok": True, "name": name}, cookie=f"martin_device={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
             elif path == "/api/command":
-                self.respond(200, asyncio.run(daemon_command(command(payload))))
+                asked = command(payload)
+                if asked.get("action") == "hands":
+                    asked["phone"] = self.server.store.who(self.token()) or ""
+                self.respond(200, asyncio.run(daemon_command(asked)))
             else:
                 self.respond(404, {"error": "Not found"})
         except Locked:
@@ -430,6 +443,8 @@ class Handler(BaseHTTPRequestHandler):
             async with websockets.connect(DAEMON, open_timeout=3, close_timeout=1, max_size=2**22) as ws:
                 deadline = time.monotonic() + stay
                 sharing, last, spoke = False, None, time.monotonic()
+                if app:
+                    self.wfile.write(json.dumps({"type": "at", "at": ways(self.server.server_port)}).encode() + b"\n")
                 while time.monotonic() < deadline:
                     if not self.server.store.valid(token):
                         return
@@ -444,7 +459,7 @@ class Handler(BaseHTTPRequestHandler):
                     payload = json.loads(message)
                     if payload.get("type") == "state":
                         sharing = bool(payload.get("remoteSafe")) and not payload.get("remoteLocked")
-                    elif not sharing:
+                    elif not sharing and payload.get("type") != "hands":      # that one only says: look
                         continue
                     event = public_event(payload)
                     if event and app and event["type"] == "state":
@@ -495,6 +510,12 @@ def addresses():
         except OSError:
             way = ""
     return sorted(found, key=lambda a: (a != way, a.startswith("169.254."), a == "127.0.0.1", a))
+
+
+def ways(port) -> list[str]:
+    """Where a paired app finds this PC: in the network it is in, and from anywhere through Tailscale (100.64.0.0/10)."""
+    all_, far = addresses(), ipaddress.IPv4Network("100.64.0.0/10")
+    return [f"https://{a}:{port}" for i, a in enumerate(all_) if (i == 0 or ipaddress.IPv4Address(a) in far) and not a.startswith(("127.", "169.254."))]
 
 
 def certificate(home):

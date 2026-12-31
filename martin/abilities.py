@@ -52,7 +52,7 @@ ALL: dict[str, tuple[str, str]] = {
     "dictate": ("dictate", "dictate on|off|polish | word \"<heard>\" \"<meant>\": writing by speaking, where the user's cursor is"),
     "captions": ("captions", "captions on [--to \"<language>\"] | off | save: live captions and translation of anything that plays"),
     "people": ("voiceid", "people [learn|level|forget \"<name>\"]: whose voice he knows"),
-    "phone": ("phone", "phone on|off|pair | send \"<text or link>\" | list: the user's phone, and handing things over"),
+    "phone": ("phone", "phone do <tool> name=value … | wait | tools | task \"<what>\" | gemma \"<what>\" | work | stop: act on the user's phone (flashlight, alarms, apps, messages …) | on|off|pair | send \"<text or link>\" | list: handing things over"),
     "setup": ("setup_guide", "setup [show]: what is still to set up, and what each thing is for"),
     "update": ("updates", "update [now|back|auto on|off]: a newer version of MARTIN"),
     "seen": ("seen", "seen find \"<words>\" [--days 7] | on|off | forget hour|today|all: the private timeline of what was on the screen"),

@@ -15,8 +15,9 @@ android {
         applicationId = "os.martin.phone"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 6
+        versionName = "0.4.0"
+        ndk { abiFilters += "arm64-v8a" } // Gemma's engine is big, and every phone that can run her is one of these
     }
     signingConfigs {
         if (key.isNotEmpty()) create("own") {
@@ -46,6 +47,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.84.0")

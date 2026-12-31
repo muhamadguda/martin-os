@@ -114,7 +114,7 @@ class Job:
         keys = ["id", "title", "status", "created", "started", "finished", "activity", "steps",
                 "summary", "brain", "error", "artifact", "not_before", "retries", "kind", "policy", "working_dir", "mission", "connectors"]
         if full:
-            keys += ["instructions", "pid", "cwd", "model", "effort", "watch", "observed_plan", "own", "used_model", "goal"]
+            keys += ["instructions", "pid", "cwd", "model", "effort", "watch", "observed_plan", "own", "used_model", "goal", "one"]
         return {k: getattr(self, k, None) for k in keys}
 
 
@@ -179,8 +179,8 @@ class Jobs(JobTalk):
     # ---- lifecycle ----
     def start(self, title: str, instructions: str, kind: str = "job", model: str | None = None,
               effort: str | None = None, watch: str | None = None, connectors: bool = False,
-              policy: str = "standard", working_dir: str | None = None, mission: str = "", own: bool = False, goal: str = "") -> dict:
-        """own: MARTIN started it himself, so it counts against the budget for that."""
+              policy: str = "standard", working_dir: str | None = None, mission: str = "", own: bool = False, goal: str = "", one: str = "") -> dict:
+        """own: MARTIN started it himself, so it counts against the budget for that. one: something only one job at a time can use."""
         from martin import guardrails
         title = (title or "Background job").strip()[:80]
         if guardrails.panicked():
@@ -194,7 +194,7 @@ class Jobs(JobTalk):
         j = Job({"id": slug(title), "title": title, "instructions": instructions.strip(), "status": "queued",
                  "created": _now(), "started": None, "finished": None, "activity": "Waiting to start",
                  "steps": 0, "summary": "", "brain": "", "error": "", "artifact": None, "pid": None,
-                 "kind": kind, "policy":policy,"working_dir":working_dir,"mission":mission,"model": model, "effort": effort, "watch": watch, "connectors": bool(connectors), "own": own, "goal": goal})
+                 "kind": kind, "policy":policy,"working_dir":working_dir,"mission":mission,"model": model, "effort": effort, "watch": watch, "connectors": bool(connectors), "own": own, "goal": goal, "one": one})
         j.save()
         self.pending_cache[j.id] = []
         with self.lock:
@@ -221,6 +221,9 @@ class Jobs(JobTalk):
             except OSError:
                 pass
         j.save()
+        if getattr(j, "one", None) == "phone":
+            from martin import phonework
+            phonework.stop(self.m, key=j.id)
         self._push(force=True)
         self._pump()
         return j.public()
@@ -233,7 +236,14 @@ class Jobs(JobTalk):
                 waiting = sorted((j for j in self.jobs.values() if j.status == "queued"
                                   and (getattr(j, "kind", None) or "job") == kind
                                   and (getattr(j, "not_before", None) or 0) <= _now()), key=lambda j: j.created)
-                for j in waiting[:max(0, free)]:
+                taken = {getattr(j, "one", None) for j in self.running()} - {None, ""}
+                for j in waiting:
+                    if free <= 0:
+                        break
+                    if getattr(j, "one", None) in taken:
+                        continue
+                    free -= 1
+                    taken |= {getattr(j, "one", None)} - {None, ""}
                     j.status, j.started, j.activity = "running", _now(), "Starting"
                     j.save()
                     threading.Thread(target=self._run, args=(j,), daemon=True).start()
@@ -576,6 +586,8 @@ class Jobs(JobTalk):
             return "Writing it up"
         if t in ("read", "glob", "grep"):
             return "Looking through files" + inside
+        if re.search(r"\bmartin phone (do|wait)\b", what):
+            return "Working on your phone"
         cmd = (what.split() or [""])[0].rsplit("/", 1)[-1]
         plain = {"python": "Running an analysis", "python3": "Running an analysis", "node": "Running a script",
                  "sed": "Reading files", "cat": "Reading files", "head": "Reading files", "tail": "Reading files",

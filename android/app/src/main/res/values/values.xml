@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="give">Give to your PC</string>
+    <string name="eyes">MARTIN: use other apps</string>
+    <string name="eyes_about">Lets MARTIN on your PC, and Gemma on this phone, read the app in front and tap and type in it while they work on something you asked for. You are asked before each new app and before sending or deleting. They never pay, and they leave banks and password screens alone. What Gemma reads stays on this phone unless you agree to pass it on. What MARTIN reads goes to your PC and to the AI it uses there, such as Claude; each question says so.</string>
+    <string name="notes">MARTIN: read notifications</string>
     <color name="back">#F2F3F6</color>
     <color name="icon_back">#12151C</color>
     <style name="Martin" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/back</item></style>

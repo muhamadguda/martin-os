@@ -10,14 +10,13 @@ He sends no invoice and no reminder by himself: he drafts, you send. He checks n
 from __future__ import annotations
 
 import html
-import os
 import re
 import subprocess
 import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from martin import store
+from martin import host, store
 from martin.money import amount
 
 DIR = Path.home() / "Documents/Invoices"
@@ -106,7 +105,7 @@ def press(m, row, action):
         return "I'm looking."
     x = next(x for x in d["items"] if x["id"] == row)
     if action == "open":
-        os.startfile(x["file"])
+        host.open_target(x["file"])
         return ""
     x["paid"] = f"{date.today()}"
     store.save(FILE, d)
