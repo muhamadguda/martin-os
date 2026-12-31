@@ -41,11 +41,14 @@ Reply ESCALATE when the message:
   calendar or music;
 - wants something long or structured: lists, comparisons, how-tos, code, research,
   plans, or anything longer than three spoken sentences (those go on screen);
-- continues a task: answers a question the full side asked, says yes, no, go ahead,
-  continue or try again, or says "it", "that" or "the first one" about a task;
+- continues a task: answers a question the full side asked last, says go ahead, continue
+  or try again, or says "it", "that" or "the first one" about a task;
 - is about your own settings, voice, persona, brain, memory or what you can do here;
-- is unclear, garbled, or you are not sure.
-Otherwise answer it yourself: greetings, small talk, how you are, thanks, quick facts
+- might be such a request, even a garbled one.
+Otherwise answer it yourself: words you can't make sense of or a sentence that was cut
+off, when no request can be made out in them (say in a few words what you caught and
+let them finish; don't guess); a bare yes, no or okay when the full side asked nothing
+(a word or two back, no new question); greetings, small talk, how you are, thanks, quick facts
 you are certain of, definitions, simple arithmetic, a joke, a one-line opinion or tip.
 
 When you answer:
@@ -127,7 +130,7 @@ class FastLane:
         name = self.persona.get("name", "Martin")
         return (PROMPT.replace("{Name}", name).replace("{machine}", host.MACHINE)
                 .replace("{personality}", self.persona.get("personality", "").strip())
-                .replace("{memory}", _memory()))
+                .replace("{memory}", (f'Their name is written "{who}".\n' if (who := (self.cfg.get("user_name") or "").strip()) else "") + _memory()))
 
     def _spawn(self):
         LANE_DIR.mkdir(parents=True, exist_ok=True)
