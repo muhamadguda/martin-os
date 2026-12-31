@@ -18,7 +18,7 @@ asr = ASR()
 for _ in range(240):
     if asr.name == "parakeet": break
     time.sleep(0.25)
-cfg = D.load_config()
+cfg = {**D.load_config(), "voice": next(p.stem for p in sorted((D.DATA / "voices").glob("en*.onnx")))}      # any Piper voice: it only speaks the test sentences
 voice = D.Voice(cfg, lambda level: None)
 rng = np.random.default_rng(3)
 
@@ -54,10 +54,41 @@ for name, x, want, kw in [("Hey Martin", spoken("Hey Martin."), ["word"], {}), (
                           ("quietly", spoken("Hey Martin.", 0.05), ["word"], {}), ("over soft music", spoken("Hey Martin."), ["word"], {"music": True}),
                           ("about somebody", spoken("I met the famous singer Ricky Martin yesterday in the market."), [], {}), ("other talk", spoken("The market is closed and the garden is lovely."), [], {}),
                           ("claps near", C.seq([0.5, 0.8, 1.1], 1), ["claps"], {}), ("claps at 4 m", C.seq([0.5, 0.8, 1.1], 4), ["claps"], {}), ("two claps", C.seq([0.5, 0.8], 1), [], {}),
-                          ("claps over soft music", C.seq([0.5, 0.8, 1.1], 1), ["claps"], {"music": True}), ("typing", C.typing(), [], {}), ("drums", C.drums(), [], {})]:
+                          ("claps over soft music", C.seq([0.5, 0.8, 1.1], 1), ["claps"], {"music": True}), ("uneven hits", C.seq([0.5, 0.75, 1.3], 1), [], {}), ("four hits", C.seq([0.5, 0.8, 1.1, 1.4], 1), [], {}),
+                          ("claps, unevenly human", C.seq([0.5, 0.83, 1.12], 2), ["claps"], {}),
+                          ("hits while people talk", np.concatenate([spoken("I told them the parcel comes on Thursday."), C.seq([0.6, 0.9, 1.2], 1)]), [], {}),
+                          ("typing", C.typing(), [], {}), ("drums", C.drums(), [], {})]:
     got = heard(x, **kw)
     if name == "quietly" and not got: got = heard(x, **kw)      # that softly it takes a second call now and then
     print(f"  {'ok ' if got == want else 'BAD'} {name:22} {got}")
     if got != want: bad.append(name)
+# When you have finished. Left: sentences he really cut off; right: ones he should answer without a wait.
+for text in ("I think", "But yeah, I'll", "Yes, please. And we would also Yeah, this is uh", "Open the page of", "I want you to", "Tell me about the"):
+    if D.patience(text) < 1.8: print("  BAD cuts in after", repr(text)); bad.append("patience")
+for text in ("you can stop the task.", "What's the time?", "Yeah.", "stop", "hi", "Raise the volume to 100%.", "\u0634\u063a\u0644 \u0627\u0644\u0645\u0648\u0633\u064a\u0642\u0649", ""):
+    if D.patience(text) > 0.75: print("  BAD waits after", repr(text)); bad.append("patience")
+
+
+def turns(*parts, said=None):
+    """What he takes for one turn, at the speed of real speech. A number is a pause in seconds."""
+    got = []
+    m = NS(name="Martin", cfg={**cfg}, asr=asr, state="listening", reply="", set_level=lambda v: None, set_partial=lambda t: None, after_speech=False,
+           greet_if_silent=False, transcribe=lambda a: said or asr.transcribe(a), utterance_done=lambda audio, spec=None, segs=(), tail=None: got.append((audio, spec, segs, tail)))
+    e = D.Ears(m); e.ensure = lambda: None
+    x = np.concatenate([np.zeros(int(p * 16000)) if isinstance(p, float) else spoken(p) for p in parts])
+    pcm = (np.clip(x + rng.standard_normal(len(x)) * 0.0012, -1, 1) * 32767).astype(np.int16)
+    e.begin(); t0 = time.monotonic()
+    for i in range(0, len(pcm) - D.CHUNK, D.CHUNK):
+        if not e.capturing: return got, i / 16000, len(pcm) / 16000
+        e._chunk(pcm[i:i + D.CHUNK].tobytes())
+        time.sleep(max(0, t0 + i / 16000 - time.monotonic()))
+    return got, len(pcm) / 16000, len(pcm) / 16000
+
+
+got, at, length = turns("I want you to", 1.4, "open the browser.", 3.5)
+if at < length - 3.4: print(f"  BAD cut off in the pause, at {at:.1f} s"); bad.append("pause inside")
+got, at, length = turns("What is the time in Cairo?", 3.5, said="What is the time in Cairo?")      # not how fast this PC transcribes
+print(f"  a finished question is taken after {at - length + 3.5:.2f} s")
+if at - length + 3.5 > 1.1: bad.append("slow after a finished question")
 print("ears: ok" if not bad else "ears: FAILED " + ", ".join(bad))
 sys.exit(bool(bad))

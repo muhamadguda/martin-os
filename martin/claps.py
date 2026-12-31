@@ -2,8 +2,10 @@
 
 A clap is a sharp, broadband transient: energy jumps within a few milliseconds,
 carries a lot of high-frequency content (unlike vowels) and dies away quickly:
-within ~120 ms close by, ~350 ms from across a room with echo. Three of them at a steady, human rhythm (0.12-0.7 s apart, all within
-~1.8 s) wakes MARTIN. Speech, typing and music fail at least one of these tests.
+within ~120 ms close by, ~350 ms from across a room with echo. Three of them at a steady, human rhythm (0.15-0.6 s apart) with silence
+around them wake MARTIN. Speech, typing and music fail at least one of these tests; the ears also
+ignore claps while somebody talks (daemon.py). In 73 hours of a real room the looser rules before
+fired 131 times on their own, these would have 27 times, 26 of them while people talked.
 """
 
 import numpy as np
@@ -65,12 +67,12 @@ class ClapDetector:
             if self.hold is None:
                 self.floor = self.floor * 0.995 + min(e, 0.05) * 0.005
             self.prev = e
-            # A steady triple only counts if it stood alone: quiet for 0.8 s before the first
-            # clap and 0.45 s after the last. Typing and drum beats are streams of hits.
+            # A steady triple only counts if it stood alone: quiet for 1.2 s before the first
+            # clap and 0.8 s after the last. Typing and drum beats are streams of hits.
             if self.pending and self.t - self.pending[1] >= self.pending[2]:
                 first, last, _ = self.pending
                 self.pending = None
-                before = [h for h in self.history if first - 0.8 <= h < first - 0.05]
+                before = [h for h in self.history if first - 1.2 <= h < first - 0.05]
                 if not before:
                     fired = True
                     self.cooldown = 1.2
@@ -97,12 +99,12 @@ class ClapDetector:
             if combo[-1] != latest:
                 continue                 # the pattern must end with the clap just heard
             gaps = np.diff(combo)
-            if gaps.min() < 0.12 or gaps.max() > 0.7 or combo[-1] - combo[0] > 1.8:
+            if gaps.min() < 0.15 or gaps.max() > 0.6:
                 continue
-            if gaps.max() / max(gaps.min(), 1e-3) < 2.5:     # a rhythm, not random knocks
+            if gaps.max() / gaps.min() < 1.4:     # a rhythm, not random knocks
                 self.onsets = []
                 # Confirm it was isolated (see feed): wait one more beat of the same rhythm;
                 # music keeps the beat going, a person clapping stops.
-                self.pending = (combo[0], combo[-1], max(0.45, float(gaps.max()) + 0.15))
+                self.pending = (combo[0], combo[-1], 0.8)
                 return False
         return False

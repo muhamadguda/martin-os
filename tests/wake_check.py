@@ -7,7 +7,7 @@ from martin import daemon
 for heard in ('Hey Martin.', 'Martin', 'Mr. Martin.', 'I Martin open', 'Yes. Martin, what time is it', 'and so hey Martin what',
               'What time is it, Martin?', 'what time is it Martin', 'excuse me Martin can', 'Okay, Martin.', 'Leave Martin'):
     assert daemon.called(heard, 'martin'), heard
-for heard in ("I'll leave Martin Gates.", 'Burke has death in Martin D.', 'I bought a smart okay.', '', 'the Martini bar'):
+for heard in ('Are you right here with Dave Martin?', 'The application stores in Martin.', 'I met the famous singer Ricky Martin', 'we talked about Martin.', "I'll leave Martin Gates.", 'Burke has death in Martin D.', 'I bought a smart okay.', '', 'the Martini bar'):
     assert not daemon.called(heard, 'martin'), heard
 woken = []
 for heard, wakes in (('Our secret is in Martin D.', False), ('Hey Martin.', True)):

@@ -274,6 +274,17 @@ _ACK = r"(ok(ay)?|alright|all right|cool|got it|great|perfect|nice|good|fine|und
 ACKNOWLEDGE = re.compile(r"^\W*" + _ACK + r"(\W+" + _ACK + r")*\W*$", re.I)
 
 
+def patience(text: str) -> float:
+    """How long a silence ends your turn, by what you have said so far. The recogniser puts a full stop where a sentence is finished;
+    without one ("I think", "I want you to") you are still looking for the words."""
+    words = re.findall(r"[\w']+", text.lower())
+    if not words or ARABIC.search(text):               # Arabic comes without full stops
+        return 0.75
+    if words[-1] in UNFINISHED or words[-1].endswith(("'ll", "'m", "'re", "'ve")):
+        return 2.5
+    return 0.75 if text.rstrip("\"' ")[-1:] in ".?!" or len(words) == 1 else 2.0
+
+
 def plausible(text: str, answering: bool = False) -> bool:
     """answering=True: MARTIN just asked a question or is mid-conversation, so a single
     real word ("Egypt.", "Tuesday", "blue") is an answer, not noise."""
@@ -1390,13 +1401,14 @@ def live_block(t: str) -> dict | None:
 
 def called(heard: str, name: str) -> bool:
     """Whether someone is calling MARTIN, rather than talking about a Martin: the name opens a sentence
-    ("Martin, what...", "I Martin" for "Hi Martin"), follows a greeting, or closes the sentence."""
+    ("Martin, what...", "I Martin" for "Hi Martin"), follows a greeting, or closes the sentence; not "with Dave Martin", "in Martin"."""
+    about = set(re.findall(r"\b((?!I\b|I')[A-Z][a-z']*|in|on|at|to|of|for|from|with|about|by|and|or|the|a|my|your|called|named) (?i:%s)\b" % name, heard[1:]))
     heard = re.sub(r"\b(mr|mrs|ms|dr)\.", r"\1", heard.lower())
     heard = re.sub(r"\b(hey|hi|hello|ok|okay), ", r"\1 ", heard)
     for sentence in re.split(r"[.!?,;]+", heard):
         words = re.findall(r"[a-z']+", sentence)
         for i, w in enumerate(words):
-            if w == name and (i < 2 or i == len(words) - 1 or words[i - 1] in ("hey", "hi", "hello", "ok", "okay", "yo", "me", "up", "mr")):
+            if w == name and (i < 2 or i == len(words) - 1 and not about or words[i - 1] in ("hey", "hi", "hello", "ok", "okay", "yo", "me", "up", "mr")):
                 return True
         # "Hey Mark then": the small recogniser already heard the name, and this one spelled it by ear. Only right after a greeting.
         rest = "".join(words[1:])
@@ -1452,6 +1464,7 @@ class Ears:
         self.calibrated_gain = "input_gain" in cal
         from martin.vad import VAD
         self.vad = VAD()
+        self.talk, self.heard_secs, self.last_voice = 0.0, 0.0, -99.0      # for the claps: when somebody last spoke in the room
         self.in_speech = False
         self.last_words = []
         self.followup_window = False
@@ -1626,6 +1639,9 @@ class Ears:
             # End of turn: a natural pause, longer if the last word sounds unfinished.
             # "…the Wikipedia page of" + a pause to remember a name: wait longer.
             pause = 2.5 if (self.last_words and self.last_words[0] in UNFINISHED) else 0.75
+            if self.spec is not None and self.m.cfg.get("early_endpoint", True):
+                # He would only wait for the transcript anyway; once it is there, it tells whether you have finished.
+                pause = patience(self.spec["text"] or "") if self.spec["done"].is_set() else 3.0
             # Speculative transcription: start during the pause; if you resume, discard it.
             # Snapshot at a 0.3 s pause, or at a 0.18 s breath once you have been talking for 4 s straight.
             snap_after = 0.18 if self.voiced - self.tail_voiced0 >= 4.0 else 0.3
@@ -1705,7 +1721,20 @@ class Ears:
         # While MARTIN says its own name, don't let its voice wake itself.
         if self.m.state == "speaking" and self.word in (self.m.reply or "").lower():
             return
+        if self.m.cfg["clap_wake"]:
+            # Cups, keys and doors make a steady three now and then, nearly always while people talk.
+            if rms > max(self.noise * 3, 0.01) and self.vad(pcm) > 0.6:
+                self.talk = min(self.talk + dt, 1.0)
+                if self.talk > 0.25:
+                    self.last_voice = self.heard_secs
+            else:
+                self.talk = max(0.0, self.talk - dt / 4)
+            self.heard_secs += dt
         if self.m.cfg["clap_wake"] and self.claps.feed(pcm):
+            if self.heard_secs - self.last_voice < 5:
+                print("claps: ignored, somebody is talking", flush=True)
+                return
+            print("claps: woke him", flush=True)
             self.pending = -1
             self.wake_rec.Reset()
             if busy:
@@ -2302,6 +2331,7 @@ class Martin:
             self.set_state("idle")
 
     def toggle_listen(self):
+        print(f"ears: button, key or phone while {self.state}", flush=True)
         if self.state == "listening":
             # Pressing again means "I'm done talking".
             self.ears.silence_for = 99
