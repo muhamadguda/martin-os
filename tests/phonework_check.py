@@ -169,4 +169,21 @@ for c in ("martin phone do flashlight on=true", "martin phone wait", "martin pho
 assert gate.classify_tool("Bash", {"command": "martin phone pair"}) and "app (0.3.0" in (W._phones.clear() or W.tools())
 heard = []; v = object.__new__(daemon.Voice); v.id = "en"; v.rate = 1; v.syn = None; v.say_as = {"Samo": "Sahmo"}; v.voice = NS(synthesize=lambda s, _: heard.append(s) or [], config=NS(sample_rate=1))
 v.sound("Hello, Samo. Samos?"); assert heard == ["Hello, Sahmo. Samos?"] and daemon.spoken("Hello, Samo.") == "Hello, Samo."
+# From anywhere: Tailscale is asked for the raw line with the caller's address; its yes is fetched in the browser; nothing counts as on before.
+from martin import phone, remote
+asked, answers, seen = [], [], []
+with tempfile.TemporaryDirectory() as t, patch.dict(os.environ, MARTIN_REMOTE_HOME=t), patch("webbrowser.open", seen.append), patch.object(phone, "running", lambda: True), \
+        patch.object(phone, "_tailscale", lambda *a, **k: asked.append(a) or answers.pop(0)):
+    answers[:] = [(1, "Funnel is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/funnel?node=n1\n")]
+    try: phone.outside(True); raise SystemExit("switched on without a yes")
+    except ValueError as e: assert "allow Funnel" in str(e)
+    assert seen == ["https://login.tailscale.com/f/funnel?node=n1"] and not phone.far() and len(remote.ways(1)) == len([w for w in remote.ways(1) if ".ts.net" not in w])
+    assert asked[0][0] == "funnel" and {"--bg", "--tcp=443", "--proxy-protocol=1", "tcp://127.0.0.1:47802"} <= set(asked[0]) and not any("https" in x for x in asked[0])
+    answers[:] = [(0, "Available on the internet"), (0, json.dumps({"Self": {"DNSName": "pc.tail1.ts.net."}}))]
+    assert "from anywhere" in phone.outside(True) and phone.far() and remote.ways(1)[-1] == "https://pc.tail1.ts.net:443"
+    answers[:] = [(1, "no access: something broke")]
+    try: phone.outside(False); raise SystemExit("a failure went by")
+    except ValueError: assert phone.far()            # still open, so it says so
+    answers[:] = [(1, "error: handler does not exist")]
+    assert "any more" in phone.outside(False) and not phone.far() and asked[-1] == ("funnel", "--tcp=443", "off")
 print("PASS: phone work: tools as in the app, one step once, waiting, queue, stop, panic, limits, Gemma's tasks, jobs, spoken requests, what a phone may send")

@@ -295,17 +295,21 @@ def outside(on: bool) -> str:
     mark = remote.home_path() / "remote.outside"
     port = int(os.environ.get("MARTIN_REMOTE_PORT", "47801")) + 1
     if not on:
-        mark.unlink(missing_ok=True)
         code, said = _tailscale("funnel", "--tcp=443", "off")
         if code and "not" not in said.lower():
-            raise ValueError("Tailscale didn't switch it off: " + said.strip()[-200:])
+            raise ValueError("Tailscale didn't switch it off, so this PC can still be reached: " + said.strip()[-200:])
+        mark.unlink(missing_ok=True)
         return "This PC can't be reached from the internet any more."
     if not running():
         switch(True)
     code, said = _tailscale("funnel", "--bg", "--yes", "--proxy-protocol=1", "--tcp=443", f"tcp://127.0.0.1:{port}")
     if code:
         page = re.search(r"https://login\.tailscale\.com/\S+", said)
-        raise ValueError(f"Tailscale wants your yes once: open {page[0]} and allow Funnel. Then run this again." if page else "Tailscale refused: " + said.strip()[-300:])
+        if not page:
+            raise ValueError("Tailscale refused: " + said.strip()[-300:])
+        import webbrowser
+        webbrowser.open(page[0])
+        raise ValueError(f"Tailscale wants your yes once. Its page is open in your browser: allow Funnel there, then switch this on again. ({page[0]})")
     name = json.loads(_tailscale("status", "--json")[1])["Self"]["DNSName"].strip(".")
     mark.write_text(f"https://{name}:443", encoding="utf-8")
     return "Paired phones reach this PC from anywhere now. The app learns the address the next time it is connected at home."

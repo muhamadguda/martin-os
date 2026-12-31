@@ -68,5 +68,6 @@ class LinkTest {
         assertEquals("and nothing is left to do", 0, told()!!.length())
 
         try { link.command("say", "text" to "no"); fail("not a command for phones") } catch (e: Refused) { assertEquals(400, e.code) }
+        Martin.forget()                                      // the other tests begin without a PC
     }
 }
