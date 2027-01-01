@@ -101,7 +101,9 @@ assert MU.guess("Loop_128bpm_F#m") == {"bpm": 128.0, "key": "F#m"} and MU.guess(
 import soundfile as sf
 loud = np.clip(np.stack([beat, beat], 1) * 9, -1, 1); sf.write(tmp / "mix.wav", loud, 44100); q = MU.measure(tmp / "mix.wav"); assert q["clipped"] > 3 and "clips" in MU.advice(q)[0]; MU.show(m, tmp / "mix.wav"); assert arts[-1]["blocks"][0]["type"] == "stats"
 MU.HOME = tmp; (tmp / "Music").mkdir(); shutil.copy(p, tmp / "Music/untitled 3.flp"); assert MU.copy("untitled", "Nile: night").name == "Nile night.flp" and MU.copy("untitled").parent.name == "Backup" and fails(MU.copy, "untitled", "Nile night") and (tmp / "Music/untitled 3.flp").exists()
-os.replace(tmp / "mix.wav", tmp / "Music/Drum loop_124bpm.wav"); assert MU.scan(5).startswith("All 1") and MU.find("drum", 62) and not MU.find("drum", 100)
+MU.FL = tmp / "none"; os.replace(tmp / "mix.wav", tmp / "Music/Drum loop_124bpm.wav"); assert MU.scan(5).startswith("All 1") and MU.find("drum", 62) and not MU.find("drum", 100)
+MU.FL = tmp / "Image-Line"; kicks = MU.FL / "FL Studio 2026/Data/Patches/Packs/Drums"; kicks.mkdir(parents=True); (kicks / "707 Kick.wav").write_bytes(b"x" * 6_000_000); (kicks / "Kick 9.wv").write_bytes(b"x")
+assert {Path(p).name for p, _ in MU.find("kick")} == {"707 Kick.wav", "Kick 9.wv"} and not [r for r in MU.page(m)["rows"] if r["title"] == "707 Kick"]      # what FL Studio brings is found, and is no mix of theirs
 
 # --- code: a real small repository; a failure is explained, the review reads the diff
 repo = tmp / "repo"; repo.mkdir(); g = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)

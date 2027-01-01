@@ -12,6 +12,7 @@ picture and by its keys: Space play or stop, F5 playlist, F6 channel rack, F7 pi
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import struct
@@ -25,6 +26,7 @@ from martin import host, store
 
 HOME = Path.home()
 FILE = HOME / ".local/share/martin/music.json"
+FL = Path(os.environ.get("ProgramFiles", "/opt")) / "Image-Line"            # the samples FL Studio brings along are in there
 SOUND = {".wav", ".flac", ".mp3", ".ogg", ".aif", ".aiff"}
 KEYS = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -38,7 +40,7 @@ def load() -> dict:
 def folders() -> list[Path]:
     own = [Path(f) for f in load()["folders"]]
     usual = [HOME / "Documents/Image-Line/FL Studio/Projects", HOME / "Documents/Image-Line/Data/FL Studio/Projects", HOME / "Music", HOME / "Documents/Image-Line/FL Studio/Audio", HOME / "Documents/Image-Line/Audio"]
-    return [p for p in dict.fromkeys(own + usual) if p.is_dir()]
+    return [p for p in dict.fromkeys(own + usual + sorted(FL.glob("FL Studio */Data/Patches/Packs"))) if p.is_dir()]
 
 
 def files(kinds) -> list[Path]:
@@ -284,7 +286,7 @@ def scan(most: float = 20) -> str:
 
 def find(words: str, bpm: float = 0, k: str = "") -> list[tuple[str, dict]]:
     q, out, heard = words.lower().split(), [], load()["heard"]
-    for p in files(SOUND | {".flp"}):
+    for p in files(SOUND | {".flp", ".wv"}):           # .wv: FL Studio plays it, he can only go by its name
         h = heard.get(str(p)) or guess(p.stem)
         if all(w in str(p).lower() for w in q) and (not bpm or h.get("bpm") and min(abs(h["bpm"] * f - bpm) for f in (0.5, 1, 2)) <= 2) and (not k or (h.get("key") or "").lower() == k.lower()):
             out.append((str(p), h))
@@ -306,7 +308,7 @@ def page(m):
         except (ValueError, OSError, struct.error):
             continue
         rows.append({"id": str(p), "group": "FL Studio projects", "glyph": "play", "title": d["title"] or p.stem, "text": (f"{d['bpm']:g} BPM · " if d["bpm"] else "") + f"{d['channels']} channels", "at": p.stat().st_mtime, "actions": [{"id": "open", "label": "Open"}]})
-    for p in [p for p in files({".wav", ".flac", ".mp3"}) if p.stat().st_size > 5e6][:8]:
+    for p in [p for p in files({".wav", ".flac", ".mp3"}) if FL not in p.parents and p.stat().st_size > 5e6][:8]:
         rows.append({"id": str(p), "group": "Mixes", "glyph": "sound", "title": p.stem, "text": f"{p.stat().st_size / 1e6:.0f} MB", "at": p.stat().st_mtime, "actions": [{"id": "mix", "label": "Check"}, {"id": "open", "label": "Play"}]})
     return {"title": "Music", "glyph": "sound", "text": f"{len(load()['heard'])} samples known" if load()["heard"] else "", "rows": rows, "ask": "Find samples: kick 128 bpm", "empty": "Name a folder with your samples: martin music folder"}
 
