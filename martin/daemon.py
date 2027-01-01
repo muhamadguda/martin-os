@@ -58,7 +58,7 @@ DEFAULTS = {
     "user_name": "",
     "say_as": {},                  # names the voice gets wrong: {"Siobhan": "Shivawn"}
     "wake_word": True,
-    "clap_wake": True,
+    "clap_wake": False,            # off: a real room has steady threes of its own (54 in ten hours, measured)
     "persona": "martin",
     # {name} is replaced by the active persona's name.
     "wake_phrases": ["{name}", "hey {name}", "okay {name}", "ok {name}", "hi {name}", "hello {name}",
@@ -1399,16 +1399,27 @@ def live_block(t: str) -> dict | None:
     return {"type": "chart", "kind": "line", "key": "pc", "title": title, "feed": {"system": names}}
 
 
-def called(heard: str, name: str) -> bool:
+def edges(window: bytes, vad) -> tuple[bool, bool]:
+    """Whether nobody speaks where this stretch of sound begins, and where it ends. Music doesn't count."""
+    x = np.frombuffer(window, np.int16)
+    vad.reset()
+    said = [vad(x[i:i + CHUNK]) > 0.5 for i in range(0, len(x) - CHUNK + 1, CHUNK)]
+    return not any(said[:6]), not all(said[-4:])
+
+
+def called(heard: str, name: str, begins: bool = True, ends: bool = True) -> bool:
     """Whether someone is calling MARTIN, rather than talking about a Martin: the name opens a sentence
-    ("Martin, what...", "I Martin" for "Hi Martin"), follows a greeting, or closes the sentence; not "with Dave Martin", "in Martin"."""
+    ("Martin, what...", "I Martin" for "Hi Martin"), follows a greeting, or closes the sentence; not "with Dave Martin", "in Martin".
+    begins, ends: nothing was said before these words, or after them (edges)."""
     about = set(re.findall(r"\b((?!I\b|I')[A-Z][a-z']*|in|on|at|to|of|for|from|with|about|by|and|or|the|a|my|your|called|named) (?i:%s)\b" % name, heard[1:]))
     heard = re.sub(r"\b(mr|mrs|ms|dr)\.", r"\1", heard.lower())
     heard = re.sub(r"\b(hey|hi|hello|ok|okay), ", r"\1 ", heard)
-    for sentence in re.split(r"[.!?,;]+", heard):
+    all_ = [s for s in re.split(r"[.!?,;]+", heard) if s.strip()]
+    for n, sentence in enumerate(all_):
         words = re.findall(r"[a-z']+", sentence)
+        first, last = begins or n > 0, ends or n < len(all_) - 1
         for i, w in enumerate(words):
-            if w == name and (i < 2 or i == len(words) - 1 and not about or words[i - 1] in ("hey", "hi", "hello", "ok", "okay", "yo", "me", "up", "mr")):
+            if w == name and (i < 2 and first and (last or i < len(words) - 1 or i == 0) or i == len(words) - 1 and last and not about or words[i - 1] in ("hey", "hi", "hello", "ok", "okay", "yo", "me", "up", "mr")):
                 return True
         # "Hey Mark then": the small recogniser already heard the name, and this one spelled it by ear. Only right after a greeting.
         rest = "".join(words[1:])
@@ -1460,10 +1471,11 @@ class Ears:
         self.gain = min(6.0, float(cal.get("input_gain", 1.0)))
         self.wake_verify = bool(cal.get("wake_verify", True))
         self.claps = ClapDetector(**cal.get("claps", {}))
-        self.claps.log = lambda t: print(f"claps: onset at {t:.2f}s (hits {len(self.claps.onsets)})", flush=True)
+        self.claps.log = lambda t: print(f"claps: onset at {t:.2f}s (hits {len(self.claps.onsets)}, loud {self.claps.hold[1]:.3f})", flush=True)
         self.calibrated_gain = "input_gain" in cal
         from martin.vad import VAD
         self.vad = VAD()
+        self.vad_wake, self.wake_lock = VAD(), threading.Lock()      # its own: the microphone thread goes on with the other one meanwhile
         self.talk, self.heard_secs, self.last_voice = 0.0, 0.0, -99.0      # for the claps: when somebody last spoke in the room
         self.in_speech = False
         self.last_words = []
@@ -1530,7 +1542,8 @@ class Ears:
         if self.wake_verify:
             if self.m.asr.name == "parakeet":
                 heard = self.m.asr.transcribe(window)
-                ok = called(heard, self.word)
+                with self.wake_lock:            # two calls close together are checked at the same time
+                    ok = called(heard, self.word, *edges(window, self.vad_wake))
             else:
                 check = self.KaldiRecognizer(self.model, RATE)
                 check.AcceptWaveform(window)

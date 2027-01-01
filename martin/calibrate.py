@@ -236,7 +236,7 @@ def main(argv=None):
         say(f"\n{B}Calibration {verdict}{RS}. Restarting MARTIN…")
     finally:
         asyncio.run(martin_cmd({"cmd": "set", "key": "wake_word", "value": before.get("wake", True)}))
-        asyncio.run(martin_cmd({"cmd": "set", "key": "clap_wake", "value": before.get("claps", True)}))
+        asyncio.run(martin_cmd({"cmd": "set", "key": "clap_wake", "value": before.get("claps", False)}))
     from martin.host import WINDOWS
     subprocess.run([sys.executable, "-X", "utf8", "-m", "martin.cli", "restart"] if WINDOWS else ["systemctl", "--user", "restart", "martin"])
     say(f"{DIM}Done. Say “Hey Martin” or clap three times.{RS}")

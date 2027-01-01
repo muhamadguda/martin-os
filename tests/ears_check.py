@@ -20,6 +20,7 @@ for _ in range(240):
     time.sleep(0.25)
 cfg = {**D.load_config(), "voice": next(p.stem for p in sorted((D.DATA / "voices").glob("en*.onnx")))}      # any Piper voice: it only speaks the test sentences
 voice = D.Voice(cfg, lambda level: None)
+voice.syn.noise_scale = voice.syn.noise_w_scale = 0.0      # the same words sound the same every time
 rng = np.random.default_rng(3)
 
 

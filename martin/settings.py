@@ -65,7 +65,7 @@ SECTIONS = {
     ]),
     "ears": ("Listening", "mic", [
         S("wake_word", "What wakes him", "His name", "\u201cHey Martin\u201d; the sound stays on this PC"),
-        S("clap_wake", "What wakes him", "Three claps", "Even claps in a quiet room"),
+        S("clap_wake", "What wakes him", "Three claps", "Other steady noises can wake him too", False),
         S("early_endpoint", "Your turn", "Follows your sentence", "Answers when it is finished, waits when it is not"),
         S("segment_asr", "Your turn", "Writes along while you speak", "Long requests are understood sooner"),
     ]),
